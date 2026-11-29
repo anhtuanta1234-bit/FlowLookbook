@@ -4,6 +4,16 @@
  * - Tỉ lệ khung, lưới 1/3, 8 điểm kéo, thu phóng bằng lăn chuột, kéo ảnh bằng Space/chuột giữa, phím mũi tên tinh chỉnh.
  * Dùng: const blob = await openCropper(fileOrBlob, 'Tiêu đề');  // trả về Blob đã cắt, hoặc null nếu hủy.
  */
+// Cắt từ ảnh 2K thì ảnh trả về VẪN là 2K: phóng vùng cắt lên tới cạnh dài >= 2048
+// và cạnh ngắn >= 1024 (đúng chuẩn is2kDimensions của tool), giữ nguyên tỉ lệ.
+// Ảnh nguồn không 2K thì giữ nguyên kích thước vùng cắt — không giả 1K thành 2K.
+function cropOutputSize(w, h, srcW, srcH) {
+  const srcLong = Math.max(srcW, srcH), srcShort = Math.min(srcW, srcH);
+  if (!(srcLong >= 2048 && srcShort >= 1024)) return { w, h };
+  const scale = Math.max(2048 / Math.max(w, h), 1024 / Math.min(w, h), 1);
+  if (scale <= 1) return { w, h };
+  return { w: Math.ceil(w * scale), h: Math.ceil(h * scale) };
+}
 (function () {
   const MIN = 16; // cạnh nhỏ nhất của khung cắt (px ảnh gốc)
   const RATIOS = [
@@ -270,10 +280,15 @@
       const x = Math.round(cr.x), y = Math.round(cr.y), w = Math.round(cr.w), h = Math.round(cr.h);
       // Chọn toàn bộ ảnh: trả lại ĐÚNG file gốc — không nén lại, không đổi kích thước
       if (x === 0 && y === 0 && w === iw && h === ih) return finish(blob);
-      // Cắt: giữ đúng kích thước điểm ảnh của vùng cắt (1 điểm ảnh gốc = 1 điểm ảnh kết quả), không co giãn
-      const out = document.createElement('canvas'); out.width = w; out.height = h;
-      const c2 = out.getContext('2d'); c2.imageSmoothingEnabled = false;
-      c2.drawImage(bmp, x, y, w, h, 0, 0, w, h);
+      // Cắt từ ảnh 2K: vùng cắt được phóng lại đúng chuẩn 2K để tool vẫn chạy tiếp.
+      // Cắt từ ảnh thường: giữ nguyên 1 điểm ảnh gốc = 1 điểm ảnh kết quả, không co giãn.
+      const size = cropOutputSize(w, h, iw, ih);
+      const out = document.createElement('canvas'); out.width = size.w; out.height = size.h;
+      const c2 = out.getContext('2d');
+      const scaled = size.w !== w || size.h !== h;
+      c2.imageSmoothingEnabled = scaled; // phóng nhẹ thì nội suy cho mượt; không phóng thì giữ nét gốc
+      if (scaled) c2.imageSmoothingQuality = 'high';
+      c2.drawImage(bmp, x, y, w, h, 0, 0, size.w, size.h);
       const type = /png/i.test(blob.type) ? 'image/png' : 'image/jpeg'; // PNG giữ PNG; JPG/WEBP -> JPG chất lượng rất cao
       out.toBlob((r) => finish(r), type, 0.98);
     }
