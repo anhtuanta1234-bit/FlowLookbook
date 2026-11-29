@@ -14,6 +14,7 @@ const path = require('path');
 const https = require('https');
 const readline = require('readline');
 const { execFileSync, spawnSync } = require('child_process');
+const { readChangelog: readCl, removeVersionSection, withReleaseNotes } = require('./changelog');
 
 const ROOT = path.resolve(__dirname, '..');
 const OWNER = 'anhtuanta1234-bit';
@@ -99,9 +100,7 @@ function api(method, endpoint, body, upload) {
 function readChangelog() {
   const file = path.join(ROOT, 'CHANGELOG.md');
   if (!fs.existsSync(file)) return { text: '# Lịch sử phiên bản\n\n## Unreleased\n\n', notes: '' };
-  const text = fs.readFileSync(file, 'utf8');
-  const m = /##\s*Unreleased\s*\n([\s\S]*?)(?=\n##\s|$)/i.exec(text);
-  return { text, notes: m ? m[1].trim() : '' };
+  return readCl(file);
 }
 
 function notesFromGit() {
@@ -160,14 +159,7 @@ function ask(question) {
   });
   const date = new Date().toISOString().slice(0, 10);
   // Nếu phát hành lại cùng 1 version, thay section cũ thay vì nhân bản heading.
-  const escVer = next.replace(/\./g, '\\.');
-  let newCl = cl.text.replace(
-    new RegExp(`##\\s*v${escVer}\\s*-[^\\n]*\\n[\\s\\S]*?(?=\\n##\\s|$)`, 'i'), ''
-  );
-  newCl = newCl.replace(
-    /##\s*Unreleased\s*\n[\s\S]*?(?=\n##\s|$)/i,
-    `## Unreleased\n\n## v${next} - ${date}\n${notes}\n\n`
-  );
+  const newCl = withReleaseNotes(removeVersionSection(cl.text, next), next, date, notes);
   fs.writeFileSync(path.join(ROOT, 'CHANGELOG.md'), newCl);
 
   // 5. Build installer
