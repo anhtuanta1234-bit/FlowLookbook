@@ -835,23 +835,26 @@ app.post('/api/projects/:id/retry-run', async (req, res) => {
 });
 
 // Người dùng bấm "Dừng" ở Bước 1/2/3: hủy lượt đang chạy + lượt đang chờ của bước đó.
+// Bước 3 gửi kèm sceneId thì chỉ dừng đúng cảnh đó, các cảnh khác vẫn chạy bình thường.
 // Ảnh đã tạo xong vẫn giữ nguyên; lượt đã dừng bấm "Chạy lại lượt" được ngay.
 app.post('/api/projects/:id/stop', async (req, res) => {
   try {
     const projectId = req.params.id;
     const stage = +req.body.stage;
+    const sceneId = stage === 3 ? (req.body.sceneId || null) : null;
     if (![1, 2, 3].includes(stage)) return res.status(400).json({ error: 'Bước cần dừng không hợp lệ.' });
-    bumpStopEpoch(projectId, stage);
+    if (sceneId) bumpStopSceneEpoch(projectId, stage, sceneId);
+    else bumpStopEpoch(projectId, stage);
+    const matchJob = (j) => j.projectId === projectId && j.stage === stage && (!sceneId || j.sceneId === sceneId);
     let dropped = 0;
     for (let i = queue.length - 1; i >= 0; i--) {
-      const j = queue[i];
-      if (j.projectId === projectId && j.stage === stage) { queue.splice(i, 1); dropped++; }
+      if (matchJob(queue[i])) { queue.splice(i, 1); dropped++; }
     }
     const out = await writeLock.run(() => {
       const p = store.load(projectId);
       if (!p) return { code: 404 };
       let stopped = 0;
-      const states = stage === 3 ? p.s3.scenes : [stageState(p, stage)];
+      const states = stage === 3 ? (sceneId ? p.s3.scenes.filter((s) => s.id === sceneId) : p.s3.scenes) : [stageState(p, stage)];
       for (const st of states) {
         if (!st) continue;
         for (const r of st.runs || []) {
@@ -866,7 +869,7 @@ app.post('/api/projects/:id/stop', async (req, res) => {
         }
       }
       if (stage === 3) {
-        for (const sc of p.s3.scenes) {
+        for (const sc of states) {
           if (sc.chosen?.status !== 'saving') continue;
           sc.chosen.status = 'error';
           sc.chosen.error = 'Đã dừng lưu ảnh 2K theo yêu cầu. Bấm "Lưu lại" khi cần.';
@@ -971,8 +974,20 @@ function bumpStopEpoch(projectId, stage) {
   const k = stopEpochKey(projectId, stage);
   stopEpochs.set(k, (stopEpochs.get(k) || 0) + 1);
 }
-function workCanceled(projectId, stage, epoch) {
-  return canceledProjects.has(projectId) || stopEpochOf(projectId, stage) !== epoch;
+// Dừng RIÊNG một cảnh (Bước 3/4): mỗi lần bấm tăng epoch của đúng cảnh đó,
+// nhờ vậy cảnh khác trong cùng bước vẫn chạy bình thường.
+const stopSceneEpochs = new Map(); // "projectId:stage:sceneId" -> số lần dừng
+const stopSceneKey = (projectId, stage, sceneId) => `${projectId}:${stage}:${sceneId}`;
+const stopSceneEpochOf = (projectId, stage, sceneId) => stopSceneEpochs.get(stopSceneKey(projectId, stage, sceneId)) || 0;
+function bumpStopSceneEpoch(projectId, stage, sceneId) {
+  const k = stopSceneKey(projectId, stage, sceneId);
+  stopSceneEpochs.set(k, (stopSceneEpochs.get(k) || 0) + 1);
+}
+function workCanceled(projectId, stage, epoch, sceneId, sceneEpoch = 0) {
+  if (canceledProjects.has(projectId)) return true;
+  if (stopEpochOf(projectId, stage) !== epoch) return true;
+  if (sceneId && stopSceneEpochOf(projectId, stage, sceneId) !== sceneEpoch) return true;
+  return false;
 }
 // Hủy việc đang chạy và đang chờ của một dự án (gọi ngay sau khi xóa dự án).
 function cancelProjectWork(projectId) {
@@ -1061,7 +1076,8 @@ async function execute(job) {
   }).catch((e) => { appendLog(`update lỗi project=${job.projectId} run=${job.runId}: ${e?.message || e}`); return null; });
   // Ghi lại epoch lúc bắt đầu: nếu người dùng bấm "Dừng" thì epoch đổi và lượt này tự hủy.
   const stopEpoch = stopEpochOf(job.projectId, job.stage);
-  const canceled = () => workCanceled(job.projectId, job.stage, stopEpoch);
+  const sceneStopEpoch = job.sceneId ? stopSceneEpochOf(job.projectId, job.stage, job.sceneId) : 0;
+  const canceled = () => workCanceled(job.projectId, job.stage, stopEpoch, job.sceneId, sceneStopEpoch);
   let lastProgressAt = 0;
   // Ghi lại thời gian từng pha để tìm nguyên nhân treo/chậm (xem debug-flow-stall-delay.md).
   const startedAt = Date.now();
@@ -1214,6 +1230,7 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
   const key = `${projectId}:${stage}:${sceneId || ''}:${runId}`;
   if (activeSharpUpgrades.has(key)) return;
   const stopEpoch = stopEpochOf(projectId, stage);
+  const sceneStopEpoch = sceneId ? stopSceneEpochOf(projectId, stage, sceneId) : 0;
   activeSharpUpgrades.add(key);
   let retryJob = null;
   try {
@@ -1264,7 +1281,7 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
       if (paused || !im.flowRef) throw new Error(paused ? 'Flow đang tạm dừng.' : 'Ảnh không còn liên kết Flow nguồn.');
       const cached = findHq(projectId, im.flowRef);
       if (cached && is2kAsset(projectId, cached)) return { im, final: store.assetPath(projectId, cached), cached: true };
-      const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `prev-${im.flowRef}.png`), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch) });
+      const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `prev-${im.flowRef}.png`), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch) });
       if (!final || !fs.existsSync(final)) throw new Error('Flow không trả về file 2K.');
       return { im, final, cached: false };
     } catch (error) {
@@ -1276,7 +1293,7 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
     }
   }));
   // Người dùng bấm "Dừng" trong lúc đang tải 2K: kết thúc gọn, không ghi file dở, không báo lỗi kỹ thuật.
-  if (workCanceled(projectId, stage, stopEpoch)) {
+  if (workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch)) {
     await writeLock.run(() => withRun(projectId, stage, sceneId, runId, (run) => {
       run.upgrading = false;
       delete run.upgradeProgress;
@@ -2003,6 +2020,7 @@ async function downloadLogoRemoval(projectId, sceneId) {
 
 async function save2k(projectId, sceneId, img) {
   const stopEpoch = stopEpochOf(projectId, 3);
+  const sceneStopEpoch = stopSceneEpochOf(projectId, 3, sceneId);
   const initial = store.load(projectId);
   const selected = initial?.s3.scenes.find((x) => x.id === sceneId)?.chosen;
   if (!selected || selected.imageId !== img.id || !selected.target) return;
@@ -2028,7 +2046,7 @@ async function save2k(projectId, sceneId, img) {
       downloaded = `${tempTarget}.cached${path.extname(src) || ext}`;
       fs.copyFileSync(src, downloaded);
     } else {
-      downloaded = await flow.download2k({ url: sc.flowUrl, flowRef: img.flowRef, target: tempTarget, projectId, isCanceled: () => workCanceled(projectId, 3, stopEpoch) });
+      downloaded = await flow.download2k({ url: sc.flowUrl, flowRef: img.flowRef, target: tempTarget, projectId, isCanceled: () => workCanceled(projectId, 3, stopEpoch, sceneId, sceneStopEpoch) });
     }
     if (!downloaded || !fs.existsSync(downloaded)) throw new Error('Flow không trả về file 2K.');
     const size = imageDimensions(downloaded);
@@ -2050,7 +2068,7 @@ async function save2k(projectId, sceneId, img) {
       pushProject(latest);
     });
   } catch (e) {
-    const stopped = workCanceled(projectId, 3, stopEpoch);
+    const stopped = workCanceled(projectId, 3, stopEpoch, sceneId, sceneStopEpoch);
     await writeLock.run(() => {
       const latest = isCurrent(true);
       if (!latest) return;
@@ -2129,15 +2147,18 @@ app.post('/api/projects/:id/logo-remove/run-all', async (req, res) => {
 });
 
 // Người dùng bấm "Dừng" ở Bước 4: dừng các ảnh đang chạy/đang chờ xóa logo, giữ nguyên ảnh đã xong.
+// Gửi kèm sceneId thì chỉ dừng đúng ảnh đó, các ảnh khác trong hàng đợi vẫn chạy tiếp.
 // Ảnh đã tạo nhưng chưa bấm Chọn (waiting_ok) vẫn giữ để người dùng xem/chọn; chỉ dừng việc đang chạy.
 app.post('/api/projects/:id/logo-remove/stop', async (req, res) => {
   try {
     const projectId = req.params.id;
+    const onlySceneId = req.body?.sceneId || null;
     const out = await writeLock.run(() => {
       const p = store.load(projectId);
       if (!p) return { code: 404 };
       let stopped = 0; const sceneIds = [];
       for (const sc of p.s3.scenes) {
+        if (onlySceneId && sc.id !== onlySceneId) continue;
         const lr = sc.logoRemoval;
         if (!lr || !['queued', 'retrying', 'preparing', 'downloading'].includes(lr.status)) continue;
         cancelLogoScene(projectId, sc.id);
@@ -2146,7 +2167,9 @@ app.post('/api/projects/:id/logo-remove/stop', async (req, res) => {
         lr.code = 'STOPPED';
         lr.error = '';
         lr.prepared = false;
-        lr.note = 'Đã dừng xóa logo theo yêu cầu. Bấm "Làm lại" cho ảnh này hoặc "Chạy tất cả" để tiếp tục.';
+        lr.note = onlySceneId
+          ? 'Đã dừng xóa logo ảnh này theo yêu cầu. Bấm "Làm lại" để tiếp tục ảnh này.'
+          : 'Đã dừng xóa logo theo yêu cầu. Bấm "Làm lại" cho ảnh này hoặc "Chạy tất cả" để tiếp tục.';
         appendLogoPhase(lr, lr.note);
         lr.updatedAt = Date.now();
         stopped++;
@@ -2287,6 +2310,8 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
     if (out.code) return res.status(out.code).json({ error: out.error });
     res.json({ ok: true });
     const { projectId, stage, runId, sceneId, flowUrl, imagesToUpgrade, outputDir } = out;
+    const stopEpoch = stopEpochOf(projectId, stage);
+    const sceneStopEpoch = sceneId ? stopSceneEpochOf(projectId, stage, sceneId) : 0;
     const tmp = path.join(outputDir, '_tam');
     try { fs.mkdirSync(tmp, { recursive: true }); }
     catch (e) {
@@ -2301,7 +2326,7 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
         if (paused) break;
         if (!im.flowRef) continue;
         try {
-          const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `up-${im.flowRef}.png`), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch) });
+          const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `up-${im.flowRef}.png`), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch) });
           if (!final || !fs.existsSync(final)) continue;
           const size = imageDimensions(final);
           if (!is2kDimensions(size)) continue;

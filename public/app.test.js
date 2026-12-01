@@ -294,7 +294,7 @@ test('Bước 4: hàng chờ chỉ ở khung trái, khung phải 2 ô ảnh vớ
   assert.match(src, /S\.preview\.has\(s\.id\)\) \{ setLiveDot\(s\.id, false\)/, 'Chờ Chọn thì đóng băng và tắt chấm');
   assert.match(scene, /data-live-status=/, 'Có dòng trạng thái trực tiếp');
   assert.ok(!/live-note/.test(scene), 'Bỏ dòng note/error dài (kiểu hết lượt free) bên dưới 2 khung');
-  assert.match(scene, /<div class="meta">[\s\S]*?<span class="grow"><\/span><button class="btn sm xs danger" data-act="rmscene" data-sid="\$\{s\.id\}"/, 'Nút Xóa nằm góc phải trên cùng của mỗi cảnh');
+  assert.match(scene, /<div class="meta">[\s\S]*?<span class="grow"><\/span>[\s\S]*?<button class="btn sm xs danger" data-act="rmscene" data-sid="\$\{s\.id\}"/, 'Nút Xóa nằm góc phải trên cùng của mỗi cảnh');
 
   assert.match(src, /preparing: \{ text: 'đang chạy'/, 'Đang chạy thì báo đúng “đang chạy”');
   assert.match(src, /waiting_ok: \{ text: 'đã xóa xong · chờ Chọn'/, 'Xong thì báo đã xóa xong, chờ Chọn');

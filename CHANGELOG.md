@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.4.7 - 2026-12-01
+Bản cập nhật 1.4.7.
+
+## Unreleased
+- Bước 3 và Bước 4 có thêm nút "Dừng" cho TỪNG cảnh: dừng đúng cảnh đó, các cảnh khác vẫn chạy; đồng thời giữ nút "Dừng tất cả" cho toàn bước.
+- Thiết kế lại nút "Dừng" đồng nhất, hiện đại cho mọi bước (viên thuốc nhỏ, chỉ đỏ khi bấm được, biểu tượng vuông đặc).
+
 ## v1.4.6 - 2026-12-01
 - Thêm nút "Dừng" riêng cho từng bước: Bước 1–3 dừng lượt đang chạy và các lượt đang chờ, Bước 4 dừng ảnh đang xóa logo/đang chờ; ảnh đã xong vẫn giữ nguyên.
 - Lượt bị dừng hiện nhãn "đã dừng" (không phải lỗi đỏ) kèm nút "Chạy lại lượt"; ảnh xóa logo bị dừng vẫn bấm "Làm lại" hoặc "Chạy tất cả" để tiếp tục.

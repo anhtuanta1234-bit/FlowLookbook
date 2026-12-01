@@ -81,7 +81,7 @@ const I = {
   more: ic('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'),
   image: ic('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>'),
   play: ic('<path d="M6 4l14 8-14 8z"/>'),
-  stop: ic('<rect x="6" y="6" width="12" height="12" rx="2"/>'),
+  stop: ic('<rect x="6.5" y="6.5" width="11" height="11" rx="2.6" fill="currentColor" stroke="none"/>'),
   lock: ic('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
 };
 
@@ -875,7 +875,7 @@ function buildLogoCtl(p) {
         <span id="fireflyStatus" class="chip" role="status" aria-live="polite" data-tip="Trạng thái kết nối Adobe Firefly — dùng để xóa logo">Firefly: đang kiểm tra…</span>
         <button class="btn sm" data-act="fireflyreveal" data-tip="Hiện Firefly để đăng nhập / đổi Gmail hoặc kiểm tra ảnh">Kết nối Firefly</button>
       </div>
-      <div class="logo-runrow"><button class="btn danger" id="btnStopStep" data-act="stopstage" data-stage="4" data-tip="Dừng các ảnh đang xóa logo và đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên">${I.stop} Dừng xóa logo</button><button class="btn primary" data-act="logoall" data-tip="Xếp mọi ảnh chưa xong vào hàng chờ; tool mở từng tab Firefly một, xong ảnh 1 mới mở ảnh 2. Tối đa ${+(S.flow?.fireflyDaily?.limit || 3)} ảnh cho mỗi Gmail. Hết lượt thì đổi Gmail: làm lại đúng ảnh chưa bấm Chọn, ảnh đã Chọn giữ nguyên">Chạy tất cả</button></div>
+      <div class="logo-runrow"><button class="btn stop" id="btnStopStep" data-act="stopstage" data-stage="4" data-tip="Dừng tất cả các ảnh đang xóa logo/đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên">${I.stop}<span>Dừng tất cả</span></button><button class="btn primary" data-act="logoall" data-tip="Xếp mọi ảnh chưa xong vào hàng chờ; tool mở từng tab Firefly một, xong ảnh 1 mới mở ảnh 2. Tối đa ${+(S.flow?.fireflyDaily?.limit || 3)} ảnh cho mỗi Gmail. Hết lượt thì đổi Gmail: làm lại đúng ảnh chưa bấm Chọn, ảnh đã Chọn giữ nguyên">Chạy tất cả</button></div>
       <details class="lite-details"><summary>Tùy chỉnh Firefly</summary>
         <label class="lbl" for="fBrush" style="margin:0">Cỡ cọ (mặc định 16)</label>
         <input id="fBrush" type="number" min="5" max="128" step="1" value="${+(S.cfg?.logoBrushSize || 16)}">
@@ -909,7 +909,7 @@ function buildCtl() {
       <textarea id="en" class="en" spellcheck="false">${esc(st.promptEn)}</textarea>
       <div class="hint" style="margin-top:5px">Tự cập nhật mỗi khi bạn sửa tiếng Việt. Bạn sửa tay ô tiếng Anh thì tool giữ nguyên bản sửa của bạn.</div>
     </div>
-    <div class="runbar"><span class="mchip" data-tip="Cố định: mỗi lượt luôn tạo ${S.cfg.imagesPerRun || 4} ảnh, tỉ lệ ${S.cfg.aspect || '9:16'}, model Nano Banana 2.1">🍌 Nano Banana 2.1<span class="sep"></span><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/></svg>${S.cfg.aspect || '9:16'}<span class="sep"></span>x${S.cfg.imagesPerRun || 4}</span><span class="grow"></span><button class="btn big danger" id="btnStopStep" data-act="stopstage" data-stage="${S.stage}" data-tip="Dừng lượt đang chạy và các lượt đang chờ của bước này. Ảnh đã tạo xong vẫn giữ nguyên">${I.stop} Dừng</button><button class="btn primary big" data-act="run" data-stage="${S.stage}" data-tip="${esc(T.tip)}">${T.run} ${I.right}</button></div>`;
+    <div class="runbar"><span class="mchip" data-tip="Cố định: mỗi lượt luôn tạo ${S.cfg.imagesPerRun || 4} ảnh, tỉ lệ ${S.cfg.aspect || '9:16'}, model Nano Banana 2.1">🍌 Nano Banana 2.1<span class="sep"></span><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/></svg>${S.cfg.aspect || '9:16'}<span class="sep"></span>x${S.cfg.imagesPerRun || 4}</span><span class="grow"></span><button class="btn stop big" id="btnStopStep" data-act="stopstage" data-stage="${S.stage}" data-tip="${S.stage === 3 ? 'Dừng mọi cảnh đang tạo/lưu 2K của Bước 3. Muốn dừng từng cảnh thì bấm nút Dừng trên cảnh đó' : 'Dừng lượt đang chạy và các lượt đang chờ của bước này. Ảnh đã tạo xong vẫn giữ nguyên'}">${I.stop}<span>${S.stage === 3 ? 'Dừng tất cả' : 'Dừng'}</span></button><button class="btn primary big" data-act="run" data-stage="${S.stage}" data-tip="${esc(T.tip)}">${T.run} ${I.right}</button></div>`;
   const vi = $('#vi'), en = $('#en'); const t = (tr[k] = { seq: 0, manual: false, timer: null, pending: null, enFrom: st.enFrom || '' });
   vi.oninput = () => { t.manual = false; setStat('Sẽ tự dịch…'); clearTimeout(t.timer); t.timer = setTimeout(() => doTranslate(k), 1200); saveLater(k); };
   en.oninput = () => { t.manual = true; clearTimeout(t.timer); t.seq++; setStat('Đã sửa tay', 'acc'); saveLater(k); };
@@ -1036,6 +1036,7 @@ function sceneHtml(s, i) {
       <div class="src"><img src="${imgUrl(s.file)}" data-zoom="${imgUrl(s.file)}" alt="Ảnh gốc của ${esc(s.label)}"><div class="acts">${btnCrop('scene', s.file, s.id)}<button class="btn sm xs danger" data-tip="Bỏ cảnh này" aria-label="Bỏ cảnh này" data-act="rmscene" data-sid="${s.id}">${I.trash}<span>Xóa</span></button></div></div>
       <div style="min-width:0">
         <div class="meta"><b>${esc(s.label)}</b>${badge}<span class="grow"></span>
+          ${sceneBusy ? `<button class="btn stop sm" data-act="stopscene" data-stage="3" data-sid="${s.id}" data-tip="Dừng đúng cảnh này; các cảnh khác vẫn chạy">${I.stop}<span>Dừng</span></button>` : ''}
           <button class="btn sm" data-act="runscene" data-sid="${s.id}" data-tip="${s.runs.length ? 'Tạo lại 4 ảnh mới cho riêng cảnh này' : 'Tạo 4 ảnh cho riêng cảnh này'}" ${busy ? 'disabled' : ''}>${I.play} ${s.runs.length ? 'Làm lại cả cảnh' : 'Chạy cảnh này'}</button></div>
         ${runsHtml(s.runs, { stage: 3, sceneId: s.id })}
       </div>
@@ -1099,7 +1100,7 @@ function logoSceneHtml(s, i) {
     ? `<div class="phase"><span>${esc(logoText(lastPhase.note))}</span><time>${esc(new Date(lastPhase.at || 0).toLocaleTimeString('vi-VN', { hour12: false }))}</time></div>`
     : '<div class="hint">Chưa có thao tác nào được ghi lại.</div>';
   return `<div class="scene logoscene" data-sid="${s.id}">
-    <div class="meta"><b>Ảnh ${String(+(s.order || i + 1)).padStart(2, '0')}${s.label ? ' · ' + esc(s.label) : ''}</b>${badge}<span class="grow"></span><button class="btn sm xs danger" data-act="rmscene" data-sid="${s.id}" data-tip="Bỏ cảnh này" aria-label="Bỏ cảnh này">${I.trash}<span>Xóa</span></button></div>
+    <div class="meta"><b>Ảnh ${String(+(s.order || i + 1)).padStart(2, '0')}${s.label ? ' · ' + esc(s.label) : ''}</b>${badge}<span class="grow"></span>${busy ? `<button class="btn stop sm" data-act="stopscene" data-stage="4" data-sid="${s.id}" data-tip="Dừng đúng ảnh này; các ảnh khác vẫn tiếp tục">${I.stop}<span>Dừng</span></button>` : ''}<button class="btn sm xs danger" data-act="rmscene" data-sid="${s.id}" data-tip="Bỏ cảnh này" aria-label="Bỏ cảnh này">${I.trash}<span>Xóa</span></button></div>
     <div class="logosplit">
       <div class="logocell">
         <div class="logocell-lab">Ảnh gốc <span>chưa xóa logo</span></div>
@@ -1405,6 +1406,18 @@ async function act(b) {
     toast(r.stopped || r.dropped
       ? `Đã dừng bước ${stage}: ${r.stopped || r.dropped} lượt đang chạy/chờ. Ảnh đã tạo xong vẫn giữ nguyên; bấm "Chạy lại lượt" để làm tiếp.`
       : `Bước ${stage} không có lượt nào đang chạy.`, 'ok');
+    return refresh();
+  }
+  if (a === 'stopscene') {
+    const stage = +b.dataset.stage || S.stage;
+    const sid = b.dataset.sid;
+    if (stage === 4) {
+      const r = await api('POST', `/api/projects/${p.id}/logo-remove/stop`, { sceneId: sid });
+      toast(r.stopped ? 'Đã dừng ảnh này.' : 'Ảnh này không đang chạy.', 'ok');
+      return refresh();
+    }
+    const r = await api('POST', `/api/projects/${p.id}/stop`, { stage, sceneId: sid });
+    toast(r.stopped || r.dropped ? `Đã dừng cảnh này: ${r.stopped || r.dropped} lượt đang chạy/chờ.` : 'Cảnh này không có lượt đang chạy.', 'ok');
     return refresh();
   }
   if (a === 'logoall') {

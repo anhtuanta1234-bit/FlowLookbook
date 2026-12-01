@@ -250,8 +250,8 @@ test('nut Dung Buoc 1-3: huy luot dang chay/cho, giu anh da tao xong', () => {
   assert.match(stop, /\['queued', 'running'\]\.includes\(r\.status\)/, 'chi dung luot dang cho / dang chay');
   assert.match(stop, /r\.status = 'stopped'/, 'danh dau rieng la da dung');
   assert.match(stop, /queue\.splice\(i, 1\)/, 'bo luot dang cho khoi hang doi');
-  assert.match(src, /const canceled = \(\) => workCanceled\(job\.projectId, job\.stage, stopEpoch\)/, 'luot dang chay phai nhan ra lenh dung');
-  assert.match(src, /function workCanceled\(projectId, stage, epoch\)/, 'epoch theo tung du an + buoc, khong huy oan luot moi');
+  assert.match(src, /const canceled = \(\) => workCanceled\(job\.projectId, job\.stage, stopEpoch/, 'luot dang chay phai nhan ra lenh dung');
+  assert.match(src, /function workCanceled\(projectId, stage, epoch, sceneId, sceneEpoch = 0\)/, 'epoch theo tung du an + buoc + canh, khong huy oan luot moi');
 });
 
 test('nut Dung Buoc 4: dung dung anh dang chay, khong dung anh da xong / cho bam Chon', () => {
