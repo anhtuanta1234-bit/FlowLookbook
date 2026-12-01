@@ -562,3 +562,18 @@ test('chạy xóa logo giữ Chrome ở nền; chỉ nút Kết nối/Đổi Gma
   assert.match(ff, /async function open\(\)/);
   assert.match(ff, /await chrome\.showWindow\(\)/, 'đăng nhập/đổi Gmail vẫn mở cửa sổ khi người dùng chủ động bấm');
 });
+
+test('moi buoc co nut Dung rieng, chi bat khi buoc do dang chay', () => {
+  assert.match(src, /id="btnStopStep" data-act="stopstage" data-stage="\$\{S\.stage\}"/, 'Buoc 1-3 co nut Dung trong thanh chay');
+  assert.match(src, /id="btnStopStep" data-act="stopstage" data-stage="4"/, 'Buoc 4 co nut Dung xoa logo');
+  assert.match(src, /function stageBusyNow\(\)/, 'chi bat nut khi buoc that su dang chay');
+  assert.match(src, /function syncStopButton\(\)/, 'cap nhat trang thai nut theo du lieu moi');
+  assert.match(src, /logo-remove\/stop/, 'Buoc 4 goi endpoint dung xoa logo');
+  assert.match(src, /`\/api\/projects\/\$\{p\.id\}\/stop`/, 'Buoc 1-3 goi endpoint dung theo buoc');
+});
+
+test('luot da dung hien nhan "da dung" va co nut Chay lai', () => {
+  assert.match(src, /r\.status === 'stopped' \? '<span class="badge">đã dừng<\/span>'/, 'hien nhan da dung, khong phai loi do');
+  assert.match(src, /data-act="retryrun"[\s\S]*?Chạy lại lượt/, 'co nut chay lai dung luot da dung');
+  assert.match(src, /stopped: \{ text: 'đã dừng'/, 'Buoc 4 cung co trang thai da dung');
+});

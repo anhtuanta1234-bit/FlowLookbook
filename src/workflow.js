@@ -69,7 +69,7 @@ function flowBlockedMessage(sceneOrder) {
 // Phân biệt với "queued" (lần đầu) để giao diện hiện đúng chữ “đang làm lại”.
 const LOGO_PENDING_STATUSES = ['queued', 'retrying', 'preparing', 'waiting_ok', 'downloading'];
 const LOGO_DONE_STATUSES = ['approved', 'skipped'];
-const LOGO_STATUSES = [...LOGO_PENDING_STATUSES, ...LOGO_DONE_STATUSES, 'error', 'quota_blocked'];
+const LOGO_STATUSES = [...LOGO_PENDING_STATUSES, ...LOGO_DONE_STATUSES, 'error', 'quota_blocked', 'stopped'];
 
 const LOGO_PHASE_LIMIT = 24;
 

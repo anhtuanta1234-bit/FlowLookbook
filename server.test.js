@@ -131,7 +131,7 @@ test('nút Chạy tất cả: xếp mọi ảnh chưa xong theo thứ tự, khô
   assert.match(all, /ensureLogoRemovalState\(p\)/, 'tạo trạng thái chờ cho ảnh chưa có');
   assert.match(all, /sort\(\(a, b\) => sceneNo\(p, a\.id\) - sceneNo\(p, b\.id\)\)/, 'xếp theo đúng số ảnh 01, 02, 03');
   assert.match(all, /\['approved', 'skipped', 'waiting_ok', 'preparing', 'downloading', 'quota_blocked'\]/, 'không đưa lại ảnh đã xong / đang chạy / đang bị chặn');
-  assert.match(all, /st === 'error' \|\| !st/, 'chỉ làm lại đúng ảnh lỗi');
+  assert.match(all, /st === 'error' \|\| st === 'stopped' \|\| !st/, 'chỉ làm lại đúng ảnh lỗi hoặc đã dừng');
   assert.ok(!/resetFireflyDailyFree/.test(all), 'Chạy tất cả KHÔNG tự mở thêm lượt free');
   assert.match(all, /await firefly\.background\(\)\.catch\(\(\) => \{\}\)/, 'bấm Chạy tất cả thì gập Chrome về nền ngay, không nổi lên màn hình');
   assert.match(all, /await queueLogoRemoval\(req\.params\.id\)/, 'dùng lại hàng đợi một ảnh một lần');
@@ -242,4 +242,25 @@ test('chỉ tải ảnh khi đã chờ Chọn, xong ảnh mới mở ảnh kế 
   assert.match(dl, /status !== 'waiting_ok'.*Chỉ có thể tải xuống khi cảnh đang chờ bạn bấm “Chọn”/, 'không có Chọn thì không tải');
   assert.match(dl, /Ảnh này đã xong: mới được mở ảnh kế tiếp trong hàng đợi[\s\S]*?releaseLogoJob\(projectId, sceneId\)/, 'xong ảnh mới nhả khóa hàng đợi');
   assert.match(src, /\['retrying', 'preparing', 'downloading', 'waiting_ok'\]/, 'ảnh đang làm lại / ở Firefly hoặc chờ Chọn vẫn giữ khóa');
+});
+
+test('nut Dung Buoc 1-3: huy luot dang chay/cho, giu anh da tao xong', () => {
+  const stop = slice("app.post('/api/projects/:id/stop'", 'function stageState');
+  assert.match(stop, /bumpStopEpoch\(projectId, stage\)/, 'tang epoch de luot dang chay tu huy');
+  assert.match(stop, /\['queued', 'running'\]\.includes\(r\.status\)/, 'chi dung luot dang cho / dang chay');
+  assert.match(stop, /r\.status = 'stopped'/, 'danh dau rieng la da dung');
+  assert.match(stop, /queue\.splice\(i, 1\)/, 'bo luot dang cho khoi hang doi');
+  assert.match(src, /const canceled = \(\) => workCanceled\(job\.projectId, job\.stage, stopEpoch\)/, 'luot dang chay phai nhan ra lenh dung');
+  assert.match(src, /function workCanceled\(projectId, stage, epoch\)/, 'epoch theo tung du an + buoc, khong huy oan luot moi');
+});
+
+test('nut Dung Buoc 4: dung dung anh dang chay, khong dung anh da xong / cho bam Chon', () => {
+  const stop = slice("app.post('/api/projects/:id/logo-remove/stop'", "app.post('/api/projects/:id/logo-remove/retry'");
+  assert.match(stop, /\['queued', 'retrying', 'preparing', 'downloading'\]/, 'chi dung anh dang chay / dang cho');
+  assert.match(stop, /cancelLogoScene\(projectId, sc\.id\)/, 'huy dung anh do');
+  assert.match(stop, /lr\.status = 'stopped'/, 'trang thai rieng cho anh da dung');
+  assert.match(stop, /firefly\.cancelScenes\(projectId, out\.sceneIds\)/, 'dong tab Firefly cua anh vua dung');
+  assert.match(stop, /releaseLogoJob\(projectId, sid\)/, 'chi nha khoa cua dung anh vua dung');
+  assert.ok(!/waiting_ok/.test(stop), 'khong dung anh da tao xong dang cho bam Chon');
+  assert.match(src, /\['error', 'stopped'\]\.includes\(failed\.status\)/, 'luot da dung van bam Chay lai duoc');
 });

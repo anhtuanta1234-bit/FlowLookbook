@@ -211,6 +211,7 @@ textarea{width:100%;resize:vertical;line-height:1.55}
 .rc .tag{position:absolute;left:7px;top:7px;background:var(--ok);color:#fff;font-size:11px;font-weight:600;padding:1px 9px;border-radius:99px}
 .err-text{color:var(--err);font-size:12.5px;margin-bottom:6px}
 .err-text.flow-giveup{color:var(--warn);font-weight:600}
+.err-text.stopped{color:var(--muted)}
 details.old{margin-top:6px}
 details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4px 2px}
 
@@ -245,7 +246,7 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 #fireflyStatus.chip{min-height:31px}
 #fireflyStatus.chip.ok::before{background:var(--ok);animation:pulse 1.6s ease-out infinite}
 /* Chạy tất cả: nằm chính giữa, to hơn các nút thường một chút. */
-.logo-runrow{display:flex;justify-content:center;margin-top:11px}
+.logo-runrow{display:flex;justify-content:center;gap:8px;margin-top:11px}
 .logo-runrow .btn.primary{min-width:168px;min-height:38px;padding:8px 18px;border-radius:11px;font-size:13px;font-weight:600}
 .lite-details{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
 .lite-details summary{cursor:pointer;color:var(--muted);font-size:12px;padding:2px 0}

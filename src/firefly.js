@@ -1031,6 +1031,26 @@ async function discardScene({ projectId, sceneId }) {
   });
 }
 
+// Dừng riêng các tab của những cảnh vừa bấm "Dừng" ở Bước 4: đóng tab để thoát ngay cả khi Firefly
+// đang chờ mạng, đồng thời dọn ảnh xem trước còn treo của các cảnh đó.
+async function cancelScenes(projectId, sceneIds) {
+  const ids = new Set(sceneIds || []);
+  for (const sid of ids) {
+    preparedImages.delete(preparedKey(projectId, sid));
+    removePreparedPreview(projectId, sid);
+  }
+  const prefix = projectId + ':';
+  const closing = [];
+  for (const [key, pr] of [...tabs]) {
+    if (!key.startsWith(prefix)) continue;
+    if (!ids.has(key.slice(prefix.length))) continue;
+    tabs.delete(key);
+    closing.push(pr.then(async (t) => { await detachPreview(t); await t.page.close().catch(() => {}); }).catch(() => {}));
+  }
+  await Promise.all(closing);
+  await closeIfIdle();
+}
+
 // Đóng toàn bộ Chrome Firefly khi tắt tool (không đụng Chrome đang chạy Flow).
 async function closeAll() {
   return lock.run(async () => {
@@ -1138,6 +1158,6 @@ async function preview({ projectId, sceneId } = {}) {
 module.exports = {
   status, checkQuota, open, reveal, background, preview,
   prepareScene, holdPrepared, savePrepared, preparedImage, downloadPrepared, discardScene, hasSceneTab,
-  closeProjectTabs, closeAll, closeIdleNow,
+  closeProjectTabs, closeAll, closeIdleNow, cancelScenes,
   _test: { normalizeMask, fireflyHome, editorUrl, isQuotaText, isRemovalDone, waitForFireflyReady, clickEnabledAny, readPageState, selectAspect916, setBrushSize, findCanvas, applyBrush },
 };

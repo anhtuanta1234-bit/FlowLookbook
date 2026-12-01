@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.4.6 - 2026-12-01
+- Thêm nút "Dừng" riêng cho từng bước: Bước 1–3 dừng lượt đang chạy và các lượt đang chờ, Bước 4 dừng ảnh đang xóa logo/đang chờ; ảnh đã xong vẫn giữ nguyên.
+- Lượt bị dừng hiện nhãn "đã dừng" (không phải lỗi đỏ) kèm nút "Chạy lại lượt"; ảnh xóa logo bị dừng vẫn bấm "Làm lại" hoặc "Chạy tất cả" để tiếp tục.
+- Dừng lấy 2K hoặc lưu 2K giữa chừng không ghi file dở, không báo lỗi kỹ thuật; đóng tab Firefly của đúng ảnh bị dừng để thoát ngay.
+
 ## v1.4.5 - 2026-12-01
 - Bước 4 chạy kín như app: tắt bong bóng Google Dịch và hộp thông báo tải xuống của Chrome.
 - Khung chiếu trực tiếp mượt hơn: chuyển sang CDP screencast (Chrome tự đẩy khung) thay vì chụp lại từng ảnh, cập nhật 200ms/lần.

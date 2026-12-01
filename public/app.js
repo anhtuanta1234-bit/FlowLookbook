@@ -81,6 +81,7 @@ const I = {
   more: ic('<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>'),
   image: ic('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>'),
   play: ic('<path d="M6 4l14 8-14 8z"/>'),
+  stop: ic('<rect x="6" y="6" width="12" height="12" rx="2"/>'),
   lock: ic('<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'),
 };
 
@@ -648,6 +649,33 @@ function refresh() {
   }).join(''));
   renderSlots(); renderResults(); patchLogoPhases();
   if (S.stage === 4) { patchLogoQueue(); syncFireflyDaily(); }
+  syncStopButton();
+}
+
+// Nút "Dừng" của từng bước: chỉ bấm được khi bước đó thật sự đang chạy việc.
+// Bước 1/2/3: lượt tạo ảnh, lấy 2K, lưu 2K. Bước 4: ảnh đang xóa logo hoặc đang chờ trong hàng đợi.
+function stageBusyNow() {
+  const p = S.p;
+  if (!p) return false;
+  if (S.stage === 4) {
+    return (p.s3?.scenes || []).some((s) => ['queued', 'retrying', 'preparing', 'downloading'].includes(s.logoRemoval?.status || ''));
+  }
+  if (S.stage === 3) {
+    return (p.s3?.scenes || []).some((s) => (s.runs || []).some((r) => r.status === 'running' || r.status === 'queued') || s.chosen?.status === 'saving');
+  }
+  const st = p[PK[S.stage]];
+  return !!(st && ((st.runs || []).some((r) => r.status === 'running' || r.status === 'queued') || st.hq?.status === 'loading'));
+}
+function syncStopButton() {
+  const b = $('#btnStopStep');
+  if (!b) return;
+  const busy = stageBusyNow();
+  b.disabled = !busy;
+  b.dataset.tip = busy
+    ? (S.stage === 4
+      ? 'Dừng các ảnh đang xóa logo và đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên'
+      : `Dừng lượt đang chạy và các lượt đang chờ của bước ${S.stage}. Ảnh đã tạo xong vẫn giữ nguyên`)
+    : 'Không có việc nào đang chạy ở bước này';
 }
 
 // ---------- khung ảnh tham chiếu ----------
@@ -752,6 +780,7 @@ const LOGO_STATUS = {
   approved: { text: 'đã xóa xong logo', cls: 'ok' },
   skipped: { text: 'đã bỏ qua', cls: '' },
   quota_blocked: { text: 'hết lượt', cls: 'err' },
+  stopped: { text: 'đã dừng', cls: '' },
   error: { text: 'lỗi', cls: 'err' },
 };
 function logoStatusInfo(lr) { return LOGO_STATUS[lr?.status || ''] || { text: 'chờ hàng đợi', cls: '' }; }
@@ -846,7 +875,7 @@ function buildLogoCtl(p) {
         <span id="fireflyStatus" class="chip" role="status" aria-live="polite" data-tip="Trạng thái kết nối Adobe Firefly — dùng để xóa logo">Firefly: đang kiểm tra…</span>
         <button class="btn sm" data-act="fireflyreveal" data-tip="Hiện Firefly để đăng nhập / đổi Gmail hoặc kiểm tra ảnh">Kết nối Firefly</button>
       </div>
-      <div class="logo-runrow"><button class="btn primary" data-act="logoall" data-tip="Xếp mọi ảnh chưa xong vào hàng chờ; tool mở từng tab Firefly một, xong ảnh 1 mới mở ảnh 2. Tối đa ${+(S.flow?.fireflyDaily?.limit || 3)} ảnh cho mỗi Gmail. Hết lượt thì đổi Gmail: làm lại đúng ảnh chưa bấm Chọn, ảnh đã Chọn giữ nguyên">Chạy tất cả</button></div>
+      <div class="logo-runrow"><button class="btn danger" id="btnStopStep" data-act="stopstage" data-stage="4" data-tip="Dừng các ảnh đang xóa logo và đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên">${I.stop} Dừng xóa logo</button><button class="btn primary" data-act="logoall" data-tip="Xếp mọi ảnh chưa xong vào hàng chờ; tool mở từng tab Firefly một, xong ảnh 1 mới mở ảnh 2. Tối đa ${+(S.flow?.fireflyDaily?.limit || 3)} ảnh cho mỗi Gmail. Hết lượt thì đổi Gmail: làm lại đúng ảnh chưa bấm Chọn, ảnh đã Chọn giữ nguyên">Chạy tất cả</button></div>
       <details class="lite-details"><summary>Tùy chỉnh Firefly</summary>
         <label class="lbl" for="fBrush" style="margin:0">Cỡ cọ (mặc định 16)</label>
         <input id="fBrush" type="number" min="5" max="128" step="1" value="${+(S.cfg?.logoBrushSize || 16)}">
@@ -880,7 +909,7 @@ function buildCtl() {
       <textarea id="en" class="en" spellcheck="false">${esc(st.promptEn)}</textarea>
       <div class="hint" style="margin-top:5px">Tự cập nhật mỗi khi bạn sửa tiếng Việt. Bạn sửa tay ô tiếng Anh thì tool giữ nguyên bản sửa của bạn.</div>
     </div>
-    <div class="runbar"><span class="mchip" data-tip="Cố định: mỗi lượt luôn tạo ${S.cfg.imagesPerRun || 4} ảnh, tỉ lệ ${S.cfg.aspect || '9:16'}, model Nano Banana 2.1">🍌 Nano Banana 2.1<span class="sep"></span><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/></svg>${S.cfg.aspect || '9:16'}<span class="sep"></span>x${S.cfg.imagesPerRun || 4}</span><span class="grow"></span><button class="btn primary big" data-act="run" data-stage="${S.stage}" data-tip="${esc(T.tip)}">${T.run} ${I.right}</button></div>`;
+    <div class="runbar"><span class="mchip" data-tip="Cố định: mỗi lượt luôn tạo ${S.cfg.imagesPerRun || 4} ảnh, tỉ lệ ${S.cfg.aspect || '9:16'}, model Nano Banana 2.1">🍌 Nano Banana 2.1<span class="sep"></span><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/></svg>${S.cfg.aspect || '9:16'}<span class="sep"></span>x${S.cfg.imagesPerRun || 4}</span><span class="grow"></span><button class="btn big danger" id="btnStopStep" data-act="stopstage" data-stage="${S.stage}" data-tip="Dừng lượt đang chạy và các lượt đang chờ của bước này. Ảnh đã tạo xong vẫn giữ nguyên">${I.stop} Dừng</button><button class="btn primary big" data-act="run" data-stage="${S.stage}" data-tip="${esc(T.tip)}">${T.run} ${I.right}</button></div>`;
   const vi = $('#vi'), en = $('#en'); const t = (tr[k] = { seq: 0, manual: false, timer: null, pending: null, enFrom: st.enFrom || '' });
   vi.oninput = () => { t.manual = false; setStat('Sẽ tự dịch…'); clearTimeout(t.timer); t.timer = setTimeout(() => doTranslate(k), 1200); saveLater(k); };
   en.oninput = () => { t.manual = true; clearTimeout(t.timer); t.seq++; setStat('Đã sửa tay', 'acc'); saveLater(k); };
@@ -982,7 +1011,8 @@ function runsHtml(runs, ctx) {
       <div class="head"><b>${i === 0 ? 'Mới nhất' : 'Trước đó'}</b>${r.rerunOf ? '<span class="badge acc">chạy lại từ 1 ảnh</span>' : ''}${r.retryOf ? '<span class="badge acc">thử lại lượt lỗi</span>' : ''}${r.inputNote ? '<span class="badge warn" data-tip="Chưa lấy được bản 2K của ảnh đã chọn nên lượt này dùng bản 1K (kém nét hơn)">ảnh vào: 1K</span>' : ''}
         ${active ? `<span class="badge acc" data-prog>${esc(r.note || (r.status === 'queued' ? 'đang xếp hàng…' : 'đang tạo · ' + (r.progress || 0) + '%'))}</span>` : ''}
         ${r.status === 'done' ? `<span class="badge ok">xong · ${Math.round(((r.finishedAt || 0) - (r.startedAt || 0)) / 1000)} giây</span>` : ''}
-        ${r.status === 'error' ? '<span class="badge err">lỗi</span>' : ''}${sharpStatus}</div>
+        ${r.status === 'error' ? '<span class="badge err">lỗi</span>' : ''}${r.status === 'stopped' ? '<span class="badge">đã dừng</span>' : ''}${sharpStatus}</div>
+      ${r.status === 'stopped' ? `<div class="err-text stopped"><span>Đã dừng theo yêu cầu.</span><span class="errbtns"><button class="btn sm" data-act="retryrun" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" ${S.flow.paused ? 'disabled title="Hãy kiểm tra Flow và bấm Tiếp tục chạy trước"' : 'data-tip="Chạy lại đúng lượt đã dừng này"'}>Chạy lại lượt</button></span></div>` : ''}
       ${r.status === 'error' && !S.dismissed.has(r.id) ? `<div class="err-text${r.errorCode === 'FLOW_BLOCKED_GIVE_UP' ? ' flow-giveup' : ''}"><span>${esc(r.error)}</span><span class="errbtns"><button class="btn sm primary" data-act="retryrun" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" ${S.flow.paused ? 'disabled title="Hãy kiểm tra Flow và bấm Tiếp tục chạy trước"' : 'data-tip="Tạo lượt mới cho bước/cảnh này; lượt lỗi cũ vẫn được giữ lại"'}>Thử lại lượt</button><button class="btn sm" data-act="revealflow" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-tip="Mở Flow ở đúng dự án này để xem lỗi">Mở Flow</button><button class="tclose" data-act="dismisserr" data-run="${r.id}" aria-label="Tắt thông báo lỗi" data-tip="Tắt">×</button></span></div>` : ''}
       ${cells ? `<div class="grid4">${cells}</div>` : ''}
     </div>`;
@@ -1362,6 +1392,21 @@ async function act(b) {
   if (a === 'logook') return api('POST', `/api/projects/${p.id}/logo-remove/ok`, { sceneId: b.dataset.sid });
   if (a === 'logoretry') return api('POST', `/api/projects/${p.id}/logo-remove/retry`, { sceneId: b.dataset.sid });
   if (a === 'logoskip') { if (!confirm('Bỏ qua xóa logo cho cảnh này? Ảnh gốc có logo sẽ được giữ lại để bạn tự xử lý.')) return; return api('POST', `/api/projects/${p.id}/logo-remove/skip`, { sceneId: b.dataset.sid }); }
+  if (a === 'stopstage') {
+    const stage = +b.dataset.stage || S.stage;
+    if (stage === 4) {
+      const r = await api('POST', `/api/projects/${p.id}/logo-remove/stop`);
+      toast(r.stopped
+        ? `Đã dừng xóa logo ${r.stopped} ảnh đang chạy/chờ. Ảnh đã xong vẫn giữ nguyên; bấm "Làm lại" hoặc "Chạy tất cả" để tiếp tục.`
+        : 'Không có ảnh nào đang xóa logo.', 'ok');
+      return refresh();
+    }
+    const r = await api('POST', `/api/projects/${p.id}/stop`, { stage });
+    toast(r.stopped || r.dropped
+      ? `Đã dừng bước ${stage}: ${r.stopped || r.dropped} lượt đang chạy/chờ. Ảnh đã tạo xong vẫn giữ nguyên; bấm "Chạy lại lượt" để làm tiếp.`
+      : `Bước ${stage} không có lượt nào đang chạy.`, 'ok');
+    return refresh();
+  }
   if (a === 'logoall') {
     const r = await api('POST', `/api/projects/${p.id}/logo-remove/run-all`);
     toast(r.queued ? `Đã xếp ${r.queued} ảnh vào hàng chờ; tool chạy từng ảnh một.` : 'Không còn ảnh nào chờ xóa logo.', 'ok');
