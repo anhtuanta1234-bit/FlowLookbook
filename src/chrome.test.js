@@ -39,6 +39,12 @@ test('Firefly chạy automation thì dời ra ngoài màn hình, vẫn full size
   assert.match(src, /'--disable-fre', '--disable-search-engine-choice-screen'/, 'không hiện màn hình chào lần đầu');
 });
 
+test('Chrome chạy như app: tắt Google Dịch và bubble tải xuống', () => {
+  assert.match(src, /'--disable-translate'/, 'tắt bong bóng Google Dịch');
+  assert.match(src, /'--disable-download-notification'/, 'tắt thông báo tải xuống');
+  assert.match(src, /Translate,TranslateUI,DownloadBubble,DownloadBubbleV2/, 'tắt tính năng dịch và bubble tải xuống của Chromium');
+});
+
 test('mỗi bộ Chrome chỉ tự đóng process của chính nó', () => {
   assert.match(src, /const port = \(\) => Math\.max\(1, Number\(getPort\(\)\) \|\| 9333\)/);
   assert.match(src, /Where-Object \{ \$_\.CommandLine -like '\*--remote-debugging-port=\$\{p\}\*' -or \$_\.CommandLine -like '\*\$\{dir\}\*' \}/);

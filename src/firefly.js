@@ -842,6 +842,41 @@ async function readDownloadBuffer(download) {
   if (!buf.length) throw new Error('Firefly trả file ảnh rỗng.');
   return buf;
 }
+
+// Đọc bytes ngay trong tab Firefly khi Chrome trả download dạng blob.
+// Cách này không phụ thuộc file tạm của Chrome (Chrome có thể dọn mất trước khi tool đọc),
+// nên ảnh xóa logo luôn hiện được trong khung xem trước.
+async function readBlobInPage(page, url) {
+  const b64 = await page.evaluate(async (u) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const r = await fetch(u, { signal: controller.signal });
+      if (!r.ok) throw new Error('Không đọc được ảnh tải xuống.');
+      const buf = new Uint8Array(await r.arrayBuffer());
+      let s = '';
+      for (let i = 0; i < buf.length; i += 32768) s += String.fromCharCode.apply(null, buf.subarray(i, i + 32768));
+      return btoa(s);
+    } finally { clearTimeout(timer); }
+  }, url);
+  return Buffer.from(b64, 'base64');
+}
+
+async function readDownloadBytes(page, download) {
+  let url = '';
+  try { url = download.url(); } catch (_) {}
+  if (/^blob:/i.test(url)) {
+    try {
+      const buf = await readBlobInPage(page, url);
+      if (buf?.length > 1000) {
+        download.cancel().catch(() => {}); // đọc xong thì hủy file tạm, không để Chrome giữ/download UI
+        return buf;
+      }
+    } catch (_) { /* blob bị thu hồi: đọc qua stream dự phòng */ }
+  }
+  try { return await readDownloadBuffer(download); }
+  catch (e) { throw downloadGoneError(e); }
+}
 function downloadGoneError(e) {
   return Object.assign(new Error('Chrome đã dọn mất file ảnh tạm của Firefly. Bấm “Làm lại” để tạo lại ảnh này.'), { code: 'FIREFLY_DOWNLOAD_GONE', cause: e });
 }
@@ -861,8 +896,8 @@ async function holdPrepared({ projectId, sceneId, onPhase, isCanceled }) {
       onPhase?.('Đang bấm nút Tải xuống trên Firefly để đưa ảnh vào khung xem trước…');
       const download = await waitForDownloadClick(p);
       assertNotCanceled(isCanceled);
-      let buffer;
-      try { buffer = await readDownloadBuffer(download); } catch (e) { throw downloadGoneError(e); }
+      // Đọc blob ngay trong tab trước; chỉ dùng stream khi Firefly trả file thường.
+      const buffer = await readDownloadBytes(p, download);
       // Đuôi ảnh lấy theo NỘI DUNG, không tin suggestedFilename (Firefly có thể trả tên lạ).
       const ext = '.' + (imageExtFromBuffer(buffer) || 'png');
       const size = imageDimensionsFromBuffer(buffer);
@@ -946,8 +981,10 @@ async function downloadPrepared({ projectId, sceneId, targetPath, matchSize, onP
       const download = await waitForDownloadClick(p);
       onPhase?.('Đã bấm Tải xuống, đang lưu ảnh sạch vào anhdaxoalogo…');
       assertNotCanceled(isCanceled);
+      // Tự ghi bytes đã đọc, không lấy qua file tạm của Chrome (Chrome có thể dọn mất trước khi kịp lưu).
+      const buffer = await readDownloadBytes(p, download);
       fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-      await download.saveAs(tmp);
+      fs.writeFileSync(tmp, buffer);
       const size = imageDimensions(tmp);
       if (!size || !size.width || !size.height) throw new Error('File tải về từ Firefly không đọc được.');
       const finalExt = path.extname(download.suggestedFilename() || '') || path.extname(targetPath) || '.png';
@@ -1009,14 +1046,63 @@ async function closeAll() {
 }
 
 // Chiếu TRỰC TIẾP nguyên tab Chrome của cảnh đang xóa, từ lúc tạo tab đến lúc Firefly báo xong.
-// Không phóng to/cắt canvas, không gọi showWindow/bringToFront nên Chrome không nổi lên.
-// Không truyền clip: chụp đúng viewport tab nên khung cố định, không giật khi canvas Firefly đổi kích thước.
+// Dùng CDP Page.startScreencast: Chrome tự đẩy khung mới về, không phải chụp lại từng ảnh
+// (captureScreenshot ~0,5 giây/khung nên trước đây bị giật). Cửa sổ vẫn bị dời ra ngoài màn hình.
+// Không truyền clip nên khung cố định, không nhảy khi canvas Firefly đổi kích thước.
 let previewCache = { key: '', at: 0, data: '' };
+const previewTimeout = (promise, ms) => new Promise((resolve, reject) => {
+  const t = setTimeout(() => reject(new Error('preview timeout')), ms);
+  Promise.resolve(promise).then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
+});
+
+async function ensurePreviewSession(tab, page) {
+  if (!tab.cdp) {
+    tab.cdp = await previewTimeout(page.context().newCDPSession(page), 1500);
+    // Giữ trang ở trạng thái focus dù cửa sổ đang thu nhỏ: Chrome không ngừng vẽ,
+    // nên khung chiếu không bị đen/đứng khi bạn minimize hoặc khi tool ẩn cửa sổ.
+    await tab.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+  }
+  return tab.cdp;
+}
+
+async function startScreencast(tab, page) {
+  if (tab.screencast) {
+    // Điều hướng trang (upload ảnh, chuyển editor) có thể làm Chrome tự dừng screencast.
+    // Không có khung mới ~1,5 giây thì khởi động lại để khung chiếu không bị đứng.
+    if (Date.now() - (tab.screencast.at || 0) > 1500) {
+      try { await tab.cdp.send('Page.stopScreencast'); } catch (_) {}
+      tab.screencast = null;
+    } else {
+      return tab.screencast;
+    }
+  }
+  const cdp = await ensurePreviewSession(tab, page);
+  const state = { latest: '', at: 0 };
+  tab.screencast = state;
+  cdp.on('Page.screencastFrame', (frame) => {
+    if (!frame?.data) return;
+    state.latest = frame.data;
+    state.at = Date.now();
+    // Phải ack từng khung, nếu không Chrome dừng gửi khung tiếp theo.
+    cdp.send('Page.screencastFrameAck', { sessionId: frame.sessionId }).catch(() => {});
+  });
+  await cdp.send('Page.startScreencast', {
+    format: 'jpeg', quality: 60, maxWidth: 960, maxHeight: 540, everyNthFrame: 1,
+  }).catch(() => {});
+  return state;
+}
+
 async function detachPreview(tab) {
-  if (!tab?.cdp) return;
-  try { await tab.cdp.detach(); } catch (_) {}
+  if (!tab) return;
+  const cdp = tab.cdp;
+  tab.screencast = null;
+  if (cdp) {
+    try { await cdp.send('Page.stopScreencast'); } catch (_) {}
+    try { await cdp.detach(); } catch (_) {}
+  }
   tab.cdp = null;
 }
+
 async function preview({ projectId, sceneId } = {}) {
   if (!projectId || !sceneId) return { ok: false };
   if (!(await chrome.isRunning())) return { ok: false };
@@ -1030,25 +1116,17 @@ async function preview({ projectId, sceneId } = {}) {
   // Chỉ chiếu đúng tab /image-editor CỦA CẢNH NÀY — không vớt tab Firefly gốc/trang chủ.
   if (!/image-editor/i.test(page.url())) return { ok: false };
   const now = Date.now();
-  // Cache rất ngắn để app poll 500ms mượt, không tạo lại session CDP mỗi lần.
-  if (previewCache.key === key && now - previewCache.at < 180) return { ok: true, data: previewCache.data };
-  const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('preview timeout')), ms);
-    Promise.resolve(promise).then((v) => { clearTimeout(t); resolve(v); }, (e) => { clearTimeout(t); reject(e); });
-  });
   try {
-    if (!tab.cdp) {
-      tab.cdp = await withTimeout(page.context().newCDPSession(page), 1500);
-      // Giữ trang ở trạng thái focus dù cửa sổ đang thu nhỏ: Chrome không ngừng vẽ,
-      // nên khung chiếu không bị đen/đứng khi bạn minimize hoặc khi tool ẩn cửa sổ.
-      await tab.cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
+    const stream = await startScreencast(tab, page);
+    if (stream.latest) {
+      const data = `data:image/jpeg;base64,${stream.latest}`;
+      previewCache = { key, at: now, data };
+      return { ok: true, data };
     }
-    // Không truyền vùng cắt — CDP chụp đúng viewport tab (ổn định, không nhảy theo box canvas).
-    // fromSurface:true bắt buộc: lúc tool chạy, cửa sổ Firefly bị dời ra ngoài màn hình;
-    // fromSurface:false khi đó chờ surface ~4s (đụng timeout 2500ms → ô chiếu mất hình, giật, delay).
-    // Đo trên máy thật: false ≈ 4063ms/khung, true ≈ 509ms/khung sau khi ổn định.
-    const shot = await withTimeout(tab.cdp.send('Page.captureScreenshot', {
-      format: 'jpeg', quality: 82, optimizeForSpeed: true, fromSurface: true, captureBeyondViewport: false,
+    // Chưa có khung đầu tiên: chụp dự phòng một lần, cache ngắn để app poll không dồn dập.
+    if (previewCache.key === key && now - previewCache.at < 180) return { ok: true, data: previewCache.data };
+    const shot = await previewTimeout(tab.cdp.send('Page.captureScreenshot', {
+      format: 'jpeg', quality: 70, optimizeForSpeed: true, fromSurface: true, captureBeyondViewport: false,
     }), 2500);
     const data = shot?.data || '';
     if (!data) { await detachPreview(tab); return { ok: false }; }

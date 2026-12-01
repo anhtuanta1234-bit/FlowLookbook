@@ -169,14 +169,17 @@ test('chiếu NGUYÊN tab Chrome, không chụp riêng canvas/không phóng to, 
   assert.match(src, /Chiếu TRỰC TIẾP nguyên tab Chrome/);
   assert.ok(!/findCanvas\(page, \{ prefer9x16: true \}\)\)\.box/.test(previewFn), 'không còn chụp riêng vùng canvas để rồi phóng to');
   assert.ok(!/scale: 2|clip:/.test(previewFn), 'không scale, không truyền clip: giữ đúng viewport tab');
-  assert.match(previewFn, /Page\.captureScreenshot', \{\s*format: 'jpeg', quality: 82, optimizeForSpeed: true, fromSurface: true, captureBeyondViewport: false,\s*\}/, 'chụp từ surface: cửa sổ bị dời ra ngoài màn hình vẫn có khung, không chờ 4s');
-  assert.match(previewFn, /4063ms[\s\S]{0,120}509ms/, 'có đo lường thực tế làm căn cứ');
-  assert.match(previewFn, /now - previewCache\.at < 180/, 'cache ngắn để poll 500ms nhưng vẫn cập nhật');
+  assert.match(src, /Page\.startScreencast', \{\s*format: 'jpeg', quality: 60, maxWidth: 960, maxHeight: 540, everyNthFrame: 1,/, 'chiếu bằng CDP screencast: Chrome tự đẩy khung, không chụp lại từng ảnh');
+  assert.match(src, /Page\.screencastFrame/, 'nhận khung liên tục từ Chrome');
+  assert.match(src, /Page\.screencastFrameAck/, 'ack từng khung để Chrome tiếp tục gửi');
+  assert.match(previewFn, /await startScreencast\(tab, page\)/, 'dùng khung screencast mới nhất trước');
+  assert.ok(!/quality: 82/.test(src), 'bỏ chụp JPEG 82 chậm 0,5 giây/khung');
+  assert.match(previewFn, /now - previewCache\.at < 180/, 'chỉ cache ngắn cho khung dự phòng đầu tiên');
   assert.match(previewFn, /if \(!\/image-editor\/i\.test\(page\.url\(\)\)\) return \{ ok: false \}/, 'chỉ chiếu đúng tab editor của cảnh, không lấy tab Firefly gốc');
   assert.match(previewFn, /const pr = tabs\.get\(key\);/, 'chiếu đúng tab của cảnh đó, không lấy nhầm tab cảnh khác');
   assert.ok(!/\.\.\.tabs\.entries\(\)/.test(previewFn), 'bỏ dự phòng vớt tab cùng dự án');
-  assert.match(previewFn, /if \(!tab\.cdp\) \{[\s\S]*?Emulation\.setFocusEmulationEnabled', \{ enabled: true \}/, 'giữ focus trang để minimize không làm đứng/đen khung chiếu');
-  assert.match(previewFn, /tab\.cdp = await withTimeout\(page\.context\(\)\.newCDPSession\(page\), 1500\)/, 'dùng lại session CDP, không tạo lại mỗi lần chụp');
+  assert.match(src, /if \(!tab\.cdp\) \{[\s\S]*?Emulation\.setFocusEmulationEnabled', \{ enabled: true \}/, 'giữ focus trang để minimize không làm đứng/đen khung chiếu');
+  assert.match(src, /tab\.cdp = await previewTimeout\(page\.context\(\)\.newCDPSession\(page\), 1500\)/, 'dùng lại session CDP, không tạo lại mỗi lần chụp');
   assert.match(src, /await detachPreview\(t\); await t\.page\.close\(\)/, 'đóng tab thì huỷ session chụp');
   const prepare = src.slice(src.indexOf('async function prepareScene('), src.indexOf('async function downloadPrepared('));
   assert.ok(!/showWindow\(|bringToFront\(/.test(prepare), 'chạy Firefly không làm Chrome nổi lên');
@@ -224,7 +227,11 @@ test('báo rõ từng thao tác Firefly trên Bước 4, có xác nhận cắt v
 test('giữ ảnh Firefly để xem trước (RAM + file riêng), bấm Chọn mới ghi vào anhdaxoalogo', () => {
   assert.ok(src.includes('const preparedImages = new Map()'), 'có bộ đệm ảnh xem trước');
   assert.match(src, /async function holdPrepared\(/, 'xong thì giữ bytes trước, chưa ghi ra anhdaxoalogo');
-  assert.match(src, /for await \(const chunk of download\.createReadStream\(\)\)/, 'đọc thẳng stream, không copyfile từ playwright-artifacts');
+  assert.match(src, /download\.url\(\)/, 'ưu tiên đọc blob ngay trong tab Firefly');
+  assert.match(src, /readBlobInPage\(page, url\)/, 'fetch blob trong trang, không phụ thuộc file tạm');
+  assert.match(src, /for await \(const chunk of download\.createReadStream\(\)\)/, 'stream chỉ là dự phòng');
+  assert.match(src, /download\.cancel\(\)/, 'đọc xong hủy file tạm, không để Chrome giữ download UI');
+  assert.ok(!/download\.saveAs/.test(src), 'không dùng download.saveAs (file tạm có thể bị Chrome dọn)');
   assert.match(src, /preparedImages\.set\(key, \{ buffer/, 'lưu bytes theo projectId:sceneId');
   assert.match(src, /imageExtFromBuffer\(buffer\)/, 'đuôi ảnh lấy theo nội dung, không tin tên Firefly trả về');
   assert.match(src, /preparedPreviewDir\(\)/, 'có thư mục riêng cho ảnh xem trước');

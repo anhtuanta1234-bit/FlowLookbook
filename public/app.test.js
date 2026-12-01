@@ -300,7 +300,7 @@ test('Bước 4: hàng chờ chỉ ở khung trái, khung phải 2 ô ảnh vớ
   assert.match(src, /waiting_ok: \{ text: 'đã xóa xong · chờ Chọn'/, 'Xong thì báo đã xóa xong, chờ Chọn');
   assert.match(src, /\/api\/firefly\/preview/, 'Có endpoint chụp Firefly lên app');
   assert.match(src, /function patchFireflyPreviews\(\)/, 'Ảnh Firefly được làm mới định kỳ');
-  assert.match(src, /setInterval\(\(\) => \{ patchFireflyPreviews\(\)\.catch\(\(\) => \{\}\); \}, 500\)/, 'Poll 500ms để chiếu trực tiếp mượt, không delay');
+  assert.match(src, /setInterval\(\(\) => \{ patchFireflyPreviews\(\)\.catch\(\(\) => \{\}\); \}, 200\)/, 'Poll 200ms để chiếu trực tiếp mượt, không delay');
   assert.match(src, /status === 'waiting_ok' && S\.preview\.has\(s\.id\)\) \{ setLiveDot\(s\.id, false\); continue; \}/, 'Xong mà chưa bấm Chọn thì đóng băng khung hình, không chụp lại gây nháy');
   assert.match(src, /Firefly hết \$\{\+\(S\.flow\?\.fireflyDaily\?\.limit \|\| 3\)\} lượt\/ngày tại <b>\$\{esc\(quotaScene\.label \|\| `Cảnh \$\{quotaIndex \+ 1\}`\)\}<\/b>/, 'Banner gọn nhưng vẫn nói tên ảnh hết lượt');
   assert.match(src, /ảnh \$\{String\(quotaNo\)\.padStart\(2, '0'\)\}/, 'Banner giữ số ảnh để biết đang chỗ nào');
@@ -428,7 +428,7 @@ test('chiếu từ lúc tạo tab tới lúc Firefly báo xong, ảnh mới gi�
   assert.match(src, /async function paintPreview\(sid, el, data\)/);
   assert.match(src, /const im = new Image\(\);\s*im\.src = data;\s*try \{ await im\.decode\(\); \}/, 'giải mã khung mới trước khi gán vào ô chiếu');
   assert.match(src, /await paintPreview\(s\.id, el, out\.data\)/);
-  assert.match(src, /fireflyPreviewTimer = setInterval\(\(\) => \{ patchFireflyPreviews\(\)\.catch\(\(\) => \{\}\); \}, 500\)/);
+  assert.match(src, /fireflyPreviewTimer = setInterval\(\(\) => \{ patchFireflyPreviews\(\)\.catch\(\(\) => \{\}\); \}, 200\)/);
 });
 
 test('dọn xong Bước 3 thì chuyển hẳn sang Bước 4, không cần bấm tab', () => {

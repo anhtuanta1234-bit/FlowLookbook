@@ -1154,8 +1154,9 @@ async function patchFireflyPreviews() {
 }
 function startFireflyPreview() {
   if (fireflyPreviewTimer) return;
-  // Chụp liên tục nhưng nhẹ: 500ms/lần (cache 180ms ở server) để ô chiếu mượt, không delay.
-  fireflyPreviewTimer = setInterval(() => { patchFireflyPreviews().catch(() => {}); }, 500);
+  // Server giờ trả khung mới nhất từ CDP screencast (không chụp lại), nên poll 200ms/lần
+  // để ô chiếu mượt hơn hẳn; khung nào chưa đổi thì server trả ngay khung đang có.
+  fireflyPreviewTimer = setInterval(() => { patchFireflyPreviews().catch(() => {}); }, 200);
 }
 function logoResultsHtml(p) {
   const scenes = p.s3.scenes || [];

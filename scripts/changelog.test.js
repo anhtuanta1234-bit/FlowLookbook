@@ -26,10 +26,10 @@ test('phát hành lại cùng version thì thay section cũ, không nhân bản 
   assert.match(out, /## v1\.4\.4 - 2026-11-29\n- Mới\n\n## v1\.4\.3/);
 });
 
-test('CHANGELOG hiện tại có ghi chú sửa crop trong Unreleased', () => {
+test('CHANGELOG hiện tại không để Unreleased nuốt heading bản kế tiếp', () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const text = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8');
-  assert.match(locateUnreleased(text).notes, /cắt ảnh 2K/);
-  assert.doesNotMatch(locateUnreleased(text).notes, /^## v/);
+  assert.doesNotMatch(locateUnreleased(text).notes, /^## v/m);
+  assert.doesNotMatch(locateUnreleased(text).notes, /^# /m);
 });

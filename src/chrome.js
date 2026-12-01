@@ -81,7 +81,9 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
           ...(maximized ? ['--start-maximized'] : ['--window-position=60,60', '--window-size=1000,700']),
           // giữ trang chạy bình thường khi cửa sổ bị che khuất (nếu không Chrome sẽ làm chậm trang ẩn)
           '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-          '--disable-features=CalculateNativeWinOcclusion',
+          // Chạy như app: không hiện bong bóng Google Dịch, không hiện bubble/shelf tải xuống của Chrome.
+          '--disable-translate', '--disable-download-notification',
+          '--disable-features=CalculateNativeWinOcclusion,Translate,TranslateUI,DownloadBubble,DownloadBubbleV2',
         ];
         // Chạy ngầm = không đẩy cửa sổ lên, KHÔNG thu nhỏ (thu nhỏ làm canvas Firefly co lại).
         if (!visible && !maximized) args.push('--start-minimized');

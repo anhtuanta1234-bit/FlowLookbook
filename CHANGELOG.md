@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.4.5 - 2026-12-01
+- Bước 4 chạy kín như app: tắt bong bóng Google Dịch và hộp thông báo tải xuống của Chrome.
+- Khung chiếu trực tiếp mượt hơn: chuyển sang CDP screencast (Chrome tự đẩy khung) thay vì chụp lại từng ảnh, cập nhật 200ms/lần.
+- Sửa lỗi “Chrome đã dọn mất file ảnh tạm”: đọc thẳng ảnh Firefly trong tab nên ảnh xóa logo luôn hiện lên khung xem trước khi xong.
+
 ## v1.4.4 - 2026-11-29
 - Sửa lỗi cắt ảnh 2K ở Bước 2 thành 1K làm tool dừng: vùng cắt từ ảnh nguồn 2K giờ được giữ đúng chuẩn 2K (cạnh dài ≥ 2048, cạnh ngắn ≥ 1024), không bóp méo; ảnh nguồn thường thì không bị giả thành 2K. Ảnh đã cắt hỏng từ trước đó cần bấm lại “Chọn” trên ảnh gốc 2K rồi cắt lại.
 - Sửa ghi chú trong hộp thoại cập nhật: giờ hiện đúng nội dung bản mới, không còn hiện nhầm tiêu đề bản cũ.
