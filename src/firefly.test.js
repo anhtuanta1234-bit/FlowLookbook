@@ -134,7 +134,9 @@ test('lỗi / hết lượt / tạm dừng thì đóng ngay tab Firefly để nh
   assert.match(src, /async function releaseTab\(key\)[\s\S]*?await closeIfIdle\(\)/, 'xong / lỗi thì đóng tab và hẹn tắt process Chrome');
   assert.match(src, /async function downloadPrepared\([\s\S]*?finally \{\s*await releaseTab\(key\);\s*\}/, 'tải lỗi cũng đóng tab ngay');
   assert.ok(!src.includes('quotaBlocked'), 'không giữ cửa sổ Firefly chờ đổi Gmail');
-  assert.match(src, /e\?\.code === 'FIREFLY_QUOTA'\) await open\(\)/, 'hết lượt lúc tạo vẫn mở cửa sổ để đổi Gmail');
+  const prepareQuota = src.slice(src.indexOf('async function prepareScene('), src.indexOf('async function downloadPrepared('));
+  assert.ok(!/await open\(\)\.catch/.test(prepareQuota), 'hết lượt KHÔNG tự bật cửa sổ Chrome: chỉ mở khi bấm “Đổi Gmail”');
+  assert.match(prepareQuota, /loginKeepAlive = false;[\s\S]*?throw e;/, 'hết lượt thì đóng Chrome ẩn, không giữ cửa sổ');
   assert.match(src, /closeProjectTabs, closeAll, closeIdleNow/, 'tắt tool / hết lượt phải đóng luôn Chrome Firefly');
 });
 
@@ -186,6 +188,8 @@ test('chiếu NGUYÊN tab Chrome, không chụp riêng canvas/không phóng to, 
   assert.match(prepare, /await chrome\.hideWindow\(\)\.catch\(\(\) => \{\}\)/, 'bắt đầu xóa logo thì dời cửa sổ cũ ra ngoài màn hình (vẫn full size)');
   assert.match(src, /async function background\(\) \{[\s\S]*?loginKeepAlive = false;[\s\S]*?chrome\.hideWindow\(\)/, 'có hàm đưa Firefly về nền ngay khi bấm Chạy tất cả');
   assert.match(src, /status, checkQuota, open, reveal, background, preview,/, 'endpoint gọi được hàm đưa về nền và hàm check lượt');
+  assert.match(src, /const pg = pages\.find\(\(x\) => \/image-editor\/i\.test\(x\.url\(\)\)\) \|\| pages\[0\]/, '“Xem Firefly” mở đúng tab editor của ảnh đang xem');
+  assert.match(src, /isFireflyUrl\(x\.url\(\)\) && !\/image-editor\/i\.test\(x\.url\(\)\)/, '“Kết nối” không kéo tab editor về trang chủ');
 });
 
 test('đọc trạng thái Firefly qua shadow DOM, không đếm sai nút bị ẩn', () => {

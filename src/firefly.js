@@ -313,7 +313,9 @@ async function open() {
   await chrome.ensureBrowser({ visible: true });
   await chrome.showWindow();
   const ctx = await chrome.getContext();
-  let pg = ctx.pages().find((x) => isFireflyUrl(x.url()));
+  // Mở trang chủ để đăng nhập: ưu tiên tab Firefly KHÔNG phải editor, tránh kéo tab ảnh đang
+  // chờ xử lý về trang chủ (mất ảnh/khung chiếu).
+  let pg = ctx.pages().find((x) => isFireflyUrl(x.url()) && !/image-editor/i.test(x.url()));
   if (!pg) { pg = ctx.pages().find((x) => x.url() === 'about:blank') || await ctx.newPage(); }
   await pg.goto(fireflyHome(), { waitUntil: 'domcontentloaded' }).catch(() => {});
   await pg.bringToFront().catch(() => {});
@@ -325,7 +327,9 @@ async function reveal() {
   await chrome.ensureBrowser({ visible: true });
   await chrome.showWindow();
   const ctx = await chrome.getContext();
-  const pg = ctx.pages().find((x) => isFireflyUrl(x.url()));
+  // “Xem Firefly” phải mở đúng tab ảnh đang xem (editor), không phải tab trang chủ cũ.
+  const pages = ctx.pages().filter((x) => isFireflyUrl(x.url()));
+  const pg = pages.find((x) => /image-editor/i.test(x.url())) || pages[0];
   if (pg) await pg.bringToFront().catch(() => {});
   else await open();
 }
@@ -762,6 +766,9 @@ async function prepareScene({ projectId, sceneId, imagePath, onPhase, isCanceled
       }
       if (!(await waitForEditorReady(p))) throw loginError();
       assertNotCanceled(isCanceled);
+      // Phòng khi cửa sổ bị bật lên giữa chừng (người dùng bấm taskbar…): dời ra ngoài lần nữa
+      // trước khi chấm logo, để Chrome không che app trong suốt phần còn lại.
+      await chrome.hideWindow().catch(() => {});
 
       onPhase?.('Đang tải ảnh 2K lên Firefly…');
       await uploadImage(p, imagePath);
@@ -798,8 +805,9 @@ async function prepareScene({ projectId, sceneId, imagePath, onPhase, isCanceled
       }
       // Lỗi/quota/hủy: đóng tab nền Firefly, không để nặng máy hay tồn session cũ.
       await releaseTab(key);
-      // Hết lượt: mở lại 1 cửa sổ Firefly nhìn thấy được để bạn tự đăng nhập Gmail khác.
-      if (e?.code === 'FIREFLY_QUOTA') await open().catch(() => {});
+      // Hết lượt: KHÔNG tự bật cửa sổ Chrome (trước đây cửa sổ hiện lên kèm thanh dịch giữa lúc
+      // đang chạy). Giao diện đã có nút “Đổi Gmail” để người dùng chủ động mở Firefly.
+      loginKeepAlive = false;
       throw e;
     }
   });

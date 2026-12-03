@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.5.1 - 2026-12-03
+- Bước 4 chạy ngầm hoàn toàn: Chrome Firefly khởi động đã ở ngoài màn hình, không còn ló cửa sổ Chrome lên mỗi lần chạy.
+- Tắt hẳn Google Dịch trong profile Firefly, không còn thanh/bong bóng dịch tiếng khi mở Firefly.
+- Hết lượt Firefly không tự bật cửa sổ Chrome nữa; chỉ mở khi bấm “Đổi Gmail”.
+- “Xem Firefly” mở đúng tab ảnh đang xử lý; “Kết nối Firefly” không kéo tab ảnh về trang chủ.
+
 ## v1.4.10 - 2026-12-03
 - Sửa lỗi Bước 4 báo “Chrome đã dọn mất file ảnh tạm của Firefly”: tool chép ngay ảnh ra file riêng khi vừa bấm Tải xuống, đọc thêm blob trong tab và tự tải lại một lần, nên ảnh đã xóa logo hiện được ở khung xem trước để bấm Chọn.
 

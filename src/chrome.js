@@ -51,8 +51,29 @@ function seedProfile(dir, seedFrom) {
   try { fs.cpSync(src, dir, { recursive: true }); } catch (_) {}
 }
 
+// Chrome mới có bản vẫn hiện bong bóng Google Dịch dù đã có cờ --disable-translate.
+// Ghi thẳng vào profile (lúc Chrome chưa chạy) để trang tiếng Anh không bị hỏi dịch.
+function disableTranslatePrefs(dir) {
+  const file = path.join(dir, 'Default', 'Preferences');
+  try {
+    let j;
+    if (fs.existsSync(file)) {
+      j = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!j || typeof j !== 'object') return; // file lạ: không ghi đè
+    } else {
+      // Profile mới chưa có Preferences: tạo tối thiểu để Chrome đọc lúc khởi động.
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      j = {};
+    }
+    const t = j.translate && typeof j.translate === 'object' ? j.translate : (j.translate = {});
+    if (t.enabled === false) return;
+    t.enabled = false;
+    fs.writeFileSync(file, JSON.stringify(j));
+  } catch (_) {}
+}
+
 // Tạo một bộ Chrome độc lập. Flow và Firefly truyền cổng/profile/trang mở đầu khác nhau.
-function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, maximized }) {
+function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate }) {
   let browser = null;
   let starting = null;
   let chromePid = null; // PID của process Chrome mà bộ này đã spawn
@@ -60,8 +81,8 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   const port = () => Math.max(1, Number(getPort()) || 9333);
   const profile = () => path.join(cfg.dataDir, profileName);
 
-  // visible=true chỉ khi người dùng chủ động mở để đăng nhập. Bộ maximized (Firefly) luôn full màn hình,
-  // kể cả khi chạy ngầm — chỉ khác là không đẩy cửa sổ lên trước app.
+  // visible=true chỉ khi người dùng chủ động mở để đăng nhập. Bộ Firefly (maximized) dùng cửa sổ lớn:
+  // chạy ngầm thì mở NGAY ngoài màn hình, chỉ maximize khi người dùng bấm “Kết nối Firefly”.
   function ensureBrowser({ visible = false } = {}) {
     if (browser && browser.isConnected()) return Promise.resolve(browser);
     if (starting) return starting;
@@ -73,12 +94,17 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
         const dir = profile();
         seedProfile(dir, seedFrom); // copy profile cũ trước khi Chrome khởi động
         fs.mkdirSync(dir, { recursive: true });
+        if (muteTranslate) disableTranslatePrefs(dir); // không hiện thanh/bong bóng Google Dịch
         const args = [
           `--remote-debugging-port=${p}`,
           `--user-data-dir=${dir}`,
           '--no-first-run', '--no-default-browser-check', '--disable-fre', '--disable-search-engine-choice-screen',
-          // Firefly mở sẵn full màn hình để canvas không co, chấm logo không lệch. Flow giữ cỡ cũ.
-          ...(maximized ? ['--start-maximized'] : ['--window-position=60,60', '--window-size=1000,700']),
+          // Firefly chạy ngầm: mở NGAY ngoài màn hình với cửa sổ đủ lớn (canvas không co) thay vì
+          // --start-maximized rồi mới dời đi — trước đây cửa sổ Chrome ló lên vài giây mỗi lần khởi động.
+          // Chỉ mở full màn hình khi người dùng chủ động bấm “Kết nối Firefly”.
+          ...(maximized
+            ? (visible ? ['--start-maximized'] : ['--window-position=-32000,-32000', '--window-size=1600,1000'])
+            : ['--window-position=60,60', '--window-size=1000,700']),
           // giữ trang chạy bình thường khi cửa sổ bị che khuất (nếu không Chrome sẽ làm chậm trang ẩn)
           '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
           // Chạy như app: không hiện bong bóng Google Dịch, không hiện bubble/shelf tải xuống của Chrome.
@@ -162,7 +188,9 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       for (const windowId of ids) {
         try {
           const cur = (await s.send('Browser.getWindowBounds', { windowId })).bounds || {};
-          if (cur.windowState === 'normal' && (cur.left || 0) <= -sw) continue; // đã ở ngoài màn hình
+          // Đã ở ngoài màn hình VÀ đủ cỡ màn hình (canvas không co) thì thôi.
+          if (cur.windowState === 'normal' && (cur.left || 0) <= -sw
+            && (cur.width || 0) >= sw && (cur.height || 0) >= sh) continue;
           const width = Math.max(cur.width || 0, sw);
           const height = Math.max(cur.height || 0, sh);
           await s.send('Browser.setWindowBounds', {
@@ -299,9 +327,10 @@ const fireflyChrome = createChrome({
   profileName: 'chrome-firefly-profile',
   startUrl: FIREFLY_HOME,
   seedFrom: 'chrome-profile', // giữ đăng nhập Firefly sau khi tách Chrome
-  // LUÔN full màn hình (kể cả lúc chạy ngầm) để canvas mask to, chấm logo đúng chỗ.
-  // “Ngầm” ở đây = không bringToFront, không che app đang dùng.
+  // Canvas mask cần cửa sổ lớn để chấm logo đúng chỗ. Khi chạy ngầm, cửa sổ mở ngay ngoài
+  // màn hình (rồi nới đủ cỡ màn hình); chỉ maximize khi người dùng chủ động kết nối.
   maximized: true,
+  muteTranslate: true, // Firefly là trang tiếng Anh: chặn hẳn Google Dịch
 });
 
 module.exports = {

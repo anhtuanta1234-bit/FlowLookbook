@@ -6,7 +6,7 @@ const path = require('node:path');
 const src = fs.readFileSync(path.join(__dirname, 'chrome.js'), 'utf8');
 
 test('Flow và Firefly dùng 2 cổng CDP + 2 profile Chrome riêng biệt', () => {
-  assert.match(src, /function createChrome\(\{ getPort, profileName, startUrl, seedFrom, minWindow, maximized \}\)/, 'phải tạo được các bộ Chrome độc lập');
+  assert.match(src, /function createChrome\(\{ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate \}\)/, 'phải tạo được các bộ Chrome độc lập');
   assert.match(src, /profileName: 'chrome-profile'/, 'Flow giữ profile cũ');
   assert.match(src, /profileName: 'chrome-firefly-profile'/, 'Firefly có profile riêng');
   assert.match(src, /startUrl: FLOW_HOME/);
@@ -26,17 +26,21 @@ test('lần đầu tách Firefly kế thừa đăng nhập từ profile cũ', ()
 
 test('Firefly chạy automation thì dời ra ngoài màn hình, vẫn full size; Flow giữ cỡ cũ', () => {
   assert.match(src, /profileName: 'chrome-firefly-profile',[\s\S]*?maximized: true,/, 'Firefly bật chế độ full màn hình');
-  assert.match(src, /maximized \? \['--start-maximized'\] : \['--window-position=60,60', '--window-size=1000,700'\]/, 'mở sẵn maximized, Flow vẫn cỡ cũ');
+  assert.match(src, /visible \? \['--start-maximized'\] : \['--window-position=-32000,-32000', '--window-size=1600,1000'\]/, 'chạy ngầm thì mở NGAY ngoài màn hình, không maximize rồi mới dời');
+  assert.match(src, /: \['--window-position=60,60', '--window-size=1000,700'\]/, 'Flow vẫn cỡ cũ');
   assert.match(src, /if \(!visible && !maximized\) args\.push\('--start-minimized'\)/, 'bộ maximized không bao giờ nhận --start-minimized');
   assert.match(src, /async function setOffscreen\(b = null\)/, 'có hàm dời cửa sổ ra ngoài màn hình');
   assert.match(src, /screen\.width \|\| 1920, h: screen\.height \|\| 1080/, 'lấy đúng kích thước màn hình để canvas không co');
   assert.match(src, /left: -width - 40, top: -height - 40, width, height/, 'dời ra ngoài nhưng giữ nguyên kích thước full màn hình');
-  assert.match(src, /if \(cur\.windowState === 'normal' && \(cur\.left \|\| 0\) <= -sw\) continue/, 'đã ở ngoài thì không gửi lệnh thừa');
+  assert.match(src, /if \(cur\.windowState === 'normal' && \(cur\.left \|\| 0\) <= -sw\s*&& \(cur\.width \|\| 0\) >= sw && \(cur\.height \|\| 0\) >= sh\) continue/, 'đã ở ngoài và đủ cỡ màn hình thì không gửi lệnh thừa');
   assert.match(src, /if \(maximized && !visible\) await setOffscreen\(browser\)\.catch\(\(\) => \{\}\)/, 'khởi động automation là đẩy ra ngoài ngay, không ló lên');
   assert.match(src, /const hideWindow = \(\) => \(maximized \? setOffscreen\(\) : setWindowState\('minimized'\)\)/, 'chạy ngầm không thu nhỏ Firefly mà dời ra ngoài');
   assert.match(src, /if \(maximized\) await setMaximized\(\);\s*else await setWindowState\('normal'\)/, 'bấm Kết nối/Xem thì đưa về full màn hình');
   assert.ok(!/minWindow: \{ left: 60, top: 60, width: 1000, height: 700 \}/.test(src), 'bỏ cỡ 1000x700 cũ');
   assert.match(src, /'--disable-fre', '--disable-search-engine-choice-screen'/, 'không hiện màn hình chào lần đầu');
+  assert.match(src, /function disableTranslatePrefs\(dir\)[\s\S]*?t\.enabled = false/, 'tắt Google Dịch cả ở mức profile');
+  assert.match(src, /if \(muteTranslate\) disableTranslatePrefs\(dir\)/, 'chỉ bộ Firefly mới ghi đè Google Dịch');
+  assert.match(src, /muteTranslate: true, \/\/ Firefly là trang tiếng Anh: chặn hẳn Google Dịch/, 'Firefly chặn hẳn Google Dịch');
 });
 
 test('Chrome chạy như app: tắt Google Dịch và bubble tải xuống', () => {
