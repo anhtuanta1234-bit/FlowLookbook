@@ -872,7 +872,8 @@ app.post('/api/projects/:id/stop', async (req, res) => {
         for (const sc of states) {
           if (sc.chosen?.status !== 'saving') continue;
           sc.chosen.status = 'error';
-          sc.chosen.error = 'Đã dừng lưu ảnh 2K theo yêu cầu. Bấm "Lưu lại" khi cần.';
+          sc.chosen.code = 'STOPPED';
+          sc.chosen.error = 'Đã dừng lưu ảnh 2K theo yêu cầu. Bấm "Tiếp tục chạy" để làm tiếp.';
           stopped++;
         }
       }
@@ -881,6 +882,66 @@ app.post('/api/projects/:id/stop', async (req, res) => {
     });
     if (out.code) return res.status(404).json({ error: 'Không tìm thấy dự án.' });
     res.json({ ok: true, stopped: out.stopped, dropped: out.dropped });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+// Người dùng bấm "Tiếp tục chạy" sau khi đã dừng: chạy lại ĐÚNG những việc đã dừng của bước đó
+// (Bước 3 gửi kèm sceneId thì chỉ chạy lại các lượt đã dừng của cảnh đó).
+app.post('/api/projects/:id/resume', async (req, res) => {
+  try {
+    const stage = +req.body.stage;
+    const sceneId = stage === 3 ? (req.body.sceneId || null) : null;
+    if (![1, 2, 3].includes(stage)) return res.status(400).json({ error: 'Bước cần chạy tiếp không hợp lệ.' });
+    if (paused) return res.status(409).json({ error: 'Tool đang tạm dừng. Hãy kiểm tra Flow rồi bấm “Tiếp tục chạy” ở thanh trên trước.' });
+    const out = await writeLock.run(() => {
+      const p = store.load(req.params.id);
+      if (!p) return { code: 404 };
+      const states = stage === 3 ? (sceneId ? p.s3.scenes.filter((s) => s.id === sceneId) : p.s3.scenes) : [stageState(p, stage)];
+      const jobs = []; const saves = []; const upgrades = [];
+      for (const st of states) {
+        if (!st) continue;
+        // runs xếp mới nhất trước: chỉ chạy tiếp lượt mới nhất đang dừng.
+        // Lượt đã dừng cũ (sau đó đã có lượt mới) là lịch sử, không tự chạy lại.
+        for (const r of st.runs || []) {
+          if (r.status !== 'stopped') break;
+          const promptEn = String(r.promptEn || '').trim();
+          if (!promptEn) break;
+          let rerunRef = null;
+          if (r.rerunOf) {
+            const source = st.runs.flatMap((x) => x.images).find((im) => im.id === r.rerunOf);
+            if (!source?.flowRef) break;
+            rerunRef = source.flowRef;
+          } else if (!Array.isArray(r.inputHashes)) break;
+          r.status = 'queued'; r.progress = 0; r.tiles = []; r.images = [];
+          r.error = '';
+          delete r.stoppedAt; delete r.note; delete r.errorCode;
+          jobs.push({ projectId: p.id, stage, sceneId: stage === 3 ? st.id : null, runId: r.id, files: [], promptEn, inputSnapshot: r.inputHashes, rerunRef });
+        }
+        // Dừng lúc đang lấy bản 2K (Bước 1/2) → chạy lại đúng ảnh đó.
+        if (stage !== 3 && st.hq?.status === 'error' && st.hq.code === 'STOPPED') {
+          const file = st.hq.for || st.approved;
+          const img = (st.runs || []).flatMap((r) => r.images || []).find((im) => im.file === file);
+          if (img?.flowRef) { st.hq = { status: 'loading', for: img.file }; upgrades.push({ stage, img }); }
+        }
+        // Dừng lúc đang lưu ảnh 2K (Bước 3) → lưu lại đúng cảnh đó.
+        if (stage === 3 && st.chosen?.status === 'error'
+          && (st.chosen.code === 'STOPPED' || /^Đã dừng lưu ảnh 2K/.test(st.chosen.error || ''))) {
+          const img = (st.runs || []).find((r) => r.id === st.chosen.runId)?.images.find((im) => im.id === st.chosen.imageId);
+          if (img) {
+            st.chosen.status = 'saving';
+            delete st.chosen.error; delete st.chosen.code;
+            saves.push({ sceneId: st.id, img });
+          }
+        }
+      }
+      if (jobs.length || saves.length || upgrades.length) pushProject(p);
+      return { jobs, saves, upgrades };
+    });
+    if (out.code) return res.status(404).json({ error: 'Không tìm thấy dự án.' });
+    for (const job of out.jobs) enqueue(job);
+    for (const up of out.upgrades) upgradeHq(req.params.id, up.stage, up.img);
+    for (const sv of out.saves) save2k(req.params.id, sv.sceneId, sv.img);
+    res.json({ ok: true, resumed: out.jobs.length + out.saves.length + out.upgrades.length });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -2074,7 +2135,8 @@ async function save2k(projectId, sceneId, img) {
       if (!latest) return;
       const current = latest.s3.scenes.find((x) => x.id === sceneId).chosen;
       current.status = 'error';
-      current.error = stopped ? 'Đã dừng lưu ảnh 2K theo yêu cầu. Bấm "Lưu lại" khi cần.' : e.message;
+      current.code = stopped ? 'STOPPED' : '';
+      current.error = stopped ? 'Đã dừng lưu ảnh 2K theo yêu cầu. Bấm "Tiếp tục chạy" để làm tiếp.' : e.message;
       pushProject(latest);
     });
   } finally {
@@ -2168,8 +2230,8 @@ app.post('/api/projects/:id/logo-remove/stop', async (req, res) => {
         lr.error = '';
         lr.prepared = false;
         lr.note = onlySceneId
-          ? 'Đã dừng xóa logo ảnh này theo yêu cầu. Bấm "Làm lại" để tiếp tục ảnh này.'
-          : 'Đã dừng xóa logo theo yêu cầu. Bấm "Làm lại" cho ảnh này hoặc "Chạy tất cả" để tiếp tục.';
+          ? 'Đã dừng xóa logo ảnh này theo yêu cầu. Bấm "Tiếp tục" trên ảnh này để làm tiếp.'
+          : 'Đã dừng xóa logo theo yêu cầu. Bấm "Tiếp tục chạy" để làm tiếp các ảnh đã dừng.';
         appendLogoPhase(lr, lr.note);
         lr.updatedAt = Date.now();
         stopped++;
@@ -2185,6 +2247,40 @@ app.post('/api/projects/:id/logo-remove/stop', async (req, res) => {
       for (const sid of out.sceneIds) releaseLogoJob(projectId, sid);
     }
     res.json({ ok: true, stopped: out.stopped });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+// Người dùng bấm "Tiếp tục chạy" ở Bước 4: chỉ chạy tiếp những ảnh đã bấm Dừng.
+// Ảnh lỗi / hết lượt / đang chờ Chọn KHÔNG bị đụng tới (vẫn dùng "Làm lại" như cũ).
+app.post('/api/projects/:id/logo-remove/resume-stopped', async (req, res) => {
+  try {
+    const onlySceneId = req.body?.sceneId || null;
+    const out = await writeLock.run(() => {
+      const p = store.load(req.params.id); if (!p) return { code: 404 };
+      if (!shouldStartLogoRemoval(p)) return { code: 400, error: 'Hãy hoàn tất Bước 3: bấm “Tải hết ảnh về & Dọn dẹp” rồi mới xóa logo.' };
+      let resumed = 0;
+      for (const sc of p.s3.scenes) {
+        if (onlySceneId && sc.id !== onlySceneId) continue;
+        if (sc.logoRemoval?.status !== 'stopped') continue;
+        sc.logoRemoval = normalizeLogoRemoval({
+          ...sc.logoRemoval,
+          status: 'queued',
+          code: '',
+          error: '',
+          note: onlySceneId ? 'Đã tiếp tục: chờ đến lượt xóa logo ảnh này' : 'Đã tiếp tục: chờ đến lượt xóa logo',
+          prepared: false,
+          updatedAt: Date.now(),
+        });
+        clearLogoSceneCancel(p.id, sc.id);
+        appendLogoPhase(sc.logoRemoval, sc.logoRemoval.note);
+        resumed++;
+      }
+      if (resumed) pushProject(p);
+      return { resumed };
+    });
+    if (out.code) return res.status(out.code).json({ error: out.error });
+    if (out.resumed) await queueLogoRemoval(req.params.id);
+    res.json({ ok: true, resumed: out.resumed });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 

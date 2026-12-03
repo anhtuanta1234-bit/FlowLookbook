@@ -577,3 +577,17 @@ test('luot da dung hien nhan "da dung" va co nut Chay lai', () => {
   assert.match(src, /data-act="retryrun"[\s\S]*?Chạy lại lượt/, 'co nut chay lai dung luot da dung');
   assert.match(src, /stopped: \{ text: 'đã dừng'/, 'Buoc 4 cung co trang thai da dung');
 });
+
+test('nut Dung doi thanh "Tiep tuc chay" sau khi dung va doi lai thanh "Dung" khi chay tiep', () => {
+  assert.match(src, /function stageStoppedNow\(\)/, 'biet buoc con viec da dung');
+  assert.match(src, /const wantResume = stopped && !busy/, 'chi doi nut khi khong con viec dang chay');
+  assert.match(src, /b\.dataset\.act = wantResume \? 'resumestep' : 'stopstage'/, 'nut doi hanh dong theo trang thai');
+  assert.match(src, /b\.innerHTML = `\$\{wantResume \? I\.play : I\.stop\}<span>\$\{wantResume \? 'Tiếp tục chạy'/, 'doi ca icon va chu tren cung mot nut');
+  assert.match(src, /stopBtnHtml\(\{ size: 'sm', stage: 3, sceneId: s\.id, state: sceneStopped && !busy \? 'resume' : 'stop' \}\)/, 'nut tung canh Buoc 3 cung doi trang thai');
+  assert.match(src, /stopBtnHtml\(\{ size: 'sm', stage: 4, sceneId: s\.id, state: st === 'stopped' && !busy \? 'resume' : 'stop' \}\)/, 'nut tung anh Buoc 4 cung doi trang thai');
+  assert.match(src, /data-act="\$\{sceneId \? 'resumescene' : 'resumestep'\}"/, 'nut tiep tuc goi dung hanh dong');
+  assert.match(src, /api\('POST', `\/api\/projects\/\$\{p\.id\}\/resume`, \{ stage \}\)/, 'Buoc 1-3 goi endpoint resume');
+  assert.match(src, /logo-remove\/resume-stopped/, 'Buoc 4 goi endpoint resume xoa logo');
+  assert.match(src, /Nút đã chuyển thành "Tiếp tục chạy" để làm tiếp/, 'toast dung xong noi ro nut da doi');
+  assert.match(src, /đã dừng lưu 2K/, 'anh 2K dang luu do thi hien nhan trung tinh, khong phai loi do');
+});

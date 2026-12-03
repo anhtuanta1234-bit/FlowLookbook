@@ -264,3 +264,26 @@ test('nut Dung Buoc 4: dung dung anh dang chay, khong dung anh da xong / cho bam
   assert.ok(!/waiting_ok/.test(stop), 'khong dung anh da tao xong dang cho bam Chon');
   assert.match(src, /\['error', 'stopped'\]\.includes\(failed\.status\)/, 'luot da dung van bam Chay lai duoc');
 });
+
+test('nút Tiếp tục chạy Bước 1-3: chạy lại đúng việc đã dừng, gồm cả 2K và lưu ảnh', () => {
+  const resume = slice("app.post('/api/projects/:id/resume'", 'function stageState');
+  assert.match(resume, /if \(r\.status !== 'stopped'\) break/, 'chỉ chạy lại lượt mới nhất đang dừng');
+  assert.match(resume, /r\.status = 'queued'/, 'đưa lượt đã dừng về hàng chờ');
+  assert.match(resume, /delete r\.stoppedAt/, 'xóa dấu đã dừng của lượt');
+  assert.match(resume, /enqueue\(job\)/, 'xếp lại lượt vào hàng đợi chạy');
+  assert.match(resume, /st\.hq\?\.status === 'error' && st\.hq\.code === 'STOPPED'/, 'dừng lúc lấy 2K thì chạy lại 2K');
+  assert.match(resume, /upgradeHq\(req\.params\.id, up\.stage, up\.img\)/, 'khôi phục việc lấy bản 2K');
+  assert.match(resume, /st\.chosen\.code === 'STOPPED'/, 'dừng lúc lưu 2K thì nhận ra đúng trạng thái');
+  assert.match(resume, /save2k\(req\.params\.id, sv\.sceneId, sv\.img\)/, 'khôi phục việc lưu ảnh 2K');
+  assert.match(resume, /resumed: out\.jobs\.length \+ out\.saves\.length \+ out\.upgrades\.length/, 'báo đủ số việc đã chạy tiếp');
+  assert.match(resume, /if \(paused\) return res\.status\(409\)/, 'tool đang tạm dừng thì không chạy tiếp');
+});
+
+test('nút Tiếp tục chạy Bước 4: chỉ đưa ảnh đã dừng về hàng chờ, không đụng ảnh lỗi/hết lượt', () => {
+  const resume = slice("app.post('/api/projects/:id/logo-remove/resume-stopped'", "app.post('/api/projects/:id/logo-remove/retry'");
+  assert.match(resume, /sc\.logoRemoval\?\.status !== 'stopped'\),? ?continue/, 'chỉ xét ảnh đã dừng');
+  assert.match(resume, /status: 'queued'/, 'ảnh đã dừng quay lại hàng chờ');
+  assert.match(resume, /clearLogoSceneCancel\(p\.id, sc\.id\)/, 'gỡ cờ hủy để ảnh chạy lại không bị hủy oan');
+  assert.match(resume, /queueLogoRemoval\(req\.params\.id\)/, 'xếp lại hàng đợi xóa logo');
+  assert.ok(!/quota_blocked|waiting_ok/.test(resume), 'không đụng ảnh hết lượt hoặc đang chờ Chọn');
+});

@@ -652,7 +652,7 @@ function refresh() {
   syncStopButton();
 }
 
-// Nút "Dừng" của từng bước: chỉ bấm được khi bước đó thật sự đang chạy việc.
+// Nút "Dừng" của từng bước: đang chạy thì bấm được; dừng xong chính nút đó đổi thành "Tiếp tục chạy".
 // Bước 1/2/3: lượt tạo ảnh, lấy 2K, lưu 2K. Bước 4: ảnh đang xóa logo hoặc đang chờ trong hàng đợi.
 function stageBusyNow() {
   const p = S.p;
@@ -666,16 +666,49 @@ function stageBusyNow() {
   const st = p[PK[S.stage]];
   return !!(st && ((st.runs || []).some((r) => r.status === 'running' || r.status === 'queued') || st.hq?.status === 'loading'));
 }
+// Bước này còn việc đã dừng chờ chạy tiếp? → nút đổi thành "Tiếp tục chạy".
+function stageStoppedNow() {
+  const p = S.p;
+  if (!p) return false;
+  if (S.stage === 4) return (p.s3?.scenes || []).some((s) => s.logoRemoval?.status === 'stopped');
+  if (S.stage === 3) {
+    return (p.s3?.scenes || []).some((s) => (s.runs || [])[0]?.status === 'stopped'
+      || (s.chosen?.status === 'error'
+        && (s.chosen.code === 'STOPPED' || /^Đã dừng lưu ảnh 2K/.test(s.chosen.error || ''))));
+  }
+  const st = p[PK[S.stage]];
+  return !!(st && ((st.runs || [])[0]?.status === 'stopped'
+    || (st.hq?.status === 'error' && st.hq.code === 'STOPPED')));
+}
+// Nút dùng chung cho mọi bước: cùng một khuôn, chỉ đổi giữa Dừng (đỏ) và Tiếp tục chạy (xanh).
+function stopBtnHtml({ size = '', stage, sceneId = '', state = 'stop' }) {
+  const sm = size ? ` ${size}` : '';
+  const sid = sceneId ? ` data-sid="${sceneId}"` : '';
+  if (state === 'resume') {
+    return `<button class="btn resume${sm}" data-act="${sceneId ? 'resumescene' : 'resumestep'}" data-stage="${stage}"${sid} data-tip="${sceneId ? 'Chạy tiếp đúng cảnh này từ chỗ đã dừng' : 'Chạy tiếp các lượt đã dừng của bước này'}">${I.play}<span>${sceneId ? 'Tiếp tục' : 'Tiếp tục chạy'}</span></button>`;
+  }
+  return `<button class="btn stop${sm}" data-act="${sceneId ? 'stopscene' : 'stopstage'}" data-stage="${stage}"${sid} data-tip="${sceneId ? 'Dừng đúng cảnh này; các cảnh khác vẫn chạy' : (stage === 4 ? 'Dừng tất cả các ảnh đang xóa logo/đang chờ' : 'Dừng lượt đang chạy và các lượt đang chờ của bước này')}">${I.stop}<span>${stage > 2 && !sceneId ? 'Dừng tất cả' : 'Dừng'}</span></button>`;
+}
 function syncStopButton() {
   const b = $('#btnStopStep');
   if (!b) return;
+  const stopped = stageStoppedNow();
   const busy = stageBusyNow();
-  b.disabled = !busy;
-  b.dataset.tip = busy
-    ? (S.stage === 4
-      ? 'Dừng các ảnh đang xóa logo và đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên'
-      : `Dừng lượt đang chạy và các lượt đang chờ của bước ${S.stage}. Ảnh đã tạo xong vẫn giữ nguyên`)
-    : 'Không có việc nào đang chạy ở bước này';
+  // Còn việc đã dừng VÀ không còn việc nào đang chạy → nút chuyển thành "Tiếp tục chạy".
+  // Nếu vẫn còn cảnh/lượt khác đang chạy thì giữ "Dừng" để người dùng dừng nốt phần còn lại.
+  const wantResume = stopped && !busy;
+  b.classList.toggle('resume', wantResume);
+  b.classList.toggle('stop', !wantResume);
+  b.dataset.act = wantResume ? 'resumestep' : 'stopstage';
+  b.innerHTML = `${wantResume ? I.play : I.stop}<span>${wantResume ? 'Tiếp tục chạy' : (S.stage > 2 ? 'Dừng tất cả' : 'Dừng')}</span>`;
+  b.disabled = !wantResume && !busy;
+  b.dataset.tip = wantResume
+    ? (S.stage === 4 ? 'Chạy tiếp các ảnh đã dừng xóa logo' : `Chạy tiếp các lượt đã dừng của bước ${S.stage}`)
+    : busy
+      ? (S.stage === 4
+        ? 'Dừng các ảnh đang xóa logo và đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên'
+        : `Dừng lượt đang chạy và các lượt đang chờ của bước ${S.stage}. Ảnh đã tạo xong vẫn giữ nguyên`)
+      : 'Không có việc nào đang chạy ở bước này';
 }
 
 // ---------- khung ảnh tham chiếu ----------
@@ -1029,14 +1062,17 @@ function sceneHtml(s, i) {
   const savedBadge = c && c.status === 'saved'
     ? `<span class="badge ok">đã lưu ảnh 2K</span> <button class="btn sm" data-act="opensaved" data-sid="${s.id}" data-tip="Xem ảnh 2K đã lưu trong thư mục kết quả">Xem ảnh 2K</button>`
     : '';
-  const badge = c ? (c.status === 'saved' ? savedBadge : c.status === 'error' ? `<span class="badge err" data-tip="${esc(c.error)}">lưu 2K lỗi</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Thử lưu lại ảnh 2K của cảnh này">Lưu lại</button>` : c.status === 'manual' ? `<span class="badge warn" data-tip="Tự động đang tắt: bạn tự tải 2K, hoặc bật lại Tự động để tool tải">chờ tự động (đang tắt)</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Tải và lưu bản 2K của cảnh này ngay">Lưu 2K ngay</button>` : '<span class="badge warn">đang lưu 2K…</span>') : '';
+  const saveStopped = c && c.status === 'error'
+    && (c.code === 'STOPPED' || /^Đã dừng lưu ảnh 2K/.test(c.error || ''));
+  const badge = c ? (c.status === 'saved' ? savedBadge : saveStopped ? '<span class="badge" data-tip="Bấm “Tiếp tục chạy” để lưu tiếp ảnh 2K này">đã dừng lưu 2K</span>' : c.status === 'error' ? `<span class="badge err" data-tip="${esc(c.error)}">lưu 2K lỗi</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Thử lưu lại ảnh 2K của cảnh này">Lưu lại</button>` : c.status === 'manual' ? `<span class="badge warn" data-tip="Tự động đang tắt: bạn tự tải 2K, hoặc bật lại Tự động để tool tải">chờ tự động (đang tắt)</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Tải và lưu bản 2K của cảnh này ngay">Lưu 2K ngay</button>` : '<span class="badge warn">đang lưu 2K…</span>') : '';
   const busy = s.runs[0] && (s.runs[0].status === 'running' || s.runs[0].status === 'queued');
+  const sceneStopped = s.runs[0]?.status === 'stopped';
   return `
     <div class="scene" data-sid="${s.id}">
       <div class="src"><img src="${imgUrl(s.file)}" data-zoom="${imgUrl(s.file)}" alt="Ảnh gốc của ${esc(s.label)}"><div class="acts">${btnCrop('scene', s.file, s.id)}<button class="btn sm xs danger" data-tip="Bỏ cảnh này" aria-label="Bỏ cảnh này" data-act="rmscene" data-sid="${s.id}">${I.trash}<span>Xóa</span></button></div></div>
       <div style="min-width:0">
         <div class="meta"><b>${esc(s.label)}</b>${badge}<span class="grow"></span>
-          ${sceneBusy ? `<button class="btn stop sm" data-act="stopscene" data-stage="3" data-sid="${s.id}" data-tip="Dừng đúng cảnh này; các cảnh khác vẫn chạy">${I.stop}<span>Dừng</span></button>` : ''}
+          ${busy || sceneStopped ? stopBtnHtml({ size: 'sm', stage: 3, sceneId: s.id, state: sceneStopped && !busy ? 'resume' : 'stop' }) : ''}
           <button class="btn sm" data-act="runscene" data-sid="${s.id}" data-tip="${s.runs.length ? 'Tạo lại 4 ảnh mới cho riêng cảnh này' : 'Tạo 4 ảnh cho riêng cảnh này'}" ${busy ? 'disabled' : ''}>${I.play} ${s.runs.length ? 'Làm lại cả cảnh' : 'Chạy cảnh này'}</button></div>
         ${runsHtml(s.runs, { stage: 3, sceneId: s.id })}
       </div>
@@ -1100,7 +1136,7 @@ function logoSceneHtml(s, i) {
     ? `<div class="phase"><span>${esc(logoText(lastPhase.note))}</span><time>${esc(new Date(lastPhase.at || 0).toLocaleTimeString('vi-VN', { hour12: false }))}</time></div>`
     : '<div class="hint">Chưa có thao tác nào được ghi lại.</div>';
   return `<div class="scene logoscene" data-sid="${s.id}">
-    <div class="meta"><b>Ảnh ${String(+(s.order || i + 1)).padStart(2, '0')}${s.label ? ' · ' + esc(s.label) : ''}</b>${badge}<span class="grow"></span>${busy ? `<button class="btn stop sm" data-act="stopscene" data-stage="4" data-sid="${s.id}" data-tip="Dừng đúng ảnh này; các ảnh khác vẫn tiếp tục">${I.stop}<span>Dừng</span></button>` : ''}<button class="btn sm xs danger" data-act="rmscene" data-sid="${s.id}" data-tip="Bỏ cảnh này" aria-label="Bỏ cảnh này">${I.trash}<span>Xóa</span></button></div>
+    <div class="meta"><b>Ảnh ${String(+(s.order || i + 1)).padStart(2, '0')}${s.label ? ' · ' + esc(s.label) : ''}</b>${badge}<span class="grow"></span>${busy || st === 'stopped' ? stopBtnHtml({ size: 'sm', stage: 4, sceneId: s.id, state: st === 'stopped' && !busy ? 'resume' : 'stop' }) : ''}<button class="btn sm xs danger" data-act="rmscene" data-sid="${s.id}" data-tip="Bỏ cảnh này" aria-label="Bỏ cảnh này">${I.trash}<span>Xóa</span></button></div>
     <div class="logosplit">
       <div class="logocell">
         <div class="logocell-lab">Ảnh gốc <span>chưa xóa logo</span></div>
@@ -1393,18 +1429,45 @@ async function act(b) {
   if (a === 'logook') return api('POST', `/api/projects/${p.id}/logo-remove/ok`, { sceneId: b.dataset.sid });
   if (a === 'logoretry') return api('POST', `/api/projects/${p.id}/logo-remove/retry`, { sceneId: b.dataset.sid });
   if (a === 'logoskip') { if (!confirm('Bỏ qua xóa logo cho cảnh này? Ảnh gốc có logo sẽ được giữ lại để bạn tự xử lý.')) return; return api('POST', `/api/projects/${p.id}/logo-remove/skip`, { sceneId: b.dataset.sid }); }
+  if (a === 'resumestep') {
+    const stage = +b.dataset.stage || S.stage;
+    if (stage === 4) {
+      const r = await api('POST', `/api/projects/${p.id}/logo-remove/resume-stopped`);
+      toast(r.resumed
+        ? `Đã tiếp tục ${r.resumed} ảnh đã dừng. Nút chuyển lại thành "Dừng".`
+        : 'Không có ảnh nào đã dừng để chạy tiếp.', r.resumed ? 'ok' : '');
+      return refresh();
+    }
+    const r = await api('POST', `/api/projects/${p.id}/resume`, { stage });
+    toast(r.resumed
+      ? `Đã tiếp tục ${r.resumed} việc đã dừng của bước ${stage}. Nút chuyển lại thành "Dừng".`
+      : `Bước ${stage} không còn việc nào đã dừng.`, r.resumed ? 'ok' : '');
+    return refresh();
+  }
+  if (a === 'resumescene') {
+    const stage = +b.dataset.stage || S.stage;
+    const sid = b.dataset.sid;
+    if (stage === 4) {
+      const r = await api('POST', `/api/projects/${p.id}/logo-remove/resume-stopped`, { sceneId: sid });
+      toast(r.resumed ? 'Đã tiếp tục ảnh này.' : 'Ảnh này không còn việc đã dừng.', r.resumed ? 'ok' : '');
+      return refresh();
+    }
+    const r = await api('POST', `/api/projects/${p.id}/resume`, { stage, sceneId: sid });
+    toast(r.resumed ? `Đã tiếp tục ${r.resumed} việc đã dừng của cảnh này.` : 'Cảnh này không còn việc đã dừng.', r.resumed ? 'ok' : '');
+    return refresh();
+  }
   if (a === 'stopstage') {
     const stage = +b.dataset.stage || S.stage;
     if (stage === 4) {
       const r = await api('POST', `/api/projects/${p.id}/logo-remove/stop`);
       toast(r.stopped
-        ? `Đã dừng xóa logo ${r.stopped} ảnh đang chạy/chờ. Ảnh đã xong vẫn giữ nguyên; bấm "Làm lại" hoặc "Chạy tất cả" để tiếp tục.`
+        ? `Đã dừng xóa logo ${r.stopped} ảnh đang chạy/chờ. Nút đã chuyển thành "Tiếp tục chạy" để làm tiếp.`
         : 'Không có ảnh nào đang xóa logo.', 'ok');
       return refresh();
     }
     const r = await api('POST', `/api/projects/${p.id}/stop`, { stage });
     toast(r.stopped || r.dropped
-      ? `Đã dừng bước ${stage}: ${r.stopped || r.dropped} lượt đang chạy/chờ. Ảnh đã tạo xong vẫn giữ nguyên; bấm "Chạy lại lượt" để làm tiếp.`
+      ? `Đã dừng bước ${stage}: ${r.stopped || r.dropped} lượt đang chạy/chờ. Nút đã chuyển thành "Tiếp tục chạy" để làm tiếp.`
       : `Bước ${stage} không có lượt nào đang chạy.`, 'ok');
     return refresh();
   }
@@ -1413,7 +1476,7 @@ async function act(b) {
     const sid = b.dataset.sid;
     if (stage === 4) {
       const r = await api('POST', `/api/projects/${p.id}/logo-remove/stop`, { sceneId: sid });
-      toast(r.stopped ? 'Đã dừng ảnh này.' : 'Ảnh này không đang chạy.', 'ok');
+      toast(r.stopped ? 'Đã dừng ảnh này. Bấm "Tiếp tục" trên ảnh để chạy tiếp.' : 'Ảnh này không đang chạy.', 'ok');
       return refresh();
     }
     const r = await api('POST', `/api/projects/${p.id}/stop`, { stage, sceneId: sid });

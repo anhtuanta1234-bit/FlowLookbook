@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.4.8 - 2026-12-03
+- Nút "Dừng" tự đổi thành "Tiếp tục chạy" ngay sau khi dừng; bấm "Tiếp tục chạy" thì công việc chạy lại và nút đổi về "Dừng".
+- Bước 1–3: tiếp tục chạy lại đúng lượt đã dừng, kể cả lượt đang lấy bản 2K hoặc đang lưu ảnh 2K dở.
+- Bước 3 và Bước 4: nút Dừng của từng cảnh cũng đổi thành "Tiếp tục"; Bước 4 chỉ chạy tiếp ảnh đã dừng, không đụng ảnh lỗi/hết lượt/đang chờ Chọn.
+- Nút "Tiếp tục chạy" dùng màu xanh, cùng khuôn với nút Dừng; thông báo khi dừng nói rõ nút đã đổi.
+- Sửa lỗi Bước 3 không hiện nút Dừng của từng cảnh do sai tên biến trạng thái.
+
 ## v1.4.7 - 2026-12-01
 Bản cập nhật 1.4.7.
 
