@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.4.9 - 2026-12-03
+- Tự bấm "Quay lại dự án" khi Flow báo "Không tìm thấy dự án" (dự án bị xóa/hết hạn), rồi tạo dự án Flow mới và chạy tiếp như bình thường.
+- Không còn kẹt ở trang lỗi khi mở Flow; tab lỗi "Không tìm thấy dự án" còn sót được dọn khi khởi động tool.
+- Tải bản 2K báo rõ khi dự án Flow không còn tồn tại, không thử lại nhiều lần vô ích.
+
 ## v1.4.8 - 2026-12-03
 - Nút "Dừng" tự đổi thành "Tiếp tục chạy" ngay sau khi dừng; bấm "Tiếp tục chạy" thì công việc chạy lại và nút đổi về "Dừng".
 - Bước 1–3: tiếp tục chạy lại đúng lượt đã dừng, kể cả lượt đang lấy bản 2K hoặc đang lưu ảnh 2K dở.

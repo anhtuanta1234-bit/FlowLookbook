@@ -86,6 +86,10 @@ async function reveal(url) {
   let pg = ctx.pages().find((x) => norm(x.url()) === norm(target)) || (!url ? ctx.pages().find((x) => /flow.google.com/.test(x.url())) : null);
   if (!pg) { pg = (ctx.pages().find((x) => x.url() === 'about:blank')) || await ctx.newPage(); await pg.goto(target, { waitUntil: 'domcontentloaded' }).catch(() => {}); }
   await pg.bringToFront().catch(() => {});
+  // Dự án đã bị xóa/hết hạn: Flow hiện "Không tìm thấy dự án" — bấm "Quay lại dự án" để về danh sách dự án.
+  // Bỏ qua nếu tab đang được một lượt chạy dùng (lượt đó tự xử lý để không cắt ngang).
+  const busy = liveTabs.has(pg) || [...dlPages].some((e) => e.page === pg);
+  if (!busy && (await projectNotFound(pg))) await backToProjects(pg).catch(() => {});
 }
 
 async function isLoggedIn(page) {
@@ -95,6 +99,7 @@ async function isLoggedIn(page) {
 
 // ---------------- tab = dự án Flow ----------------
 const tabs = new Map(); // key -> Promise<tab>
+const liveTabs = new WeakSet(); // các tab đang được một lượt chạy dùng (không tự bấm "Quay lại dự án" trên đó)
 
 async function newFlowProject(page) {
   await page.goto(FLOW_HOME, { waitUntil: 'domcontentloaded' });
@@ -106,21 +111,69 @@ async function newFlowProject(page) {
   return page.url();
 }
 
+// Flow trả trang "Không tìm thấy dự án" (dự án đã bị xóa / hết hạn) kèm nút "Quay lại dự án".
+// Nhận diện để bấm nút đó rồi chạy tiếp như quy trình cũ, thay vì báo lỗi.
+const PROJECT_NOT_FOUND = /Không tìm thấy dự án/i;
+
+async function projectNotFound(page) {
+  if (/\/404(\/|\?|$)/.test(page.url())) return true;
+  return page
+    .evaluate((src) => new RegExp(src, 'i').test(document.body ? document.body.innerText : ''), PROJECT_NOT_FOUND.source)
+    .catch(() => false);
+}
+
+// Bấm "Quay lại dự án" để về trang chủ Flow (nơi có nút "Dự án mới").
+async function backToProjects(page) {
+  const re = /Quay lại dự án/i;
+  const link = page.getByRole('link', { name: re }).first();
+  const btn = page.getByRole('button', { name: re }).first();
+  if (await link.count().catch(() => 0)) await link.click({ force: true }).catch(() => {});
+  else if (await btn.count().catch(() => 0)) await btn.click({ force: true }).catch(() => {});
+  await page.waitForURL((u) => !/\/404(\/|\?|$)/.test(String(u)), { timeout: 20000 }).catch(() => {});
+  await page.waitForTimeout(500);
+}
+
+// Dự án Flow đã mất: bấm "Quay lại dự án" rồi tạo dự án mới, trả về địa chỉ dự án mới.
+async function reopenFlowProject(page) {
+  await backToProjects(page);
+  return newFlowProject(page);
+}
+
+// Chờ một phần tử của dự án: 'ready' khi phần tử hiện ra, 'gone' khi Flow báo không tìm thấy dự án.
+async function waitProjectLocator(page, locator, timeout = 30000) {
+  const ready = locator.waitFor({ timeout }).then(() => 'ready', () => null);
+  const gone = page.getByText(PROJECT_NOT_FOUND).first().waitFor({ timeout }).then(() => 'gone', () => null);
+  const first = await Promise.race([ready, gone]);
+  return first || (await ready) || (await gone) || 'timeout';
+}
+
+const waitProjectState = async (page, timeout) => {
+  if (await projectNotFound(page)) return 'gone'; // đã đứng ngay trang lỗi: xử lý luôn, khỏi chờ
+  return waitProjectLocator(page, L.composer(page), timeout);
+};
+
 // Lấy (hoặc tạo) tab của một dự án Flow. url có sẵn -> mở lại đúng dự án; chưa có -> bấm "Dự án mới".
 function getTab({ key, url, onUrl }) {
   const existing = tabs.get(key);
   if (existing) return existing.then((t) => { t.users++; return t; });
   const pr = (async () => {
     const page = await chrome.newBackgroundPage();
+    liveTabs.add(page);
     const t = { key, page, lock: new Lock(), settingsOk: false, uploaded: new Map(), users: 1, url: null };
     try {
       if (url) {
         await page.goto(url, { waitUntil: 'domcontentloaded' });
-        await L.composer(page).waitFor({ timeout: 30000 }).catch(async () => {
+        const state = await waitProjectState(page);
+        if (state === 'gone') {
+          // Dự án đã bị xóa/hết hạn: bấm "Quay lại dự án" rồi tạo dự án mới, chạy tiếp như bình thường.
+          t.url = await reopenFlowProject(page);
+          onUrl && onUrl(t.url);
+        } else if (state === 'ready') {
+          t.url = page.url();
+        } else {
           if (!(await isLoggedIn(page))) throw new Error('Chưa đăng nhập Google trong Chrome của tool.');
           throw new Error('Không mở được dự án Flow. Thử lại.');
-        });
-        t.url = page.url();
+        }
       } else {
         t.url = await newFlowProject(page);
         onUrl && onUrl(t.url);
@@ -182,7 +235,8 @@ async function closeStrayTabs() {
   let closed = 0;
   for (const page of pages.slice(1)) {
     const u = page.url();
-    if (!/^https:\/\/flow\.google\.com\/project\//.test(u)) continue;
+    // chỉ đóng tab dự án mở ở nền và tab lỗi "Không tìm thấy dự án" còn sót từ lần chạy trước
+    if (!/^https:\/\/flow\.google\.com\/(project\/|404(\/|\?|$))/.test(u)) continue;
     await page.close().catch(() => {});
     closed++;
   }
@@ -606,6 +660,15 @@ async function generate({ key, url, files, prompt, rerunRef, isCanceled, onUrl, 
     await t.lock.run(async () => {
       onPhase && onPhase('Đang chuẩn bị dự án Flow…');
       if (cfg.get().foregroundTabs) await p.bringToFront().catch(() => {});
+      // Tab dùng lại có thể đã bị Flow đẩy sang trang "Không tìm thấy dự án": bấm "Quay lại dự án"
+      // rồi tạo dự án mới, bỏ dấu ảnh đã tải của dự án cũ và chạy tiếp như bình thường.
+      if (await projectNotFound(p)) {
+        onPhase && onPhase('Dự án Flow không còn; đang mở dự án mới…');
+        t.url = await reopenFlowProject(p);
+        t.uploaded.clear();
+        t.settingsOk = false;
+        onUrl && onUrl(t.url);
+      }
       await closePicker(p);
       if (rerunRef) {
         const tile = p.locator(SEL.tile).filter({ has: p.locator(`img[data-media-id="${rerunRef}"]`) }).first();
@@ -712,7 +775,15 @@ async function fetchFull({ url, refs }) {
   const page = await chrome.newBackgroundPage();
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded' });
-    await L.composer(page).waitFor({ timeout: 30000 }).catch(() => { throw new Error('Không mở được dự án Flow.'); });
+    const state = await waitProjectState(page);
+    if (state === 'gone') {
+      // Dự án đã bị xóa/hết hạn: bấm "Quay lại dự án" cho tab về trang chủ rồi báo rõ.
+      await backToProjects(page).catch(() => {});
+      const e = new Error('Dự án Flow không còn tồn tại nên không lấy được bản nét.');
+      e.code = 'FLOW_PROJECT_GONE';
+      throw e;
+    }
+    if (state !== 'ready') throw new Error('Không mở được dự án Flow.');
     const out = {};
     for (const ref of refs) {
       let src = null;
@@ -782,7 +853,7 @@ async function download2k(args) {
           new Promise((_, reject) => setTimeout(() => reject(new Error('Tải 2K quá lâu (vượt 120 giây).')), 120000)),
         ]);
         return result;
-      } catch (e) { lastErr = e; if (canceled()) throw canceledError(); await sleep(1500); }
+      } catch (e) { lastErr = e; if (canceled()) throw canceledError(); if (e.code === 'FLOW_PROJECT_GONE') throw e; await sleep(1500); }
     }
     throw lastErr;
   });
@@ -798,7 +869,16 @@ async function download2kOnce({ url, flowRef, target, projectId }) {
     // Không đợi trang tải xong hẳn, bấm ngay khi nút xuất hiện (bỏ các chờ thừa). Phần còn lại là thời gian Flow tự nâng ảnh lên 2K.
     await page.goto(`${base}/edit/${flowRef}`, { waitUntil: 'commit', timeout: 30000 });
     const dl = page.getByRole('button', { name: /Tải nội dung nghe nhìn xuống/ }).first();
-    await dl.waitFor({ timeout: 30000 });
+    const state = await waitProjectLocator(page, dl);
+    if (state === 'gone') {
+      // Dự án đã bị xóa/hết hạn: Flow trả trang "Không tìm thấy dự án", không có nút tải bản 2K.
+      // Bấm "Quay lại dự án" để tab không kẹt ở trang lỗi rồi báo rõ để chạy lại cảnh.
+      await backToProjects(page).catch(() => {});
+      const e = new Error('Dự án Flow của ảnh này không còn tồn tại nên không tải được bản 2K. Hãy chạy lại để tạo dự án Flow mới.');
+      e.code = 'FLOW_PROJECT_GONE';
+      throw e;
+    }
+    if (state !== 'ready') throw new Error('Không thấy nút tải bản 2K trên Flow.');
     await dl.click({ force: true });
     const item = page.getByRole('menuitem', { name: /^\s*2K/ }).first();
     await item.waitFor({ timeout: 15000 });
@@ -833,4 +913,4 @@ async function download2kOnce({ url, flowRef, target, projectId }) {
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState } };
