@@ -230,8 +230,11 @@ test('giữ ảnh Firefly để xem trước (RAM + file riêng), bấm Chọn m
   assert.match(src, /download\.url\(\)/, 'ưu tiên đọc blob ngay trong tab Firefly');
   assert.match(src, /readBlobInPage\(page, url\)/, 'fetch blob trong trang, không phụ thuộc file tạm');
   assert.match(src, /for await \(const chunk of download\.createReadStream\(\)\)/, 'stream chỉ là dự phòng');
-  assert.match(src, /download\.cancel\(\)/, 'đọc xong hủy file tạm, không để Chrome giữ download UI');
-  assert.ok(!/download\.saveAs/.test(src), 'không dùng download.saveAs (file tạm có thể bị Chrome dọn)');
+  assert.match(src, /download\.cancel\(\)|const saved = download\.saveAs\(tmp\)/, 'chép/đọc file tải về ngay khi download vừa xuất hiện');
+  assert.match(src, /const saved = download\.saveAs\(tmp\)/, 'saveAs chạy ngay, không chờ đọc blob xong mới chép');
+  assert.match(src, /Promise\.race\(\[saved, sleep\(5000\)\]\)/, 'đợi chép xong (có giới hạn) rồi mới dọn file tạm của tool');
+  assert.match(src, /download\.path\(\)/, 'dự phòng: đọc trực tiếp file tạm Playwright nếu stream/blob lỗi');
+  assert.match(src, /download\.saveAs\(tmp\)/, 'dự phòng cuối: saveAs vào file do tool quản lý rồi đọc lại');
   assert.match(src, /preparedImages\.set\(key, \{ buffer/, 'lưu bytes theo projectId:sceneId');
   assert.match(src, /imageExtFromBuffer\(buffer\)/, 'đuôi ảnh lấy theo nội dung, không tin tên Firefly trả về');
   assert.match(src, /preparedPreviewDir\(\)/, 'có thư mục riêng cho ảnh xem trước');
@@ -243,6 +246,15 @@ test('giữ ảnh Firefly để xem trước (RAM + file riêng), bấm Chọn m
   assert.match(src, /fs\.writeFileSync\(tmp, data\.buffer \|\| fs\.readFileSync\(data\.file\)\)/, 'ghi từ bytes/file đã giữ, không bấm tải lần 2');
   assert.match(src, /removePreparedPreview\(projectId, sceneId\)/, 'xong thì dọn file xem trước');
   assert.match(src, /fitImageToSize\(t\.page, tmp, matchSize\)/, 'vẫn ép đúng kích thước ảnh gốc');
+});
+
+test('tự bấm tải lại nếu file tạm Firefly bị dọn, không bắt nhầm ảnh trung gian', () => {
+  assert.match(src, /async function grabDownloadBytes\(p\)/, 'có hàm tải + đọc an toàn');
+  assert.match(src, /e\.code !== 'FIREFLY_DOWNLOAD_GONE'/, 'chỉ thử lại khi mất file tạm');
+  assert.match(src, /const buffer = await grabDownloadBytes\(p\)/, 'holdPrepared dùng đường đọc an toàn');
+  assert.ok(!/URL\.createObjectURL\s*=/.test(src), 'không hook blob: dễ bắt nhầm ảnh trung gian');
+  assert.match(src, /download\.path\(\)/, 'dự phòng đọc file tạm Playwright');
+  assert.match(src, /download\.saveAs\(tmp\)/, 'dự phòng cuối lưu ra file do tool quản lý');
 });
 
 test('chọn cỡ cọ thật trong hộp Cài đặt cọ vẽ, rồi chấm đúng 1 lần vào canvas mask', () => {

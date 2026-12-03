@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.4.10 - 2026-12-03
+- Sửa lỗi Bước 4 báo “Chrome đã dọn mất file ảnh tạm của Firefly”: tool chép ngay ảnh ra file riêng khi vừa bấm Tải xuống, đọc thêm blob trong tab và tự tải lại một lần, nên ảnh đã xóa logo hiện được ở khung xem trước để bấm Chọn.
+
 ## v1.4.9 - 2026-12-03
 - Tự bấm "Quay lại dự án" khi Flow báo "Không tìm thấy dự án" (dự án bị xóa/hết hạn), rồi tạo dự án Flow mới và chạy tiếp như bình thường.
 - Không còn kẹt ở trang lỗi khi mở Flow; tab lỗi "Không tìm thấy dự án" còn sót được dọn khi khởi động tool.

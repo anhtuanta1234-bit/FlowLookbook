@@ -2,6 +2,7 @@
 // Đổi Gmail Firefly liên tục vì thế không đụng session Google của Flow.
 // UI selectors are centralized here because Firefly changes frequently.
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const cfg = require('./config');
 const chrome = require('./chrome-firefly');
@@ -699,6 +700,24 @@ async function waitForDownloadClick(page, timeoutMs = 180000) {
   }
 }
 
+// Bấm tải ảnh Firefly; nếu file tạm bị Chrome dọn thì bấm lại một lần (ảnh đã tạo, không tốn thêm lượt).
+// Không bắt blob qua hook URL.createObjectURL: Firefly tạo blob nền trước khi bấm Tải xuống
+// nên hook cũ bắt nhầm ảnh trung gian và trả ảnh sai vào khung xem trước.
+async function grabDownloadBytes(p) {
+  let lastErr;
+  for (let i = 0; i < 2; i++) {
+    try {
+      const download = await waitForDownloadClick(p);
+      return await readDownloadBytes(p, download);
+    } catch (e) {
+      lastErr = e;
+      if (e.code !== 'FIREFLY_DOWNLOAD_GONE') throw e;
+      await sleep(500);
+    }
+  }
+  throw lastErr;
+}
+
 function quotaError() {
   return Object.assign(new Error('Firefly đang dùng lượt free hàng ngày và đã hết. Vui lòng đổi mail khác rồi tiếp tục.'), { code: 'FIREFLY_QUOTA' });
 }
@@ -862,20 +881,43 @@ async function readBlobInPage(page, url) {
   return Buffer.from(b64, 'base64');
 }
 
+// Đọc ảnh Firefly vừa tải. Việc quan trọng nhất là chép file ra ngay lập tức:
+// Chrome/Playwright có thể dọn file tạm rất nhanh, nên phải saveAs TRƯỚC khi thử blob.
 async function readDownloadBytes(page, download) {
-  let url = '';
-  try { url = download.url(); } catch (_) {}
-  if (/^blob:/i.test(url)) {
+  const tmp = path.join(os.tmpdir(), 'flb-dl-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7) + '.bin');
+  // Bắt đầu chép ngay khi download vừa xuất hiện; không chờ đọc blob xong mới chép.
+  const saved = download.saveAs(tmp).then(() => tmp).catch(() => null);
+  try {
+    let url = '';
+    try { url = download.url(); } catch (_) {}
+    if (/^blob:/i.test(url)) {
+      try {
+        const buf = await readBlobInPage(page, url);
+        if (buf?.length > 1000) return buf;
+      } catch (_) { /* blob bị thu hồi: dùng file vừa chép */ }
+    }
+    // File do tool quản lý: không phụ thuộc file tạm của Chrome.
+    const pth = await saved;
+    if (pth && fs.existsSync(pth)) {
+      const buf = fs.readFileSync(pth);
+      if (buf.length > 1000) return buf;
+    }
+    // Dự phòng: stream của Playwright.
+    try { return await readDownloadBuffer(download); } catch (_) {}
+    // Dự phòng: đọc trực tiếp file tạm nếu Playwright còn giữ.
     try {
-      const buf = await readBlobInPage(page, url);
-      if (buf?.length > 1000) {
-        download.cancel().catch(() => {}); // đọc xong thì hủy file tạm, không để Chrome giữ/download UI
-        return buf;
+      const p2 = await download.path();
+      if (p2 && fs.existsSync(p2)) {
+        const buf = fs.readFileSync(p2);
+        if (buf.length > 1000) return buf;
       }
-    } catch (_) { /* blob bị thu hồi: đọc qua stream dự phòng */ }
+    } catch (_) {}
+    throw downloadGoneError(new Error('download gone'));
+  } finally {
+    // Đợi chép xong (có giới hạn) rồi mới xoá file tạm của tool; không để lỗi xoá che mất kết quả.
+    await Promise.race([saved, sleep(5000)]).catch(() => {});
+    try { fs.rmSync(tmp, { force: true }); } catch (_) {}
   }
-  try { return await readDownloadBuffer(download); }
-  catch (e) { throw downloadGoneError(e); }
 }
 function downloadGoneError(e) {
   return Object.assign(new Error('Chrome đã dọn mất file ảnh tạm của Firefly. Bấm “Làm lại” để tạo lại ảnh này.'), { code: 'FIREFLY_DOWNLOAD_GONE', cause: e });
@@ -894,10 +936,9 @@ async function holdPrepared({ projectId, sceneId, onPhase, isCanceled }) {
       assertNotCanceled(isCanceled);
       if (!(await downloadReady(p)) && await detectQuotaBlock(p)) throw quotaError();
       onPhase?.('Đang bấm nút Tải xuống trên Firefly để đưa ảnh vào khung xem trước…');
-      const download = await waitForDownloadClick(p);
+      // Đọc bytes ảnh: ưu tiên blob giữ được ngay trong tab; file tạm chỉ là dự phòng.
+      const buffer = await grabDownloadBytes(p);
       assertNotCanceled(isCanceled);
-      // Đọc blob ngay trong tab trước; chỉ dùng stream khi Firefly trả file thường.
-      const buffer = await readDownloadBytes(p, download);
       // Đuôi ảnh lấy theo NỘI DUNG, không tin suggestedFilename (Firefly có thể trả tên lạ).
       const ext = '.' + (imageExtFromBuffer(buffer) || 'png');
       const size = imageDimensionsFromBuffer(buffer);
@@ -978,11 +1019,10 @@ async function downloadPrepared({ projectId, sceneId, targetPath, matchSize, onP
       if (!(await downloadReady(p)) && await detectQuotaBlock(p)) throw quotaError();
 
       onPhase?.('Đang bấm nút Tải xuống trên Firefly…');
-      const download = await waitForDownloadClick(p);
-      onPhase?.('Đã bấm Tải xuống, đang lưu ảnh sạch vào anhdaxoalogo…');
-      assertNotCanceled(isCanceled);
       // Tự ghi bytes đã đọc, không lấy qua file tạm của Chrome (Chrome có thể dọn mất trước khi kịp lưu).
-      const buffer = await readDownloadBytes(p, download);
+      const buffer = await grabDownloadBytes(p);
+      onPhase?.('Đã tải được ảnh từ Firefly, đang lưu ảnh sạch vào anhdaxoalogo…');
+      assertNotCanceled(isCanceled);
       fs.mkdirSync(path.dirname(targetPath), { recursive: true });
       fs.writeFileSync(tmp, buffer);
       const size = imageDimensions(tmp);
