@@ -1501,6 +1501,11 @@ function cleanupLogoOriginalsIfComplete(p) {
   if (changed) p.cleanedLogosAt = Date.now();
   return changed;
 }
+// Xong cả khung Bước 4 (mọi ảnh đã bấm “Chọn” hoặc “Bỏ qua”): dọn thư mục xem trước tạm.
+function cleanupLogoPreviewIfComplete(p) {
+  if (!allLogoRemovalDone(p)) return false;
+  return firefly.removePreviewDir(p.id);
+}
 function ensureLogoRemovalState(p) {
   if (!shouldStartLogoRemoval(p)) return false;
   let changed = false;
@@ -2005,6 +2010,7 @@ async function downloadLogoRemoval(projectId, sceneId) {
       appendLogoPhase(sc.logoRemoval, sc.logoRemoval.note);
       sc.logoRemoval.updatedAt = Date.now();
       cleanupLogoOriginalsIfComplete(p);
+      cleanupLogoPreviewIfComplete(p);
       pushProject(p);
       return { ready: true };
     }
@@ -2073,6 +2079,7 @@ async function downloadLogoRemoval(projectId, sceneId) {
       appendLogoPhase(sc.logoRemoval, sc.logoRemoval.note);
       sc.logoRemoval.updatedAt = Date.now();
       cleanupLogoOriginalsIfComplete(p);
+      cleanupLogoPreviewIfComplete(p);
       pushProject(p);
     });
     await firefly.discardScene({ projectId, sceneId }).catch(() => {});
@@ -2364,6 +2371,7 @@ app.post('/api/projects/:id/logo-remove/skip', async (req, res) => {
       sc.logoRemoval.note = 'Bạn đã bỏ qua xóa logo; ảnh gốc có logo được giữ lại.';
       sc.logoRemoval.updatedAt = Date.now();
       cleanupLogoOriginalsIfComplete(p);
+      cleanupLogoPreviewIfComplete(p);
       pushProject(p);
       return { ok: true };
     });

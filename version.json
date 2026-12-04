@@ -1,5 +1,5 @@
 {
-  "version": "1.5.5",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.5.5/Flow.Lookbook.Setup.1.5.5.exe",
-  "notes": "- Bước 4: sửa lỗi bấm “Chạy tất cả” hoặc “Làm lại” xong mọi ảnh kẹt ở nhãn “đang làm lại” và hàng đợi đứng yên — ảnh đang xếp lại hàng chờ không còn tự chặn chính hàng đợi; chỉ ảnh đang xử lý hoặc đang chờ bấm “Chọn” mới giữ khóa.\n- Bước 4: ảnh chờ tới lượt giờ hiện đúng “chờ hàng đợi” thay vì “đang làm lại”."
+  "version": "1.5.6",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.5.6/Flow.Lookbook.Setup.1.5.6.exe",
+  "notes": "- Bước 4: ảnh Firefly vừa xóa logo được lưu ngay vào thư mục `_tamxoalogo` trong output của dự án, không còn phụ thuộc file tạm của Chrome nên ảnh xem trước không bị mất và vẫn hiện sau khi mở lại app.\n- Bước 4: bấm “Chọn” mới chuyển ảnh từ `_tamxoalogo` sang `anhdaxoalogo`; khi ảnh cuối cùng đã Chọn/Bỏ qua thì tool tự xóa thư mục `_tamxoalogo`.\n- Bước 4: sửa lỗi “Chrome đã dọn mất file ảnh tạm của Firefly” bằng cách bắt đúng blob ảnh ngay lúc Firefly bấm tải và chỉ nhận file thật sự là ảnh."
 }

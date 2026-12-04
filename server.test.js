@@ -92,6 +92,15 @@ test('Chạy tất cả / hàng đợi luôn đi đúng ảnh đầu tiên chưa
   assert.match(skip, /await queueLogoRemoval\(req\.params\.id\)/, 'Bỏ qua xong cũng chạy tiếp ảnh kế');
 });
 
+test('ảnh xem trước Bước 4 nằm trong _tamxoalogo, xong cả khung mới xóa thư mục tạm', () => {
+  assert.match(src, /function cleanupLogoPreviewIfComplete\(p\)[\s\S]*?allLogoRemovalDone\(p\)/, 'chỉ dọn khi mọi ảnh đã Chọn/Bỏ qua');
+  assert.match(src, /cleanupLogoPreviewIfComplete\(p\)[\s\S]*?firefly\.removePreviewDir\(p\.id\)/, 'dọn đúng thư mục _tamxoalogo của dự án');
+  const download = slice('async function downloadLogoRemoval(', 'async function save2k(');
+  assert.match(download, /cleanupLogoOriginalsIfComplete\(p\);\s*cleanupLogoPreviewIfComplete\(p\);/, 'bấm Chọn xong thì dọn ảnh gốc và thư mục xem trước');
+  const skip = slice("app.post('/api/projects/:id/logo-remove/skip'", "app.post('/api/projects/:id/logo-remove/resume'");
+  assert.match(skip, /cleanupLogoPreviewIfComplete\(p\)/, 'bỏ qua ảnh cuối cũng dọn thư mục xem trước');
+});
+
 test('hết free dạng màn hình nâng cấp trả phí cũng báo đúng dùng lượt free hàng ngày', () => {  const prepare = slice('async function prepareLogoRemoval(', 'async function downloadLogoRemoval(');
   assert.ok(prepare.includes('nâng cấp.*(?:trả phí|premium|paid)'), 'nhận cả thông báo nâng cấp phí từ Firefly');
   assert.match(prepare, /Firefly đang dùng lượt free hàng ngày và đã hết\. Vui lòng đổi mail khác/);

@@ -6,23 +6,47 @@ const os = require('os');
 const path = require('path');
 const cfg = require('./config');
 const chrome = require('./chrome-firefly');
+const store = require('./store');
+const { sceneFileBase } = require('./logo-order');
 const { imageDimensions, imageDimensionsFromBuffer, imageExtFromBuffer } = require('./image');
 
 const DEFAULT_HOME = 'https://firefly.adobe.com/';
 // Ảnh Firefly vừa tạo được giữ TRONG BỘ NHỚ để hiện vào khung “Ảnh đã xóa logo”.
-// Chỉ khi người dùng bấm “Chọn” thì mới ghi ra output/<dự án>/anhdaxoalogo.
-// Nhờ vậy không còn copyfile từ file tạm playwright-artifacts (lỗi ENOENT hôm trước).
+// Đồng thời ghi một bản xem trước vào <output dự án>/_tamxoalogo (cùng tên file với
+// anhdaxoalogo) để ảnh KHÔNG mất khi Chrome dọn file tạm hoặc app khởi động lại.
+// Chỉ khi người dùng bấm “Chọn” bản xem trước mới được chuyển sang anhdaxoalogo.
 const preparedImages = new Map();
 const preparedKey = (projectId, sceneId) => `${projectId}:${sceneId}`;
-// Bản xem trước cũng được ghi ra file riêng (KHÔNG phải anhdaxoalogo) để ảnh vẫn hiện
-// nếu bộ nhớ bị dọn hoặc app khởi động lại trước khi người dùng bấm Chọn.
+const PREVIEW_DIRNAME = '_tamxoalogo';
 const PREVIEW_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
-function preparedPreviewDir() { return path.join(cfg.dataDir, 'firefly-preview'); }
+// Thư mục xem trước nằm ngay trong output của dự án, không phụ thuộc thư mục tạm của Chrome.
+function previewInfo(projectId, sceneId) {
+  try {
+    const p = store.load(String(projectId));
+    if (!p) return null;
+    return {
+      dir: path.join(store.outputDirFor(p), PREVIEW_DIRNAME),
+      base: sceneFileBase(p, sceneId),
+    };
+  } catch (_) { return null; }
+}
 function preparedPreviewPath(projectId, sceneId, ext) {
-  return path.join(preparedPreviewDir(), `${path.basename(String(projectId))}-${path.basename(String(sceneId))}${ext}`);
+  const info = previewInfo(projectId, sceneId);
+  return info ? path.join(info.dir, `${info.base}${ext}`) : '';
 }
 function removePreparedPreview(projectId, sceneId) {
-  for (const ext of PREVIEW_EXTS) fs.rmSync(preparedPreviewPath(projectId, sceneId, ext), { force: true });
+  const info = previewInfo(projectId, sceneId);
+  if (!info) return;
+  for (const ext of PREVIEW_EXTS) fs.rmSync(path.join(info.dir, `${info.base}${ext}`), { force: true });
+}
+// Xong cả khung (mọi cảnh đã Chọn/Bỏ qua): xóa thư mục ảnh xem trước tạm.
+function removePreviewDir(projectId) {
+  try {
+    const p = store.load(String(projectId));
+    if (!p) return false;
+    fs.rmSync(path.join(store.outputDirFor(p), PREVIEW_DIRNAME), { recursive: true, force: true });
+    return true;
+  } catch (_) { return false; }
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const UI_TICK_MS = 150;
@@ -689,6 +713,7 @@ async function waitForDownloadClick(page, timeoutMs = 180000) {
   const onDownload = (d) => { download = d; };
   page.on('download', onDownload);
   try {
+    await installDownloadHook(page);
     await L.downloadBtn(page).click({ force: true, timeout: 30000 }).catch(() => null);
     const end = Date.now() + timeoutMs;
     while (Date.now() < end) {
@@ -736,6 +761,9 @@ async function prepareScene({ projectId, sceneId, imagePath, onPhase, isCanceled
   return lock.run(async () => {
     const key = `${projectId}:${sceneId}`;
     assertNotCanceled(isCanceled);
+    // Tạo mới: bỏ ảnh xem trước còn sót của lần trước để khung không hiện ảnh cũ.
+    preparedImages.delete(key);
+    removePreparedPreview(projectId, sceneId);
     loginKeepAlive = false; // đã bắt đầu xóa logo: không giữ cửa sổ đăng nhập cũ
     await chrome.hideWindow().catch(() => {}); // dời cửa sổ Firefly ra ngoài màn hình (vẫn full size), không ló lên lúc chạy
     await releaseTab(key); // clean old session
@@ -847,9 +875,10 @@ function preparedImage(projectId, sceneId) {
   const key = preparedKey(projectId, sceneId);
   const cached = preparedImages.get(key);
   if (cached) return cached;
-  // RAM có thể bị dọn (đổi Gmail, khởi động lại) nhưng file xem trước vẫn còn → ảnh vẫn hiện.
+  // RAM có thể bị dọn (đổi Gmail, khởi động lại) nhưng file trong _tamxoalogo vẫn còn → ảnh vẫn hiện.
   for (const ext of PREVIEW_EXTS) {
     const file = preparedPreviewPath(projectId, sceneId, ext);
+    if (!file) continue;
     try {
       if (!fs.existsSync(file)) continue;
       const buffer = fs.readFileSync(file);
@@ -868,6 +897,59 @@ async function readDownloadBuffer(download) {
   const buf = Buffer.concat(chunks);
   if (!buf.length) throw new Error('Firefly trả file ảnh rỗng.');
   return buf;
+}
+
+// Chỉ nhận file THẬT SỰ là ảnh (PNG/JPEG/WebP) — tránh lưu nhầm trang lỗi HTML nhỏ.
+function isImageBytes(buf) {
+  return !!buf && buf.length > 1000 && !!imageDimensionsFromBuffer(buf);
+}
+
+// Firefly tải ảnh bằng anchor trỏ tới blob rồi thu hồi blob ngay. Download event của
+// Playwright có thể tới SAU khi blob bị thu hồi → đọc lại sẽ "Failed to fetch".
+// Hook đúng lúc anchor được bấm để bắt đầu fetch blob ngay khi nó còn sống.
+async function installDownloadHook(page) {
+  await page.evaluate(() => {
+    if (window.__flbDlHooked) { window.__flbDlData = null; window.__flbDlUrl = ''; return; }
+    window.__flbDlHooked = true;
+    window.__flbDlData = null;
+    window.__flbDlUrl = '';
+    const origClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      try {
+        const href = this.href || '';
+        if (/^blob:/i.test(href)) {
+          window.__flbDlUrl = href;
+          window.__flbDlData = fetch(href)
+            .then((r) => (r.ok ? r.arrayBuffer() : null))
+            .then((ab) => {
+              if (!ab || !ab.byteLength) return null;
+              const u8 = new Uint8Array(ab);
+              let s = '';
+              for (let i = 0; i < u8.length; i += 32768) s += String.fromCharCode.apply(null, u8.subarray(i, i + 32768));
+              return btoa(s);
+            })
+            .catch(() => null);
+        }
+      } catch (_) {}
+      return origClick.apply(this, arguments);
+    };
+  }).catch(() => {});
+}
+
+// Đọc blob đã bắt được ở hook; chỉ dùng khi đúng URL của file đang tải.
+async function readHookedBlob(page, url) {
+  const hook = await page.evaluate(async () => {
+    if (!window.__flbDlData) return null;
+    const b64 = await Promise.race([
+      window.__flbDlData,
+      new Promise((r) => setTimeout(() => r(null), 10000)),
+    ]);
+    return b64 ? { url: window.__flbDlUrl || '', b64 } : null;
+  }).catch(() => null);
+  if (!hook?.b64) return null;
+  if (url && hook.url && hook.url !== url) return null;
+  const buf = Buffer.from(hook.b64, 'base64');
+  return isImageBytes(buf) ? buf : null;
 }
 
 // Đọc bytes ngay trong tab Firefly khi Chrome trả download dạng blob.
@@ -898,28 +980,38 @@ async function readDownloadBytes(page, download) {
   try {
     let url = '';
     try { url = download.url(); } catch (_) {}
+    // 1) Blob đã bắt đầu fetch đúng lúc Firefly bấm tải (không sợ bị thu hồi sau đó).
+    const hooked = await readHookedBlob(page, url);
+    if (hooked) return hooked;
+    // 2) File tool đã chép ra (thường xong trong <1 giây).
+    const pth = await Promise.race([saved, sleep(8000)]);
+    if (pth && fs.existsSync(pth)) {
+      const buf = fs.readFileSync(pth);
+      if (isImageBytes(buf)) return buf;
+    }
+    // 3) Fetch blob ngay trong trang (dự phòng khi hook không có).
     if (/^blob:/i.test(url)) {
       try {
         const buf = await readBlobInPage(page, url);
-        if (buf?.length > 1000) return buf;
-      } catch (_) { /* blob bị thu hồi: dùng file vừa chép */ }
+        if (isImageBytes(buf)) return buf;
+      } catch (_) { /* blob bị thu hồi: dùng các cách còn lại */ }
     }
-    // File do tool quản lý: không phụ thuộc file tạm của Chrome.
-    const pth = await saved;
-    if (pth && fs.existsSync(pth)) {
-      const buf = fs.readFileSync(pth);
-      if (buf.length > 1000) return buf;
-    }
-    // Dự phòng: stream của Playwright.
-    try { return await readDownloadBuffer(download); } catch (_) {}
-    // Dự phòng: đọc trực tiếp file tạm nếu Playwright còn giữ.
+    // 4) Dự phòng: stream của Playwright.
+    try { const buf = await readDownloadBuffer(download); if (isImageBytes(buf)) return buf; } catch (_) {}
+    // 5) Dự phòng: đọc trực tiếp file tạm nếu Playwright còn giữ.
     try {
       const p2 = await download.path();
       if (p2 && fs.existsSync(p2)) {
         const buf = fs.readFileSync(p2);
-        if (buf.length > 1000) return buf;
+        if (isImageBytes(buf)) return buf;
       }
     } catch (_) {}
+    // 6) Chờ nốt saveAs (file lớn có thể chậm hơn 8 giây).
+    const p3 = await Promise.race([saved, sleep(8000)]);
+    if (p3 && fs.existsSync(p3)) {
+      const buf = fs.readFileSync(p3);
+      if (isImageBytes(buf)) return buf;
+    }
     throw downloadGoneError(new Error('download gone'));
   } finally {
     // Đợi chép xong (có giới hạn) rồi mới xoá file tạm của tool; không để lỗi xoá che mất kết quả.
@@ -951,8 +1043,16 @@ async function holdPrepared({ projectId, sceneId, onPhase, isCanceled }) {
       const ext = '.' + (imageExtFromBuffer(buffer) || 'png');
       const size = imageDimensionsFromBuffer(buffer);
       if (!size?.width || !size?.height) throw new Error('File tải về từ Firefly không đọc được.');
-      fs.mkdirSync(preparedPreviewDir(), { recursive: true });
-      const file = preparedPreviewPath(projectId, sceneId, ext);
+      // Lưu ngay vào <output dự án>/_tamxoalogo: ảnh vẫn còn nếu app khởi động lại
+      // hoặc Chrome dọn file tạm; chỉ chuyển sang anhdaxoalogo khi bấm “Chọn”.
+      const info = previewInfo(projectId, sceneId);
+      if (!info) throw new Error('Không tìm thấy thư mục dự án để lưu ảnh xem trước.');
+      fs.mkdirSync(info.dir, { recursive: true });
+      const file = path.join(info.dir, `${info.base}${ext}`);
+      for (const oldExt of PREVIEW_EXTS) {
+        const old = path.join(info.dir, `${info.base}${oldExt}`);
+        if (old !== file) fs.rmSync(old, { force: true });
+      }
       fs.writeFileSync(file, buffer);
       preparedImages.set(key, { buffer, ext, file, width: size.width, height: size.height, at: Date.now() });
       onPhase?.('Ảnh sạch đã hiện trong khung xem trước. Bấm “Chọn” để lưu vào anhdaxoalogo.');
@@ -1206,6 +1306,6 @@ async function preview({ projectId, sceneId } = {}) {
 module.exports = {
   status, checkQuota, open, reveal, background, preview,
   prepareScene, holdPrepared, savePrepared, preparedImage, downloadPrepared, discardScene, hasSceneTab,
-  closeProjectTabs, closeAll, closeIdleNow, cancelScenes,
+  closeProjectTabs, closeAll, closeIdleNow, cancelScenes, removePreviewDir,
   _test: { normalizeMask, fireflyHome, editorUrl, isQuotaText, isRemovalDone, waitForFireflyReady, clickEnabledAny, readPageState, selectAspect916, setBrushSize, findCanvas, applyBrush },
 };

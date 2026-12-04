@@ -228,35 +228,41 @@ test('báo rõ từng thao tác Firefly trên Bước 4, có xác nhận cắt v
   assert.ok(src.includes('Đang bấm nút Tải xuống trên Firefly…'), 'Tool tự bấm Tải xuống trước khi bạn bấm Chọn');
 });
 
-test('giữ ảnh Firefly để xem trước (RAM + file riêng), bấm Chọn mới ghi vào anhdaxoalogo', () => {
+test('giữ ảnh Firefly trong _tamxoalogo của dự án, bấm Chọn mới chuyển sang anhdaxoalogo', () => {
   assert.ok(src.includes('const preparedImages = new Map()'), 'có bộ đệm ảnh xem trước');
   assert.match(src, /async function holdPrepared\(/, 'xong thì giữ bytes trước, chưa ghi ra anhdaxoalogo');
+  assert.match(src, /const PREVIEW_DIRNAME = '_tamxoalogo'/, 'ảnh xem trước nằm trong thư mục _tamxoalogo');
+  assert.match(src, /function previewInfo\(projectId, sceneId\)[\s\S]*?store\.outputDirFor\(p\)/, 'thư mục xem trước lấy theo output của dự án');
+  assert.match(src, /path\.join\(store\.outputDirFor\(p\), PREVIEW_DIRNAME\)/, 'nằm ngay trong output dự án, không phải %APPDATA%');
+  assert.match(src, /const info = previewInfo\(projectId, sceneId\);[\s\S]*?fs\.writeFileSync\(file, buffer\)/, 'ghi ảnh vừa tải vào _tamxoalogo ngay, không đợi bấm Chọn');
+  assert.ok(!src.includes('preparedPreviewDir()'), 'không còn dùng thư mục firefly-preview tạm cũ');
   assert.match(src, /download\.url\(\)/, 'ưu tiên đọc blob ngay trong tab Firefly');
+  assert.match(src, /function installDownloadHook\(page\)/, 'bắt blob đúng lúc Firefly bấm tải');
+  assert.match(src, /HTMLAnchorElement\.prototype\.click/, 'hook chỉ vào anchor tải ảnh, không bắt mọi blob');
+  assert.match(src, /async function readHookedBlob\(page, url\)/, 'đọc blob đã bắt trước khi bị thu hồi');
   assert.match(src, /readBlobInPage\(page, url\)/, 'fetch blob trong trang, không phụ thuộc file tạm');
   assert.match(src, /for await \(const chunk of download\.createReadStream\(\)\)/, 'stream chỉ là dự phòng');
-  assert.match(src, /download\.cancel\(\)|const saved = download\.saveAs\(tmp\)/, 'chép/đọc file tải về ngay khi download vừa xuất hiện');
   assert.match(src, /const saved = download\.saveAs\(tmp\)/, 'saveAs chạy ngay, không chờ đọc blob xong mới chép');
   assert.match(src, /Promise\.race\(\[saved, sleep\(5000\)\]\)/, 'đợi chép xong (có giới hạn) rồi mới dọn file tạm của tool');
   assert.match(src, /download\.path\(\)/, 'dự phòng: đọc trực tiếp file tạm Playwright nếu stream/blob lỗi');
-  assert.match(src, /download\.saveAs\(tmp\)/, 'dự phòng cuối: saveAs vào file do tool quản lý rồi đọc lại');
+  assert.match(src, /isImageBytes\(buf\)/, 'chỉ nhận file thật sự là ảnh, không lưu nhầm trang lỗi');
   assert.match(src, /preparedImages\.set\(key, \{ buffer/, 'lưu bytes theo projectId:sceneId');
   assert.match(src, /imageExtFromBuffer\(buffer\)/, 'đuôi ảnh lấy theo nội dung, không tin tên Firefly trả về');
-  assert.match(src, /preparedPreviewDir\(\)/, 'có thư mục riêng cho ảnh xem trước');
-  assert.match(src, /fs\.writeFileSync\(file, buffer\)/, 'ghi bản xem trước ra file riêng, không đụng anhdaxoalogo');
-  assert.match(src, /function preparedImage\(projectId, sceneId\)[\s\S]*?fs\.readFileSync\(file\)/, 'mất RAM thì vẫn đọc lại được từ file xem trước');
+  assert.match(src, /function preparedImage\(projectId, sceneId\)[\s\S]*?fs\.readFileSync\(file\)/, 'mất RAM thì vẫn đọc lại được từ _tamxoalogo');
   assert.match(src, /downloadGoneError\(e\)/, 'file tạm mất thì báo lỗi dễ hiểu');
   assert.ok(src.includes('FIREFLY_DOWNLOAD_GONE'));
   assert.match(src, /async function savePrepared\(/, 'bấm Chọn mới có hàm ghi đĩa');
   assert.match(src, /fs\.writeFileSync\(tmp, data\.buffer \|\| fs\.readFileSync\(data\.file\)\)/, 'ghi từ bytes/file đã giữ, không bấm tải lần 2');
-  assert.match(src, /removePreparedPreview\(projectId, sceneId\)/, 'xong thì dọn file xem trước');
+  assert.match(src, /removePreparedPreview\(projectId, sceneId\)/, 'xong thì dọn file xem trước trong _tamxoalogo');
   assert.match(src, /fitImageToSize\(t\.page, tmp, matchSize\)/, 'vẫn ép đúng kích thước ảnh gốc');
+  assert.match(src, /function removePreviewDir\(projectId\)[\s\S]*?fs\.rmSync\(path\.join\(store\.outputDirFor\(p\), PREVIEW_DIRNAME\), \{ recursive: true, force: true \}\)/, 'xong cả khung thì xóa _tamxoalogo');
 });
 
 test('tự bấm tải lại nếu file tạm Firefly bị dọn, không bắt nhầm ảnh trung gian', () => {
   assert.match(src, /async function grabDownloadBytes\(p\)/, 'có hàm tải + đọc an toàn');
   assert.match(src, /e\.code !== 'FIREFLY_DOWNLOAD_GONE'/, 'chỉ thử lại khi mất file tạm');
   assert.match(src, /const buffer = await grabDownloadBytes\(p\)/, 'holdPrepared dùng đường đọc an toàn');
-  assert.ok(!/URL\.createObjectURL\s*=/.test(src), 'không hook blob: dễ bắt nhầm ảnh trung gian');
+  assert.ok(!/URL\.createObjectURL\s*=/.test(src), 'không hook createObjectURL dễ bắt nhầm ảnh trung gian');
   assert.match(src, /download\.path\(\)/, 'dự phòng đọc file tạm Playwright');
   assert.match(src, /download\.saveAs\(tmp\)/, 'dự phòng cuối lưu ra file do tool quản lý');
 });
