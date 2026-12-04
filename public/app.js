@@ -745,7 +745,8 @@ function renderSlots() {
       const lr = s.logoRemoval || {};
       const saved = s.chosen?.status === 'saved';
       const clean = lr.status === 'approved' && lr.cleanFile;
-      const src = saved ? `/files/saved/${p.id}/${s.id}${clean ? '?clean=1' : ''}` : imgUrl(s.file);
+      // Khung “Ảnh gốc” luôn là ảnh 2K Bước 3, kể cả sau khi bấm Chọn (không ghép ?clean=1).
+      const src = saved ? `/files/saved/${p.id}/${s.id}` : imgUrl(s.file);
       h += slot({
         label: `Cảnh ${i + 1}${s.label ? ' · ' + esc(s.label) : ''}`,
         sub: clean ? 'ảnh đã xóa logo' : 'ảnh 2K gốc',
@@ -1093,7 +1094,8 @@ function logoSceneHtml(s, i) {
   const lr = s.logoRemoval || {};
   const st = lr.status || '';
   const clean = st === 'approved' && lr.cleanFile;
-  const src = s.chosen?.status === 'saved' ? `/files/saved/${S.p.id}/${s.id}${clean ? '?clean=1' : ''}` : imgUrl(s.file);
+  // Ô 1 LUÔN là ảnh 2K gốc có logo của Bước 3. Bấm Chọn chỉ đổi ô 3, không đổi ô 1.
+  const src = s.chosen?.status === 'saved' ? `/files/saved/${S.p.id}/${s.id}` : imgUrl(s.file);
   // Ô thứ 3: Firefly vừa báo xong là ảnh đã nằm trong khung này để xem (bytes giữ trong RAM ở server).
   // Chưa ghi ra anhdaxoalogo: chỉ bấm “Chọn” mới tải về thư mục đích.
   const waiting = st === 'waiting_ok';
@@ -1144,7 +1146,7 @@ function logoSceneHtml(s, i) {
       </div>
       <div class="logocell firefly">
         <div class="logocell-lab">Firefly <span class="chip livechip${S.liveDot?.has(s.id) ? ' on' : ''}" data-live-chip="${s.id}" title="Chấm xanh nhấp nháy: Firefly đang chiếu thật">chiếu trực tiếp</span></div>
-        <img class="firefly-shot" data-preview-sid="${s.id}"${previewSrc ? ` src="${previewSrc}"` : ''} alt="Firefly của ảnh ${esc(s.label || i + 1)}">
+        <img class="firefly-shot" data-preview-sid="${s.id}"${previewSrc ? ` src="${previewSrc}" data-zoom="${previewSrc}"` : ''} alt="Firefly của ảnh ${esc(s.label || i + 1)}">
         <div class="logocell-foot"><span class="badge warn" data-live-status="${s.id}">${live}</span><span class="grow"></span>${extra}</div>
         <div class="phaselist" data-phase-sid="${s.id}">${phase}</div>
       </div>
@@ -1180,7 +1182,7 @@ async function paintPreview(sid, el, data) {
     const im = new Image();
     im.src = data;
     try { await im.decode(); } catch (_) {}
-    if (el.isConnected && el.getAttribute('src') !== data) el.setAttribute('src', data);
+    if (el.isConnected && el.getAttribute('src') !== data) { el.setAttribute('src', data); el.dataset.zoom = data; }
   } finally { previewPainting.delete(sid); }
 }
 async function patchFireflyPreviews() {
@@ -1636,9 +1638,10 @@ function cropDialog(blob, title) { return window.openCropper(blob, title); }
 // "1:1" = từng điểm ảnh thật; nhấp đúp = vừa khung.
 const LB = { list: [], i: 0, s: 1, fit: 1, x: 0, y: 0, nw: 0, nh: 0 };
 function openLightbox(imgEl) {
-  const scope = imgEl.closest('.grid4, .slots, .scene .src, .approved') || imgEl.parentElement;
-  const list = [...scope.querySelectorAll('[data-zoom]')].map((e) => e.dataset.zoom);
-  openLightboxList(list, Math.max(0, list.indexOf(imgEl.dataset.zoom)));
+  // Bước 4 gom đủ 3 ô của CÙNG một cảnh (gốc / Firefly / đã xóa logo) để ← → đổi ảnh.
+  const scope = imgEl.closest('.logosplit, .grid4, .slots, .scene .src, .approved') || imgEl.parentElement;
+  const els = [...scope.querySelectorAll('[data-zoom]')];
+  openLightboxList(els.map((e) => e.dataset.zoom), Math.max(0, els.indexOf(imgEl)));
 }
 function openLightboxList(list, i) {
   LB.list = list; LB.i = i;
@@ -1989,7 +1992,10 @@ function showTip(el) {
   tipEl.textContent = text;
   const r = el.getBoundingClientRect(); const tw = tipEl.offsetWidth, th = tipEl.offsetHeight;
   const x = Math.max(8, Math.min(innerWidth - tw - 8, r.left + r.width / 2 - tw / 2));
-  let y = r.top - th - 9; if (y < 8) y = r.bottom + 9; // không đủ chỗ phía trên thì hiện phía dưới
+  // Ưu tiên hiện BÊN TRÊN như các bước khác. Chỉ các nút trên thanh tiêu đề (sát mép
+  // trên) mới lật xuống dưới; còn lại luôn ở trên, sát mép 8px nếu không đủ chỗ.
+  let y = r.top - th - 9;
+  if (y < 8) y = el.closest('header.top') ? Math.min(innerHeight - th - 8, r.bottom + 9) : 8;
   tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
   tipEl.classList.add('show');
 }

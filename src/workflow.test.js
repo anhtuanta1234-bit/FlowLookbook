@@ -96,6 +96,8 @@ test('đổi Gmail xong làm lại đúng ảnh chưa Chọn, ảnh đã Chọn 
   assert.equal(logoResumeStatus({ status: 'preparing' }), null, 'ảnh đang chạy thật không bị làm lại');
   assert.equal(logoResumeStatus({ status: 'quota_blocked' }), 'retrying', 'hết lượt thì tạo tiếp bằng Gmail mới');
   assert.equal(logoResumeStatus({ status: 'waiting_ok', generated: true }), 'retrying', 'đã tạo nhưng chưa bấm Chọn thì làm lại chính ảnh đó');
+  assert.equal(logoResumeStatus({ status: 'error' }), 'retrying', 'ảnh lỗi cũng phải làm lại đúng thứ tự, không nhảy ảnh sau');
+  assert.equal(logoResumeStatus({ status: 'stopped' }), 'retrying', 'ảnh đã dừng cũng phải làm lại đúng thứ tự');
 });
 
 test('trạng thái đang làm lại là trạng thái riêng của từng cảnh, không trộn với chờ hàng đợi', () => {

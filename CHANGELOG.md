@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.5.2 - 2026-12-04
+- Bước 4: chú thích khi rê chuột hiện phía trên như các bước khác, không bị rơi xuống dưới; ảnh gốc, ảnh Firefly và ảnh đã xóa logo có thể phóng to/zoom đồng bộ như Bước 1-3.
+- Bước 4: ô “Ảnh gốc” luôn giữ ảnh 2K có logo từ Bước 3, bấm “Chọn” không làm ảnh gốc bị đổi sang ảnh sạch.
+- Bước 4: sau khi đổi Gmail hoặc chạy lại, tool xử lý đúng ảnh đầu tiên chưa bấm “Chọn”; ảnh lỗi/hết lượt/đã dừng được đưa lại đúng thứ tự, ảnh đã “Chọn/Bỏ qua” giữ nguyên.
+
 ## v1.5.1 - 2026-12-03
 - Bước 4 chạy ngầm hoàn toàn: Chrome Firefly khởi động đã ở ngoài màn hình, không còn ló cửa sổ Chrome lên mỗi lần chạy.
 - Tắt hẳn Google Dịch trong profile Firefly, không còn thanh/bong bóng dịch tiếng khi mở Firefly.

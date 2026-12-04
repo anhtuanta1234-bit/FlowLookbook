@@ -82,6 +82,12 @@ test('đổi Gmail lúc ảnh 3 chưa Chọn: làm lại đúng ảnh 3, không 
     s3.logoRemoval.status = 'quota_blocked';
     assert.equal(nextLogoScene(p, true)?.id, 's3');
 
+    // Ảnh 3 lỗi / đã dừng cũng là “chưa xong”: không được nhảy sang ảnh 4.
+    s3.logoRemoval.status = 'error';
+    assert.equal(nextLogoScene(p, true)?.id, 's3');
+    s3.logoRemoval.status = 'stopped';
+    assert.equal(nextLogoScene(p, true)?.id, 's3');
+
     // Chỉ bỏ qua ảnh đang chạy thật, không bỏ qua ảnh chờ Chọn.
     s3.logoRemoval.status = 'preparing';
     assert.equal(nextLogoScene(p, true)?.id, 's4');

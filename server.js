@@ -1525,6 +1525,28 @@ function ensureLogoRemovalState(p) {
   return changed;
 }
 
+// Đưa MỘT cảnh về hàng đợi làm lại: bỏ ảnh sạch/xem trước cũ để giao diện không hiện
+// ảnh đã xong trong lúc đang chạy lại. Không đụng ảnh đang chạy thật.
+function resetLogoSceneForRetry(sc, note, status = 'retrying') {
+  const lr = sc.logoRemoval || {};
+  sc.logoRemoval = normalizeLogoRemoval({
+    ...lr,
+    status,
+    code: '',
+    error: '',
+    note,
+    cleanFile: '',
+    prepared: false,
+    generated: false,
+    fireflyCountedOn: '',
+    sourceTarget: sc.chosen?.target || lr.sourceTarget || '',
+    createdAt: lr.createdAt || Date.now(),
+    updatedAt: Date.now(),
+  });
+  appendLogoPhase(sc.logoRemoval, note);
+  return sc.logoRemoval;
+}
+
 function findLogoRemovalScene(p, sceneId) {
   return p?.s3?.scenes?.find((s) => s.id === sceneId) || null;
 }
@@ -1828,6 +1850,10 @@ function logoQueuePump() {
     const sc = p?.s3?.scenes?.find((s) => s.id === next.sceneId);
     // Bỏ job cũ nếu người dùng đã duyệt/bỏ qua/lỗi cảnh này từ trước.
     if (!p || !['queued', 'retrying'].includes(sc?.logoRemoval?.status)) continue;
+    // CHỈ mở đúng ảnh đầu tiên chưa bấm Chọn/Bỏ qua. Ảnh số sau dù đã nằm trong
+    // hàng đợi cũng phải đợi ảnh trước Chọn xong mới được chạy.
+    const first = nextLogoScene(p);
+    if (!first || first.id !== next.sceneId) continue;
     logoRemoveActive = true;
     logoRemoveActiveKey = logoJobKey(next.projectId, next.sceneId);
     // prepareLogoRemoval() chỉ nhả khóa khi lỗi / hết lượt. Khi ảnh đã tạo xong nó đứng ở
@@ -2170,6 +2196,8 @@ app.post('/api/projects/:id/logo-remove/ok', async (req, res) => {
     const { sceneId } = req.body || {};
     const result = await downloadLogoRemoval(req.params.id, sceneId);
     if (result?.code) return res.status(result.code).json({ error: result.error });
+    // Ảnh này đã Chọn xong → xếp ảnh kế tiếp CHƯA Chọn vào hàng đợi (nếu có).
+    await queueLogoRemoval(req.params.id);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -2188,14 +2216,22 @@ app.post('/api/projects/:id/logo-remove/run-all', async (req, res) => {
       if (logoRemovePausedQuota?.kind === 'daily' && daily.count < daily.limit) logoRemovePausedQuota = null;
       let queued = 0;
       const ordered = p.s3.scenes.slice().sort((a, b) => sceneNo(p, a.id) - sceneNo(p, b.id));
+      // Ảnh đầu tiên CHƯA bấm Chọn/Bỏ qua phải chạy trước, kể cả đang lỗi/hết lượt/đã dừng.
+      // Ảnh số sau chỉ được xếp hàng chờ, chưa được mở khi ảnh trước chưa xong.
+      const first = nextLogoScene(p);
       for (const sc of ordered) {
+        if (logoSceneDone(p, sc)) continue; // đã Chọn/Bỏ qua: giữ nguyên
         const st = sc.logoRemoval?.status;
-        if (['approved', 'skipped', 'waiting_ok', 'preparing', 'downloading', 'quota_blocked'].includes(st)) continue;
-        if (st === 'error' || st === 'stopped' || !st) {
-          sc.logoRemoval = normalizeLogoRemoval({ status: 'queued', note: 'Đã bấm "Chạy tất cả" — chờ đến lượt', sourceTarget: sc.chosen?.target, createdAt: Date.now(), updatedAt: Date.now() });
+        // Đang chạy thật hoặc đang chờ bấm Chọn: không tạo lại, nhưng vẫn chặn ảnh sau.
+        if (['preparing', 'downloading', 'waiting_ok'].includes(st)) continue;
+        const isFirst = !!first && first.id === sc.id;
+        if (!st || ['error', 'stopped', 'quota_blocked'].includes(st)) {
+          resetLogoSceneForRetry(sc, isFirst
+            ? 'Chạy tất cả: làm lại đúng ảnh đầu tiên chưa bấm Chọn'
+            : 'Chờ ảnh trước bấm Chọn rồi mới chạy ảnh này');
         }
         clearLogoSceneCancel(p.id, sc.id);
-        queued++;
+        if (['queued', 'retrying'].includes(sc.logoRemoval?.status)) queued++;
       }
       pushProject(p);
       return { queued };
@@ -2329,6 +2365,7 @@ app.post('/api/projects/:id/logo-remove/skip', async (req, res) => {
     if (out.code) return res.status(out.code).json({ error: out.error });
     // Bỏ qua ảnh đang chờ Chọn thì mới được mở ảnh kế tiếp.
     releaseLogoJob(req.params.id, sceneId);
+    await queueLogoRemoval(req.params.id);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -2351,20 +2388,12 @@ app.post('/api/projects/:id/logo-remove/resume', async (req, res) => {
         if (logoSceneDone(p, sc)) continue;
         // Không đụng ảnh đang chạy thật; chỉ xét đúng ảnh đầu tiên chưa Chọn.
         if (sc.id !== resumeScene?.id) continue;
-        // Hết lượt hoặc đã tạo xong nhưng CHƯA bấm Chọn → đều tạo lại bằng Gmail mới.
-        if (!['quota_blocked', 'waiting_ok'].includes(lr?.status)) continue;
+        // Hết lượt / lỗi / đã dừng / đã tạo nhưng CHƯA bấm Chọn → đều làm lại bằng Gmail mới.
+        // Ảnh đang queued/retrying thì cứ để hàng đợi chạy đúng ảnh đó.
         const next = logoResumeStatus(lr);
         if (!next) continue;
-        lr.status = next;
+        resetLogoSceneForRetry(sc, 'Ảnh chưa bấm Chọn sẽ được tạo lại bằng Gmail mới; ảnh đã Chọn giữ nguyên.', next);
         clearLogoSceneCancel(p.id, sc.id);
-        // Ảnh này sẽ tạo lại bằng Gmail mới → phải được tính vào lượt free mới.
-        lr.fireflyCountedOn = '';
-        lr.cleanFile = ''; // bỏ ảnh sạch cũ để không hiện nhầm ảnh đã xong lúc đang làm lại
-        lr.generated = false;
-        lr.code = '';
-        lr.error = '';
-        lr.note = 'Ảnh chưa bấm Chọn sẽ được tạo lại bằng Gmail mới; ảnh đã Chọn giữ nguyên.';
-        lr.updatedAt = Date.now();
         changed = true;
       }
       if (changed) pushProject(p);

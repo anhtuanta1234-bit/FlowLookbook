@@ -264,6 +264,14 @@ test('giao diện Bước 4 hiện đúng chuỗi thao tác Firefly và nhật k
   assert.match(src, /data-act="savefireflycfg"/, 'Bước 4 phải có nút Lưu cọ/mask ngay trong bước');
 });
 
+test('Bước 4: phóng to/tooltip đúng như Bước 1-3', () => {
+  assert.match(src, /const scope = imgEl\.closest\('\.logosplit, \.grid4, \.slots, \.scene \.src, \.approved'\)/, 'lightbox gom đủ 3 ô cùng cảnh Bước 4');
+  assert.match(src, /Ưu tiên hiện BÊN TRÊN/, 'tooltip ưu tiên hiện phía trên');
+  assert.match(src, /el\.closest\('header\.top'\) \? Math\.min\(innerHeight - th - 8, r\.bottom \+ 9\) : 8/, 'tooltip không bị đẩy xuống dưới trừ thanh tiêu đề sát mép');
+  const css = fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8');
+  assert.match(css, /\.logocell img\[data-zoom\]\{cursor:zoom-in\}/, 'ảnh Bước 4 có con trỏ kính lúp');
+});
+
 test('Bước 4: hàng chờ chỉ ở khung trái, khung phải 2 ô ảnh với Firefly chiếu trực tiếp', () => {
   const ctl = src.slice(src.indexOf('function buildLogoCtl('), src.indexOf('function buildCtl()'));
   const scene = src.slice(src.indexOf('const LOGO_LIVE_STATUS ='), src.indexOf('function logoResultsHtml('));
@@ -283,7 +291,11 @@ test('Bước 4: hàng chờ chỉ ở khung trái, khung phải 2 ô ảnh vớ
   assert.match(scene, /class="logocell clean[^"]*"[^>]*>[\s\S]{0,900}\$\{actions\}/, '2 nút “Làm lại / Chọn” nằm ngay dưới ảnh đã xóa logo');
   assert.ok(!/chưa có ảnh sạch|sẵn sàng — nếu ổn|data-clean-status/.test(scene), 'bỏ hết chữ trạng thái ảnh sạch');
   assert.match(scene, /Ảnh gốc <span>chưa xóa logo<\/span>/, 'Ô 1 là ảnh gốc chưa xóa logo');
+  assert.match(scene, /Ô 1 LUÔN là ảnh 2K gốc có logo của Bước 3/, 'Ô 1 phải giữ ảnh gốc Bước 3');
+  assert.match(scene, /\/files\/saved\/\$\{S\.p\.id\}\/\$\{s\.id\}` : imgUrl\(s\.file\)/, 'Ô 1 luôn là ảnh 2K gốc Bước 3, không ?clean=1');
   assert.match(scene, /data-preview-sid=/, 'Ô 2 chiếu ảnh Firefly');
+  assert.match(scene, /class="firefly-shot" data-preview-sid="\$\{s\.id\}"\$\{previewSrc \? ` src="\$\{previewSrc\}" data-zoom="\$\{previewSrc\}"` : ''\}/, 'Ảnh Firefly có data-zoom để phóng to như các bước khác');
+  assert.match(src, /el\.dataset\.zoom = data/, 'khung Firefly cập nhật data-zoom khi có khung hình mới');
   assert.ok(!/data-live-dot=/.test(scene), 'Không còn chấm/nút riêng ở góc ô Firefly');
   assert.match(scene, /class="chip livechip/, 'Chấm nằm ngay trong chữ “chiếu trực tiếp”');
   assert.match(scene, /data-live-chip="\$\{s\.id\}"/, 'Chữ “chiếu trực tiếp” đổi màu cùng chấm');

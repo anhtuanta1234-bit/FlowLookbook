@@ -69,13 +69,30 @@ test('hết lượt Firefly rồi đổi Gmail: làm lại đúng ảnh chưa Ch
   assert.match(download, /sc\.logoRemoval\.generated = false/, 'tab đã đóng nên không còn ảnh để tải lại');
 
   const resume = slice("app.post('/api/projects/:id/logo-remove/resume'", 'app.post(\'/api/projects/:id/open-logo-output\'');
-  assert.match(resume, /if \(!\['quota_blocked', 'waiting_ok'\]\.includes\(lr\?\.status\)\) continue/, 'ảnh hết lượt hoặc chưa Chọn đều làm lại');
-  assert.match(resume, /logoResumeStatus\(lr\)/, 'chỉ xử lý đúng ảnh chưa Chọn');
-  assert.match(resume, /lr\.status = next/);
+  assert.match(resume, /logoResumeStatus\(lr\)/, 'chỉ xử lý đúng ảnh chưa Chọn theo thứ tự ảnh');
+  assert.match(resume, /resetLogoSceneForRetry\(sc,/, 'ảnh đầu tiên chưa Chọn được đưa về hàng đợi làm lại');
+  assert.match(resume, /const resumeScene = nextLogoScene\(p, true\)/, 'đổi Gmail xong phải làm lại đúng ảnh số nhỏ nhất chưa Chọn');
 });
 
-test('hết free dạng màn hình nâng cấp trả phí cũng báo đúng dùng lượt free hàng ngày', () => {
-  const prepare = slice('async function prepareLogoRemoval(', 'async function downloadLogoRemoval(');
+test('Chạy tất cả / hàng đợi luôn đi đúng ảnh đầu tiên chưa Chọn, không bỏ qua ảnh hết lượt', () => {
+  const runAll = slice("app.post('/api/projects/:id/logo-remove/run-all'", "app.post('/api/projects/:id/logo-remove/stop'");
+  assert.match(runAll, /const first = nextLogoScene\(p\)/, 'xác định đúng ảnh đầu tiên chưa Chọn');
+  assert.match(runAll, /const isFirst = !!first && first\.id === sc\.id/, 'biết ảnh nào là ảnh đầu tiên');
+  assert.match(runAll, /resetLogoSceneForRetry\(sc, isFirst/, 'ảnh đầu tiên lỗi/hết lượt/đã dừng được làm lại trước');
+  assert.ok(!/\['approved', 'skipped', 'waiting_ok', 'preparing', 'downloading', 'quota_blocked'\]\.includes\(st\)\) continue/.test(runAll),
+    'không được bỏ qua quota_blocked để ảnh số sau chạy trước');
+
+  const pump = slice('function logoQueuePump()', 'function enqueueLogoRemoval(');
+  assert.match(pump, /const first = nextLogoScene\(p\)/, 'hàng đợi kiểm tra lại ảnh đầu tiên chưa Chọn');
+  assert.match(pump, /if \(!first \|\| first\.id !== next\.sceneId\) continue/, 'ảnh số sau phải đợi ảnh trước Chọn xong');
+
+  const ok = slice("app.post('/api/projects/:id/logo-remove/ok'", "app.post('/api/projects/:id/logo-remove/run-all'");
+  assert.match(ok, /await queueLogoRemoval\(req\.params\.id\)/, 'Chọn xong mới xếp ảnh kế tiếp');
+  const skip = slice("app.post('/api/projects/:id/logo-remove/skip'", "app.post('/api/projects/:id/logo-remove/resume'");
+  assert.match(skip, /await queueLogoRemoval\(req\.params\.id\)/, 'Bỏ qua xong cũng chạy tiếp ảnh kế');
+});
+
+test('hết free dạng màn hình nâng cấp trả phí cũng báo đúng dùng lượt free hàng ngày', () => {  const prepare = slice('async function prepareLogoRemoval(', 'async function downloadLogoRemoval(');
   assert.ok(prepare.includes('nâng cấp.*(?:trả phí|premium|paid)'), 'nhận cả thông báo nâng cấp phí từ Firefly');
   assert.match(prepare, /Firefly đang dùng lượt free hàng ngày và đã hết\. Vui lòng đổi mail khác/);
   const download = slice('async function downloadLogoRemoval(', 'async function save2k(');
@@ -93,7 +110,7 @@ test('Firefly free tối đa 3 ảnh/ngày: đạt giới hạn thì dừng, bá
 
   const resume = slice("app.post('/api/projects/:id/logo-remove/resume'", "app.post('/api/projects/:id/open-logo-output'");
   assert.match(resume, /cfg\.resetFireflyDailyFree\(\)/, 'đổi Gmail thì reset bộ đếm cho tài khoản mới');
-  assert.match(resume, /lr\.fireflyCountedOn = ''/, 'ảnh tạo lại bằng Gmail mới phải được tính vào lượt mới');
+  assert.match(src, /function resetLogoSceneForRetry\(sc, note, status = 'retrying'\) \{[\s\S]*?fireflyCountedOn: ''/, 'ảnh tạo lại bằng Gmail mới phải được tính vào lượt mới');
 
   assert.match(src, /kind: 'daily'/, 'cờ dừng theo ngày tự mở lại qua nửa đêm');
   assert.match(src, /fireflyDaily: cfg\.fireflyDailyFree\(\)/, 'status phải trả số lượt đã dùng cho UI');
@@ -126,12 +143,14 @@ test('endpoint ảnh xem trước Firefly trả bytes đang giữ, không đụn
 });
 
 test('nút Chạy tất cả: xếp mọi ảnh chưa xong theo thứ tự, không đụng ảnh cũ và không reset lượt free', () => {
-  const all = slice("app.post('/api/projects/:id/logo-remove/run-all'", "app.post('/api/projects/:id/logo-remove/retry'");
+  const all = slice("app.post('/api/projects/:id/logo-remove/run-all'", "app.post('/api/projects/:id/logo-remove/stop'");
   assert.match(all, /shouldStartLogoRemoval\(p\)/, 'phải xong Bước 3 mới chạy');
   assert.match(all, /ensureLogoRemovalState\(p\)/, 'tạo trạng thái chờ cho ảnh chưa có');
   assert.match(all, /sort\(\(a, b\) => sceneNo\(p, a\.id\) - sceneNo\(p, b\.id\)\)/, 'xếp theo đúng số ảnh 01, 02, 03');
-  assert.match(all, /\['approved', 'skipped', 'waiting_ok', 'preparing', 'downloading', 'quota_blocked'\]/, 'không đưa lại ảnh đã xong / đang chạy / đang bị chặn');
-  assert.match(all, /st === 'error' \|\| st === 'stopped' \|\| !st/, 'chỉ làm lại đúng ảnh lỗi hoặc đã dừng');
+  assert.match(all, /const first = nextLogoScene\(p\)/, 'luôn xác định ảnh đầu tiên chưa bấm Chọn');
+  assert.match(all, /if \(logoSceneDone\(p, sc\)\) continue/, 'không đưa lại ảnh đã Chọn/Bỏ qua');
+  assert.match(all, /\['preparing', 'downloading', 'waiting_ok'\]\.includes\(st\)\) continue/, 'không ngắt ảnh đang chạy/chờ Chọn');
+  assert.match(all, /resetLogoSceneForRetry\(sc, isFirst/, 'ảnh lỗi/hết lượt/dừng được đưa lại hàng đợi đúng thứ tự');
   assert.ok(!/resetFireflyDailyFree/.test(all), 'Chạy tất cả KHÔNG tự mở thêm lượt free');
   assert.match(all, /await firefly\.background\(\)\.catch\(\(\) => \{\}\)/, 'bấm Chạy tất cả thì gập Chrome về nền ngay, không nổi lên màn hình');
   assert.match(all, /await queueLogoRemoval\(req\.params\.id\)/, 'dùng lại hàng đợi một ảnh một lần');

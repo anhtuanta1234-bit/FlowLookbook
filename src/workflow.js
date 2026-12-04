@@ -118,11 +118,11 @@ function step3ReadyForLogo(project) {
     && scenes.every((s) => s.chosen?.status === 'saved' && s.chosen?.target);
 }
 
-// Đổi Gmail thì tạo lại đúng ảnh đầu tiên CHƯA bấm “Chọn”: ảnh hết lượt (quota_blocked)
-// và ảnh đã tạo nhưng còn chờ Chọn (waiting_ok) đều về queued để làm lại bằng mail mới.
-// Ảnh đã Chọn/bỏ qua hoặc đang chạy thật thì trả null, không đẩy lại vào hàng đợi.
+// Đổi Gmail thì tạo lại đúng ảnh đầu tiên CHƯA bấm “Chọn”: ảnh hết lượt (quota_blocked),
+// ảnh đã tạo nhưng còn chờ Chọn (waiting_ok), ảnh lỗi hoặc đã dừng đều về retrying để
+// làm lại bằng mail mới. Ảnh đã Chọn/bỏ qua hoặc đang chạy thật thì trả null.
 function logoResumeStatus(lr) {
-  if (!['quota_blocked', 'waiting_ok'].includes(lr?.status)) return null;
+  if (!['quota_blocked', 'waiting_ok', 'error', 'stopped'].includes(lr?.status)) return null;
   return 'retrying';
 }
 
