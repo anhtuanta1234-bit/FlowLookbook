@@ -1,5 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const flow = require('./flow');
 
 const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916 } = flow._test;
@@ -170,4 +172,15 @@ test('Flow đổi giao diện lạ: không tìm thấy 9:16 thì báo thất b�
   const page = fakeAspectPage({ aspect: '16:9', menu: false });
   assert.equal(await setAspect916(page), false);
   assert.equal(page.state.esc, 1, 'phải đóng menu để không chặn thao tác sau');
+});
+
+test('Đăng nhập Flow: Chrome full màn hình nhưng nằm dưới app; xem lại thì đưa lên trước', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  const open = src.slice(src.indexOf('async function open()'), src.indexOf('const hide ='));
+  assert.match(open, /const before = await status\(\)/, 'kiểm tra trạng thái đăng nhập trước khi mở');
+  assert.match(open, /if \(!before\.loggedIn\)[\s\S]*?chrome\.showWindow\(\{ maximize: true, focus: false \}\)/, 'chưa đăng nhập: full màn hình nhưng không kéo Chrome lên trước');
+  assert.match(open, /if \(!before\.loggedIn\)[\s\S]*?focusAppWindow\(\)/, 'giữ app ở trên để Chrome không che tool');
+  assert.match(open, /await sleep\(150\);[\s\S]*?focusAppWindow\(\)/, 'đưa app lên lại nếu Chrome giành foreground muộn');
+  assert.match(open, /await chrome\.showWindow\(\{ maximize: true \}\)/, 'đã đăng nhập: mở full màn hình và đưa lên xem');
+  assert.match(src, /win\.moveTop\(\)[\s\S]*?win\.focus\(\)/, 'đưa cửa sổ app lên trên mà vẫn giữ Chrome full màn hình');
 });

@@ -204,9 +204,13 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   }
   // “Ẩn” với Firefly = dời ra ngoài màn hình (vẫn full size); Flow thì thu nhỏ như cũ.
   const hideWindow = () => (maximized ? setOffscreen() : setWindowState('minimized'));
-  async function showWindow() {
+  async function showWindow({ maximize = false, focus = true } = {}) {
     if (maximized) await setMaximized();
-    else await setWindowState('normal');
+    else if (maximize) {
+      // Flow: đưa về full màn hình kể cả khi đang thu nhỏ.
+      await setWindowState('normal');
+      await setMaximized();
+    } else await setWindowState('normal');
     // Firefly cần cửa sổ đủ lớn: bị thu nhỏ thì canvas mask co lại, dễ chấm nhầm canvas nền.
     if (minWindow && !maximized) {
       try {
@@ -238,6 +242,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       } catch (_) {}
     }
     const ctx = await getContext();
+    if (!focus) return; // đăng nhập Flow: full màn hình nhưng để Chrome nằm dưới app
     const pg = ctx.pages()[0]; if (pg) await pg.bringToFront().catch(() => {});
   }
 

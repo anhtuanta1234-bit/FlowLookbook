@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.5.4 - 2026-12-04
+- Bấm “Đăng nhập Flow”: Chrome mở full màn hình nhưng nằm dưới cửa sổ tool, không còn nhảy lên che giao diện; bấm “Xem cửa sổ Flow” thì Chrome full màn hình và đưa lên trước.
+
 ## v1.5.3 - 2026-12-04
 - Cập nhật giao diện Flow mới: tỉ lệ khung hình giờ là nút xổ xuống (16:9 ▾) với nhiều tỉ lệ; tool tự mở đúng menu và chọn 9:16, rồi chọn x4 trước khi tạo ảnh, không còn phụ thuộc lựa chọn cũ trong bảng cài đặt.
 - Vẫn giữ đường chọn 9:16 kiểu cũ cho tài khoản còn giao diện trước, và báo lỗi rõ nếu Flow đổi giao diện lạ.

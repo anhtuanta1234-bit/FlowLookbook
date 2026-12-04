@@ -76,8 +76,32 @@ async function status() {
   return { browser: true, loggedIn, onLogin };
 }
 
+// Đưa cửa sổ app lên trên mà không cần cướp focus khỏi Chrome:
+// Chrome vẫn full màn hình nhưng nằm dưới, không che tool.
+function focusAppWindow() {
+  try {
+    const { BrowserWindow } = require('electron');
+    const win = BrowserWindow && BrowserWindow.getAllWindows()[0];
+    if (!win || win.isDestroyed()) return;
+    if (typeof win.moveTop === 'function') win.moveTop();
+    win.focus();
+  } catch (_) {}
+}
+
 // Hiện cửa sổ Chrome để đăng nhập / xem; còn lại tool chạy ngầm.
-async function open() { await chrome.ensureBrowser({ visible: true }); await chrome.showWindow(); }
+async function open() {
+  const before = await status().catch(() => ({ loggedIn: true }));
+  await chrome.ensureBrowser({ visible: true });
+  if (!before.loggedIn) {
+    // Lần đầu đăng nhập: mở full màn hình nhưng để Chrome ở dưới app.
+    await chrome.showWindow({ maximize: true, focus: false });
+    focusAppWindow();
+    await sleep(150); // Chrome có thể giành foreground muộn → đưa app lên lại
+    focusAppWindow();
+    return;
+  }
+  await chrome.showWindow({ maximize: true });
+}
 const hide = () => chrome.hideWindow().catch(() => {});
 // Hiện cửa sổ Chrome và đưa tới đúng dự án Flow (để người dùng tự xem/xử lý lỗi trực tiếp).
 async function reveal(url) {

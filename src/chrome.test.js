@@ -35,7 +35,9 @@ test('Firefly chạy automation thì dời ra ngoài màn hình, vẫn full size
   assert.match(src, /if \(cur\.windowState === 'normal' && \(cur\.left \|\| 0\) <= -sw\s*&& \(cur\.width \|\| 0\) >= sw && \(cur\.height \|\| 0\) >= sh\) continue/, 'đã ở ngoài và đủ cỡ màn hình thì không gửi lệnh thừa');
   assert.match(src, /if \(maximized && !visible\) await setOffscreen\(browser\)\.catch\(\(\) => \{\}\)/, 'khởi động automation là đẩy ra ngoài ngay, không ló lên');
   assert.match(src, /const hideWindow = \(\) => \(maximized \? setOffscreen\(\) : setWindowState\('minimized'\)\)/, 'chạy ngầm không thu nhỏ Firefly mà dời ra ngoài');
-  assert.match(src, /if \(maximized\) await setMaximized\(\);\s*else await setWindowState\('normal'\)/, 'bấm Kết nối/Xem thì đưa về full màn hình');
+  assert.match(src, /async function showWindow\(\{ maximize = false, focus = true \} = \{\}\)/, 'có chế độ mở full màn hình nhưng không cướp focus');
+  assert.match(src, /else if \(maximize\) \{[\s\S]*?await setWindowState\('normal'\);[\s\S]*?await setMaximized\(\);/, 'Flow mở full màn hình kể cả khi đang thu nhỏ');
+  assert.match(src, /if \(!focus\) return; \/\/ đăng nhập Flow: full màn hình nhưng để Chrome nằm dưới app/, 'không bringToFront khi mở Chrome ở dưới app');
   assert.ok(!/minWindow: \{ left: 60, top: 60, width: 1000, height: 700 \}/.test(src), 'bỏ cỡ 1000x700 cũ');
   assert.match(src, /'--disable-fre', '--disable-search-engine-choice-screen'/, 'không hiện màn hình chào lần đầu');
   assert.match(src, /function disableTranslatePrefs\(dir\)[\s\S]*?t\.enabled = false/, 'tắt Google Dịch cả ở mức profile');
