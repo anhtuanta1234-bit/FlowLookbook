@@ -151,6 +151,7 @@ test('nút Chạy tất cả: xếp mọi ảnh chưa xong theo thứ tự, khô
   assert.match(all, /if \(logoSceneDone\(p, sc\)\) continue/, 'không đưa lại ảnh đã Chọn/Bỏ qua');
   assert.match(all, /\['preparing', 'downloading', 'waiting_ok'\]\.includes\(st\)\) continue/, 'không ngắt ảnh đang chạy/chờ Chọn');
   assert.match(all, /resetLogoSceneForRetry\(sc, isFirst/, 'ảnh lỗi/hết lượt/dừng được đưa lại hàng đợi đúng thứ tự');
+  assert.match(all, /isFirst \? 'retrying' : 'queued'/, 'chỉ ảnh đầu tiên "đang làm lại"; ảnh sau "chờ hàng đợi" để không tự khoá hàng đợi');
   assert.ok(!/resetFireflyDailyFree/.test(all), 'Chạy tất cả KHÔNG tự mở thêm lượt free');
   assert.match(all, /await firefly\.background\(\)\.catch\(\(\) => \{\}\)/, 'bấm Chạy tất cả thì gập Chrome về nền ngay, không nổi lên màn hình');
   assert.match(all, /await queueLogoRemoval\(req\.params\.id\)/, 'dùng lại hàng đợi một ảnh một lần');
@@ -193,7 +194,9 @@ test('khởi động lại tool không giữ ảnh chờ Chọn làm kẹt hàng
 });
 
 test('xóa logo tuần tự từng ảnh một: ảnh chờ Chọn giữ khóa, không mở ảnh kế tiếp cùng lúc', () => {
-  assert.match(src, /function anyLogoJobWaiting\(\)[\s\S]*?'retrying', 'preparing', 'downloading', 'waiting_ok'/, 'ảnh đang làm lại / đang xóa / chờ Chọn phải chặn ảnh kế tiếp');
+  const waiting = src.slice(src.indexOf('function anyLogoJobWaiting()'), src.indexOf('function releaseLogoJob('));
+  assert.match(waiting, /\.some\(\(s\) => \['preparing', 'downloading', 'waiting_ok'\]\.includes\(s\.logoRemoval\?\.status\)/, 'ảnh đang xóa / chờ Chọn phải chặn ảnh kế tiếp');
+  assert.ok(!/\[[^\]]*'retrying'[^\]]*\]\.includes\(s\.logoRemoval\?\.status\)/.test(waiting), 'ảnh đang xếp lại hàng chờ KHÔNG được chặn chính hàng đợi (sẽ đứng mãi)');
   assert.match(src, /if \(logoRemoveActive \|\| logoRemovePausedQuota \|\| anyLogoJobWaiting\(\)\) return;/);
   assert.match(src, /function releaseLogoJob\(projectId, sceneId, pump = true\)/);
 
@@ -260,7 +263,9 @@ test('chỉ tải ảnh khi đã chờ Chọn, xong ảnh mới mở ảnh kế 
   const dl = slice('async function downloadLogoRemoval(', 'async function save2k(');
   assert.match(dl, /status !== 'waiting_ok'.*Chỉ có thể tải xuống khi cảnh đang chờ bạn bấm “Chọn”/, 'không có Chọn thì không tải');
   assert.match(dl, /Ảnh này đã xong: mới được mở ảnh kế tiếp trong hàng đợi[\s\S]*?releaseLogoJob\(projectId, sceneId\)/, 'xong ảnh mới nhả khóa hàng đợi');
-  assert.match(src, /\['retrying', 'preparing', 'downloading', 'waiting_ok'\]/, 'ảnh đang làm lại / ở Firefly hoặc chờ Chọn vẫn giữ khóa');
+  const waiting = src.slice(src.indexOf('function anyLogoJobWaiting()'), src.indexOf('function releaseLogoJob('));
+  assert.match(waiting, /'preparing', 'downloading', 'waiting_ok'/, 'ảnh đang ở Firefly hoặc chờ Chọn vẫn giữ khóa');
+  assert.ok(!/\[[^\]]*'retrying'[^\]]*\]\.includes\(s\.logoRemoval\?\.status\)/.test(waiting), 'ảnh đang xếp lại hàng chờ không được giữ khóa');
 });
 
 test('nut Dung Buoc 1-3: huy luot dang chay/cho, giu anh da tao xong', () => {

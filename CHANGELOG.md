@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.5.5 - 2026-12-04
+- Bước 4: sửa lỗi bấm “Chạy tất cả” hoặc “Làm lại” xong mọi ảnh kẹt ở nhãn “đang làm lại” và hàng đợi đứng yên — ảnh đang xếp lại hàng chờ không còn tự chặn chính hàng đợi; chỉ ảnh đang xử lý hoặc đang chờ bấm “Chọn” mới giữ khóa.
+- Bước 4: ảnh chờ tới lượt giờ hiện đúng “chờ hàng đợi” thay vì “đang làm lại”.
+
 ## v1.5.4 - 2026-12-04
 - Bấm “Đăng nhập Flow”: Chrome mở full màn hình nhưng nằm dưới cửa sổ tool, không còn nhảy lên che giao diện; bấm “Xem cửa sổ Flow” thì Chrome full màn hình và đưa lên trước.
 

@@ -1826,7 +1826,10 @@ function blockNextQueuedForDaily(p, doneSceneId) {
 function anyLogoJobWaiting() {
   for (const meta of store.list()) {
     const p = store.load(meta.id);
-    if (p?.s3?.scenes?.some((s) => ['retrying', 'preparing', 'downloading', 'waiting_ok'].includes(s.logoRemoval?.status))) return true;
+    // 'retrying' chỉ là ảnh đang xếp lại hàng chờ, CHƯA chiếm Firefly. Nếu tính cả nó ở đây,
+    // hàng đợi tự chặn chính nó: bấm "Chạy tất cả" / "Làm lại" xong mọi ảnh đứng ở
+    // "đang làm lại" mãi mà không ảnh nào được mở.
+    if (p?.s3?.scenes?.some((s) => ['preparing', 'downloading', 'waiting_ok'].includes(s.logoRemoval?.status))) return true;
   }
   return false;
 }
@@ -2228,7 +2231,9 @@ app.post('/api/projects/:id/logo-remove/run-all', async (req, res) => {
         if (!st || ['error', 'stopped', 'quota_blocked'].includes(st)) {
           resetLogoSceneForRetry(sc, isFirst
             ? 'Chạy tất cả: làm lại đúng ảnh đầu tiên chưa bấm Chọn'
-            : 'Chờ ảnh trước bấm Chọn rồi mới chạy ảnh này');
+            : 'Chờ ảnh trước bấm Chọn rồi mới chạy ảnh này',
+          // Chỉ ảnh đầu tiên mới "đang làm lại"; ảnh sau để "chờ hàng đợi" cho đúng thực tế.
+          isFirst ? 'retrying' : 'queued');
         }
         clearLogoSceneCancel(p.id, sc.id);
         if (['queued', 'retrying'].includes(sc.logoRemoval?.status)) queued++;
