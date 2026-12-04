@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.5.3 - 2026-12-04
+- Cập nhật giao diện Flow mới: tỉ lệ khung hình giờ là nút xổ xuống (16:9 ▾) với nhiều tỉ lệ; tool tự mở đúng menu và chọn 9:16, rồi chọn x4 trước khi tạo ảnh, không còn phụ thuộc lựa chọn cũ trong bảng cài đặt.
+- Vẫn giữ đường chọn 9:16 kiểu cũ cho tài khoản còn giao diện trước, và báo lỗi rõ nếu Flow đổi giao diện lạ.
+
 ## v1.5.2 - 2026-12-04
 - Bước 4: chú thích khi rê chuột hiện phía trên như các bước khác, không bị rơi xuống dưới; ảnh gốc, ảnh Firefly và ảnh đã xóa logo có thể phóng to/zoom đồng bộ như Bước 1-3.
 - Bước 4: ô “Ảnh gốc” luôn giữ ảnh 2K có logo từ Bước 3, bấm “Chọn” không làm ảnh gốc bị đổi sang ảnh sạch.

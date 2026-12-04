@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916 } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -109,4 +109,65 @@ test('waitProjectLocator: báo "ready" khi dự án mở được bình thườn
 test('waitProjectLocator: "timeout" khi không thấy cả hai', async () => {
   const page = { getByText: () => ({ first: () => ({ waitFor: rejectSoon }) }) };
   assert.equal(await waitProjectLocator(page, { waitFor: rejectSoon }, 5), 'timeout');
+});
+
+// Tab giả cho giao diện cài đặt Flow mới: tỉ lệ là nút xổ xuống, 9:16 nằm trong menu.
+function fakeAspectPage({ aspect = '16:9', newUi = true, legacy = false, menu = true } = {}) {
+  const state = { aspect, opened: false, esc: 0, picked: '' };
+  const page = {
+    state,
+    keyboard: { press: async () => { state.esc++; } },
+    locator(selector, opts = {}) {
+      if (/Tỷ lệ khung hình|Aspect ratio/.test(selector)) {
+        return {
+          first() { return this; },
+          count: async () => (newUi ? 1 : 0),
+          getAttribute: async () => 'Tỷ lệ khung hình: ' + state.aspect,
+          innerText: async () => state.aspect + ' arrow_drop_down',
+          click: async () => { state.opened = true; },
+        };
+      }
+      if (selector === '[role=menuitemradio]') {
+        return {
+          first() { return this; },
+          waitFor: async () => { if (!menu) throw new Error('không có menu'); },
+          click: async () => { state.aspect = '9:16'; state.picked = 'menu'; },
+        };
+      }
+      // lựa chọn 9:16 kiểu cũ trong bảng cài đặt
+      return {
+        first() { return this; },
+        count: async () => (legacy ? 1 : 0),
+        click: async () => { state.aspect = '9:16'; state.picked = 'legacy'; },
+      };
+    },
+  };
+  return page;
+}
+
+test('Flow mới: chọn 9:16 từ nút xổ xuống "Tỷ lệ khung hình", không phải role=radio', async () => {
+  const page = fakeAspectPage({ aspect: '16:9' });
+  assert.equal(await setAspect916(page), true);
+  assert.equal(page.state.aspect, '9:16');
+  assert.equal(page.state.picked, 'menu');
+  assert.equal(page.state.opened, true, 'phải mở menu tỉ lệ trước khi chọn');
+});
+
+test('Flow mới: đã đúng 9:16 thì không mở menu lần nữa', async () => {
+  const page = fakeAspectPage({ aspect: '9:16' });
+  assert.equal(await setAspect916(page), true);
+  assert.equal(page.state.opened, false);
+});
+
+test('Flow cũ vẫn chọn được 9:16 dạng radio trong bảng cài đặt', async () => {
+  const page = fakeAspectPage({ aspect: '16:9', newUi: false, legacy: true });
+  assert.equal(await setAspect916(page), true);
+  assert.equal(page.state.aspect, '9:16');
+  assert.equal(page.state.picked, 'legacy');
+});
+
+test('Flow đổi giao diện lạ: không tìm thấy 9:16 thì báo thất bại và đóng menu', async () => {
+  const page = fakeAspectPage({ aspect: '16:9', menu: false });
+  assert.equal(await setAspect916(page), false);
+  assert.equal(page.state.esc, 1, 'phải đóng menu để không chặn thao tác sau');
 });

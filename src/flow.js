@@ -23,7 +23,10 @@ const L = {
   submit: (p) => p.getByRole('button', { name: /Bắt đầu tạo/ }).first(),
   // nút cài đặt model/tỉ lệ/số ảnh; aria-label "Điều kiện kích hoạt cài đặt", chữ hiển thị chứa tên model.
   // (TUYỆT ĐỐI không bấm nút "Tác nhân" bên cạnh)
-  chip: (p) => p.locator('button', { hasText: /Nano Banana|Veo/ }).first(),
+  chip: (p) => p.locator('button[aria-label="Điều kiện kích hoạt cài đặt"], button:has-text("Nano Banana"), button:has-text("Veo")').first(),
+  // Flow mới: tỉ lệ khung hình là nút xổ xuống (16:9 ▾), 9:16 nằm trong menu.
+  ratio: (p) => p.locator('button[aria-label^="Tỷ lệ khung hình"], button[aria-label^="Aspect ratio"]').first(),
+  ratio916: (p) => p.locator('[role=menuitemradio]', { hasText: /^\s*9:16\b/ }).first(),
   reuse: (tile) => tile.getByRole('button', { name: /Sử dụng lại câu lệnh/ }).first(),
 };
 
@@ -246,15 +249,60 @@ async function closeStrayTabs() {
 // ---------------- cài đặt: 9:16, số ảnh, model ----------------
 async function chipText(p) { return (await L.chip(p).innerText()).replace(/\s+/g, ' '); }
 
+// Bảng cài đặt đang mở sẵn (tránh bấm chip lần nữa làm nó đóng lại).
+async function settingsOpen(p) {
+  if (await L.ratio(p).isVisible().catch(() => false)) return true;
+  return p.locator('[role=radio]', { hasText: /^\s*x\d+\s*$/ }).first().isVisible().catch(() => false);
+}
+
+async function openSettings(p) {
+  if (await settingsOpen(p)) return;
+  await L.chip(p).click({ force: true });
+  await human();
+  // Bấm nhầm lúc bảng đang mở thì nó vừa đóng: mở lại một lần.
+  if (!(await settingsOpen(p))) { await L.chip(p).click({ force: true }); await human(); }
+}
+
+// Chọn 9:16 trên giao diện Flow mới (nút xổ xuống "Tỷ lệ khung hình").
+// Vẫn giữ đường cũ: một số tài khoản còn lựa chọn 9:16 dạng radio trong bảng cài đặt.
+async function setAspect916(p) {
+  const btn = L.ratio(p);
+  if (await btn.count().catch(() => 0)) {
+    const label = [await btn.getAttribute('aria-label').catch(() => ''), await btn.innerText().catch(() => '')].filter(Boolean).join(' ');
+    if (/9:16/.test(label)) return true;
+    await btn.click({ force: true });
+    await human();
+    const opt = L.ratio916(p);
+    const found = await opt.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false);
+    if (found) {
+      await opt.click({ force: true });
+      await human();
+      return true;
+    }
+    await p.keyboard.press('Escape').catch(() => {});
+  }
+  // Giao diện cũ: 9:16 là role=radio ngay trong bảng cài đặt.
+  const legacy = p.locator('[role=radio]', { hasText: /9:16/ }).first();
+  if (await legacy.count().catch(() => 0)) {
+    await legacy.click({ force: true });
+    await human();
+    return true;
+  }
+  return false;
+}
+
 async function ensureSettings(t) {
   const p = t.page; const c = cfg.get();
   const txt = await chipText(p);
   if (new RegExp(`crop_9_16.*x${c.imagesPerRun}\\b`).test(txt) && /2\.1/.test(txt)) { t.settingsOk = true; return; }
-  await L.chip(p).click({ force: true });
+  await openSettings(p);
   await human();
-  // các lựa chọn là role=radio với chữ kiểu "crop_9_16 9:16", "x4"
-  await p.locator('[role=radio]', { hasText: /9:16/ }).first().click({ force: true });
-  await p.locator('[role=radio]', { hasText: new RegExp(`^\\s*x${c.imagesPerRun}\\s*$`) }).first().click({ force: true });
+  // Flow mới mặc định 16:9 + x2 → luôn đặt lại đúng 9:16 và số ảnh của tool.
+  await setAspect916(p);
+  let countRadio = p.locator('[role=radio]', { hasText: new RegExp(`^\\s*x${c.imagesPerRun}\\s*$`) }).first();
+  if (!(await countRadio.isVisible().catch(() => false))) { await openSettings(p); }
+  countRadio = p.locator('[role=radio]', { hasText: new RegExp(`^\\s*x${c.imagesPerRun}\\s*$`) }).first();
+  await countRadio.click({ force: true });
   await human();
   if (!/2\.1/.test(await chipText(p))) {
     await p.getByRole('button', { name: /Chọn nhóm mô hình/ }).click({ force: true });
@@ -913,4 +961,4 @@ async function download2kOnce({ url, flowRef, target, projectId }) {
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings } };
