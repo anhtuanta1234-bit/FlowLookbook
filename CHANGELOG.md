@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.6.6 - 2026-12-05
+- Sửa triệt để Bước 0 Instagram: chỉ trả về ảnh của đúng bài đăng đã dán; bỏ hoàn toàn fallback gom ảnh CDN rải rác (nguyên nhân lẫn ảnh bài khác).
+
 ## v1.6.5 - 2026-12-05
 - Sửa Bước 0 Instagram: chỉ lấy ảnh đúng bài đăng đã dán (không gom nhầm ảnh từ bài khác/gợi ý); khi đọc carousel chỉ bấm Next trong bài đăng đó.
 - Bước 0 lấy ảnh Instagram: ẩn cửa sổ Chrome nền để không bật lên che màn hình tool.

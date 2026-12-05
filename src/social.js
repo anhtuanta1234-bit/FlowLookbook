@@ -285,15 +285,23 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
         try { collect(JSON.parse(t), 0, false); } catch (_) {}
       }
     }
-    // 3) ?nh ?ang hi?n trong DOM c?a b?i ??ng ch?nh (kh?ng l?y g?i ? b?i kh?c).
+    // 3) DOM: ch? l?y ?nh trong v?ng b?i ??ng ch?nh (kh?ng l?y g?i ?/b?i kh?c).
     if (!out.length) {
-      const root = document.querySelector('main article') || document.querySelector('article') || document.querySelector('main');
+      const byLink = code ? document.querySelector(`main article a[href*="/p/${code}/"]`) : null;
+      const root = byLink?.closest('article')
+        || document.querySelector('main article')
+        || document.querySelector('article')
+        || document.querySelector('main')
+        || document.body;
       const imgs = root ? [...root.querySelectorAll('img')] : [];
       for (const img of imgs) {
         const s = img.currentSrc || img.src || '';
         if (!/(cdninstagram|fbcdn)/i.test(s)) continue;
         if (/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(s)) continue;
-        push(s, img.naturalWidth, img.naturalHeight);
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (w && h && Math.max(w, h) < 200) continue; // b? icon/thumbnail
+        push(s, w, h);
       }
     }
     return out;
@@ -306,31 +314,34 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
   if (images.length <= 1) {
     const more = [];
     for (let i = 0; i < 20; i++) {
-      const clicked = await page.evaluate(() => {
-        const root = document.querySelector('main article') || document.querySelector('article') || document;
+      const clicked = await page.evaluate((code) => {
+        const byLink = code ? document.querySelector(`main article a[href*="/p/${code}/"]`) : null;
+        const root = byLink?.closest('article') || document.querySelector('main article') || document.querySelector('article') || document;
         const btn = root.querySelector('button[aria-label="Next"], button[aria-label="Ti?p"], button[aria-label="Trang ti?p"]')
           || [...root.querySelectorAll('button')].find((b) => /^(next|ti?p|trang ti?p|go to next slide)$/i.test((b.getAttribute('aria-label') || '').trim()))
-          || document.querySelector('button[aria-label="Next"]');
+          || root.querySelector('[aria-label="Next"]');
         if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
         btn.click();
         return true;
-      }).catch(() => false);
+      }, code).catch(() => false);
       if (!clicked) break;
       await new Promise((r) => setTimeout(r, 900));
-      const now = await page.evaluate(() => {
-        const root = document.querySelector('main article') || document.querySelector('article') || document.querySelector('main');
+      const now = await page.evaluate((code) => {
+        const byLink = code ? document.querySelector(`main article a[href*="/p/${code}/"]`) : null;
+        const root = byLink?.closest('article') || document.querySelector('main article') || document.querySelector('article') || document.querySelector('main') || document.body;
         const imgs = root ? [...root.querySelectorAll('img')] : [];
         return imgs
-          .map((img) => ({ url: img.currentSrc || img.src, width: img.naturalWidth, height: img.naturalHeight }))
-          .filter((x) => /(cdninstagram|fbcdn)/i.test(x.url) && !/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(x.url));
-      }).catch(() => []);
+          .map((img) => ({ url: img.currentSrc || img.src, width: img.naturalWidth || img.width || 0, height: img.naturalHeight || img.height || 0 }))
+          .filter((x) => /(cdninstagram|fbcdn)/i.test(x.url)
+            && !/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(x.url)
+            && !(Math.max(x.width, x.height) > 0 && Math.max(x.width, x.height) < 200));
+      }, code).catch(() => []);
       more.push(...now);
     }
     if (more.length) images = normalizeImages([...fromPage, ...more], 'instagram');
   }
 
-  // Fallback cu?i c?ng: ch? khi kh?ng tr?ch xu?t ???c g? t? b?i ??ng.
-  if (!images.length) images = normalizeImages(captured, 'instagram');
+  // Tuy?t ??i kh?ng l?y ?nh CDN r?i r?c c?a trang (d? l?n b?i kh?c). Kh?ng c? k?t qu? th? ?? caller b?o l?i.
   return images;
 }
 

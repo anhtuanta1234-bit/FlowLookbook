@@ -1,5 +1,5 @@
 {
-  "version": "1.6.5",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.6.5/Flow.Lookbook.Setup.1.6.5.exe",
-  "notes": "- Sửa Bước 0 Instagram: chỉ lấy ảnh đúng bài đăng đã dán (không gom nhầm ảnh từ bài khác/gợi ý); khi đọc carousel chỉ bấm Next trong bài đăng đó.\n- Bước 0 lấy ảnh Instagram: ẩn cửa sổ Chrome nền để không bật lên che màn hình tool.\n- Bước 0: sắp xếp ảnh theo thứ tự 1-2-3-4 từ trái sang phải, trên xuống dưới (không còn xếp kiểu cột 1 trên 2 dưới)."
+  "version": "1.6.6",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.6.6/Flow.Lookbook.Setup.1.6.6.exe",
+  "notes": "- Sửa triệt để Bước 0 Instagram: chỉ trả về ảnh của đúng bài đăng đã dán; bỏ hoàn toàn fallback gom ảnh CDN rải rác (nguyên nhân lẫn ảnh bài khác)."
 }
