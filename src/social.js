@@ -495,9 +495,19 @@ async function extractRun(platform, url) {
     }
 
     if (!images.length) {
+      if (platform === 'instagram') {
+        const loginWall = await page.evaluate(() => {
+          const t = (document.body?.innerText || '').toLowerCase();
+          return /đăng nhập|đăng ký|log in|sign up|never miss a post|không bao giờ bỏ lỡ/.test(t)
+            && /instagram/.test((document.title || '').toLowerCase() + ' ' + t.slice(0, 300));
+        }).catch(() => false);
+        if (loginWall) {
+          throw new Error('Instagram đang yêu cầu đăng nhập để xem bài này (dù bài có thể công khai). Hãy đăng nhập Instagram trong cửa sổ Chrome của tool rồi thử lại.');
+        }
+      }
       throw new Error(platform === 'tiktok'
         ? 'Không tìm thấy ảnh trong bài đăng TikTok này. Bài có thể là video, ở chế độ riêng tư, hoặc TikTok vừa đổi cấu trúc trang. Hãy thử lại hoặc dùng link khác.'
-        : 'Không tìm thấy ảnh trong bài đăng Instagram này. Bài có thể là video, ở chế độ riêng tư, hoặc Instagram đang chặn xem. Hãy thử lại hoặc dùng link khác.');
+        : 'Không tìm thấy ảnh trong bài đăng Instagram này. Bài có thể là video, bài riêng tư, hoặc Instagram đang chặn xem. Hãy thử lại hoặc dùng link khác.');
     }
     return images;
   } finally {

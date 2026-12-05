@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.6.10 - 2026-12-05
+- Sửa thông báo khi Instagram chặn xem bằng màn hình đăng nhập: báo rõ cần đăng nhập (thay vì báo nhầm là bài riêng tư).
+
 ## v1.6.9 - 2026-12-05
 - Tăng tốc Bước 0: giảm thời gian chờ khi đọc trang Instagram và khi chuyển ảnh carousel.
 
