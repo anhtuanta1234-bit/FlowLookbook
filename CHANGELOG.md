@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.6.7 - 2026-12-05
+- Sửa triệt để Bước 0 Instagram: chỉ lấy ảnh của đúng bài đăng đã dán; bỏ fallback CDN rải rác và bỏ qua ảnh nằm trong link bài khác (phần “Xem thêm bài viết”).
+
 ## v1.6.6 - 2026-12-05
 - Sửa triệt để Bước 0 Instagram: chỉ trả về ảnh của đúng bài đăng đã dán; bỏ hoàn toàn fallback gom ảnh CDN rải rác (nguyên nhân lẫn ảnh bài khác).
 

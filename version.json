@@ -1,5 +1,5 @@
 {
-  "version": "1.6.6",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.6.6/Flow.Lookbook.Setup.1.6.6.exe",
-  "notes": "- Sửa triệt để Bước 0 Instagram: chỉ trả về ảnh của đúng bài đăng đã dán; bỏ hoàn toàn fallback gom ảnh CDN rải rác (nguyên nhân lẫn ảnh bài khác)."
+  "version": "1.6.7",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.6.7/Flow.Lookbook.Setup.1.6.7.exe",
+  "notes": "- Sửa triệt để Bước 0 Instagram: chỉ lấy ảnh của đúng bài đăng đã dán; bỏ fallback CDN rải rác và bỏ qua ảnh nằm trong link bài khác (phần “Xem thêm bài viết”)."
 }

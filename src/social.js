@@ -261,6 +261,34 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
         if (v && typeof v === 'object') collect(v, depth + 1, target);
       }
     }
+    function pickDomImages() {
+      const byLink = code ? document.querySelector(`main article a[href*="/p/${code}/"]`) : null;
+      const root = byLink?.closest('article')
+        || document.querySelector('main article')
+        || document.querySelector('article')
+        || document.querySelector('main')
+        || document.body;
+      const imgs = root ? [...root.querySelectorAll('img')] : [];
+      const picked = [];
+      for (const img of imgs) {
+        const s = img.currentSrc || img.src || '';
+        if (!/(cdninstagram|fbcdn)/i.test(s)) continue;
+        if (/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(s)) continue;
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (w && h && Math.max(w, h) < 200) continue; // b? icon/thumbnail
+        // B? ?nh thu?c b?i ??ng KH?C (ph?n "Xem th?m b?i vi?t" / g?i ?).
+        const a = img.closest('a[href]');
+        const href = a?.getAttribute('href') || '';
+        const postMatch = href.match(/\/(p|reel|reels|tv)\/([^/?#]+)/);
+        if (postMatch) {
+          // ?nh thu?c b?i kh?c (vd /username/p/OTHER/) => b? qua.
+          if (!code || postMatch[2] !== code) continue;
+        }
+        picked.push({ url: s, width: w, height: h });
+      }
+      return picked;
+    }
 
     // 1) API n?i b? c?a Instagram, g?i ngay trong trang ?? c? cookie/session.
     if (mediaId) {
@@ -287,22 +315,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
     }
     // 3) DOM: ch? l?y ?nh trong v?ng b?i ??ng ch?nh (kh?ng l?y g?i ?/b?i kh?c).
     if (!out.length) {
-      const byLink = code ? document.querySelector(`main article a[href*="/p/${code}/"]`) : null;
-      const root = byLink?.closest('article')
-        || document.querySelector('main article')
-        || document.querySelector('article')
-        || document.querySelector('main')
-        || document.body;
-      const imgs = root ? [...root.querySelectorAll('img')] : [];
-      for (const img of imgs) {
-        const s = img.currentSrc || img.src || '';
-        if (!/(cdninstagram|fbcdn)/i.test(s)) continue;
-        if (/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(s)) continue;
-        const w = img.naturalWidth || img.width || 0;
-        const h = img.naturalHeight || img.height || 0;
-        if (w && h && Math.max(w, h) < 200) continue; // b? icon/thumbnail
-        push(s, w, h);
-      }
+      for (const it of pickDomImages()) push(it.url, it.width, it.height);
     }
     return out;
   }, { code, mediaId });
@@ -330,11 +343,24 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
         const byLink = code ? document.querySelector(`main article a[href*="/p/${code}/"]`) : null;
         const root = byLink?.closest('article') || document.querySelector('main article') || document.querySelector('article') || document.querySelector('main') || document.body;
         const imgs = root ? [...root.querySelectorAll('img')] : [];
-        return imgs
-          .map((img) => ({ url: img.currentSrc || img.src, width: img.naturalWidth || img.width || 0, height: img.naturalHeight || img.height || 0 }))
-          .filter((x) => /(cdninstagram|fbcdn)/i.test(x.url)
-            && !/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(x.url)
-            && !(Math.max(x.width, x.height) > 0 && Math.max(x.width, x.height) < 200));
+        const picked = [];
+        for (const img of imgs) {
+          const s = img.currentSrc || img.src || '';
+          if (!/(cdninstagram|fbcdn)/i.test(s)) continue;
+          if (/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(s)) continue;
+          const w = img.naturalWidth || img.width || 0;
+          const h = img.naturalHeight || img.height || 0;
+          if (w && h && Math.max(w, h) < 200) continue;
+          const a = img.closest('a[href]');
+          const href = a?.getAttribute('href') || '';
+          const postMatch = href.match(/\/(p|reel|reels|tv)\/([^/?#]+)/);
+          if (postMatch) {
+            // ?nh thu?c b?i kh?c (vd /username/p/OTHER/) => b? qua.
+            if (!code || postMatch[2] !== code) continue;
+          }
+          picked.push({ url: s, width: w, height: h });
+        }
+        return picked;
       }, code).catch(() => []);
       more.push(...now);
     }
