@@ -187,8 +187,11 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
         const file = store.saveAsset(fresh.id, it.buffer, it.ext);
         if (target === 's3') {
           fresh.s3 = fresh.s3 || {};
-          fresh.s3.extras = fresh.s3.extras || [];
-          fresh.s3.extras.push(file);
+          if (!Array.isArray(fresh.s3.scenes)) fresh.s3.scenes = [];
+          const maxOrder = fresh.s3.scenes.reduce((m, s) => Math.max(m, Number.isInteger(s?.order) ? s.order : 0), 0);
+          const order = Number.isInteger(fresh.s3.nextOrder) && fresh.s3.nextOrder > maxOrder ? fresh.s3.nextOrder : maxOrder + 1;
+          fresh.s3.nextOrder = order + 1;
+          fresh.s3.scenes.push({ id: store.uid(4), order, file, label: `Cảnh ${order}`, runs: [], chosen: null, flowUrl: null });
         } else {
           fresh.s1.inputs.push(file);
         }
@@ -198,6 +201,8 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
       pushProject(fresh);
       return { p: fresh, added };
     });
+    // Dọn thư mục tạm _tamanhgoc sau khi đã lưu ảnh vào dự án (tránh để sót rác).
+    fs.promises.rm(path.join(store.outputDirFor(p), social.TAM_DIRNAME), { recursive: true, force: true }).catch(() => {});
     if (out.code) return res.status(out.code).json({ error: 'Dự án không còn tồn tại.' });
     res.json({
       project: out.p,
@@ -828,25 +833,67 @@ app.patch('/api/projects/:id/scenes/:sid', async (req, res) => {
     res.json(out.s);
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
-app.delete('/api/projects/:id/scenes/:sid', async (req, res) => {
+// Bật/tắt chọn nhiều ảnh cho 1 cảnh (Bước 3).
+app.post('/api/projects/:id/scenes/:sid/multipick', async (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
   try {
     const out = await writeLock.run(() => {
       const p = store.load(req.params.id);
       if (!p) return { code: 404 };
-      const scene = p.s3.scenes.find((s) => s.id === req.params.sid);
-      if (!scene) return { code: 404 };
-      if ((scene.runs || []).some((r) => r.status === 'queued' || r.status === 'running' || r.upgrading || (r.preview2kPending || []).length)) {
-        return { code: 409, error: 'Cảnh này đang chạy hoặc đang lấy ảnh 2K. Hãy đợi xong rồi xóa.' };
+      const sc = (p.s3.scenes || []).find((s) => s.id === req.params.sid);
+      if (!sc) return { code: 404, error: 'Không tìm thấy cảnh.' };
+      sc.multiPick = !!req.body?.on;
+      if (!Array.isArray(sc.chosens)) sc.chosens = [];
+      // Khi tắt chọn nhiều, giữ lại 1 ảnh đã chọn (ưu tiên ảnh saved/đang lưu gần nhất).
+      if (!sc.multiPick && sc.chosens.length > 1) {
+        const keep = sc.chosens.find((c) => c.imageId === sc.chosen?.imageId) || sc.chosens[sc.chosens.length - 1];
+        sc.chosens = keep ? [keep] : [];
+        sc.chosen = keep || null;
+        // bỏ dấu chosen trên các run không còn được chọn
+        for (const r of sc.runs || []) { if (keep?.runId !== r.id) r.chosen = null; else r.chosen = keep.imageId; }
       }
-      // Đang chờ / đang chạy Firefly vẫn xóa được: hủy riêng cảnh này rồi nhả khóa cho ảnh kế.
-      cancelLogoScene(req.params.id, req.params.sid);
-      p.s3.scenes = p.s3.scenes.filter((s) => s.id !== req.params.sid);
+      pushProject(p);
+      return { p };
+    });
+    if (out.code) return res.status(out.code).json({ error: out.error || 'Không tìm thấy dự án.' });
+    res.json(out.p);
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
+app.delete('/api/projects/:id/scenes/:sid', async (req, res) => {
+  try {
+    const projectId = req.params.id;
+    const sceneId = req.params.sid;
+    // Luôn cho phép xóa cảnh (kể cả đang chạy/đang lấy 2K/lỗi): dừng và đóng tab cảnh đó trước.
+    bumpStopSceneEpoch(projectId, 3, sceneId);
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const j = queue[i];
+      if (j.projectId === projectId && j.stage === 3 && j.sceneId === sceneId) queue.splice(i, 1);
+    }
+    cancelLogoScene(projectId, sceneId);
+    const out = await writeLock.run(() => {
+      const p = store.load(projectId);
+      if (!p) return { code: 404 };
+      const scene = (p.s3.scenes || []).find((s) => s.id === sceneId);
+      if (!scene) return { code: 404 };
+      for (const r of scene.runs || []) {
+        if (!['queued', 'running'].includes(r.status)) continue;
+        r.status = 'stopped'; r.error = ''; r.tiles = []; r.stoppedAt = Date.now();
+        delete r.note;
+      }
+      if (scene.chosen?.status === 'saving') {
+        scene.chosen.status = 'error';
+        scene.chosen.code = 'STOPPED';
+        scene.chosen.error = 'Đã dừng lưu ảnh 2K vì cảnh đã bị xóa.';
+      }
+      p.s3.scenes = p.s3.scenes.filter((s) => s.id !== sceneId);
+      delete p.cleaned;
       pushProject(p);
       return { ok: true };
     });
-    if (out.code) return res.status(out.code).json({ error: out.error });
-    firefly.discardScene({ projectId: req.params.id, sceneId: req.params.sid }).catch(() => {});
-    releaseLogoJob(req.params.id, req.params.sid); // đang chạy thì nhả khóa, ảnh kế tiếp được vào Firefly
+    if (out.code) return res.status(out.code).json({ error: out.error || 'Không tìm thấy cảnh.' });
+    firefly.discardScene({ projectId, sceneId }).catch(() => {});
+    releaseLogoJob(projectId, sceneId);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -1605,14 +1652,18 @@ function resumePendingSharpUpgrades(includeLegacy = false) {
 // body: { stage, runId, imageId, sceneId? }
 // sceneNo / sceneFileBase / logoSceneDone / nextLogoScene ở src/logo-order.js:
 // Bước 3 và Bước 4 dùng chung số thứ tự ảnh (01, 02, 03, …).
-function sceneTargetPath(p, sceneId) {
+function sceneTargetPath(p, sceneId, index = 0) {
   const outDir = store.outputDirFor(p);
   const base = sceneFileBase(p, sceneId);
-  let target = path.join(outDir, `${base}.png`);
-  const lower = target.toLowerCase();
-  if (p.s3.scenes.some((s) => s.id !== sceneId && s.chosen?.target && path.resolve(s.chosen.target).toLowerCase() === lower)) {
-    target = path.join(outDir, `${base}-${sceneId}.png`);
-  }
+  const suffix = index > 0 ? `-${index + 1}` : '';
+  let target = path.join(outDir, `${base}${suffix}.png`);
+  const lower = path.resolve(target).toLowerCase();
+  const usedByOthers = (p.s3.scenes || []).some((s) => {
+    if (s.id === sceneId) return false;
+    const picks = Array.isArray(s.chosens) && s.chosens.length ? s.chosens : (s.chosen ? [s.chosen] : []);
+    return picks.some((c) => c?.target && path.resolve(c.target).toLowerCase() === lower);
+  });
+  if (usedByOthers) target = path.join(outDir, `${base}${suffix}-${sceneId}.png`);
   return target;
 }
 // File 2K đã ghi xong cho một đích đến (Flow có thể trả .jpg/.png/.webp thay vì đuôi dự kiến).
@@ -1646,7 +1697,11 @@ function sceneWantsLogoRemoval(sc) {
   return !!(sc?.chosen?.status === 'saved' && sc?.chosen?.target);
 }
 function allStep3Saved(p) {
-  return p.s3.scenes.length > 0 && p.s3.scenes.every((s) => s.chosen?.status === 'saved');
+  const scenes = p.s3?.scenes || [];
+  return scenes.length > 0 && scenes.every((s) => {
+    const picks = Array.isArray(s.chosens) && s.chosens.length ? s.chosens : (s.chosen ? [s.chosen] : []);
+    return picks.length > 0 && picks.every((c) => c?.status === 'saved');
+  });
 }
 function shouldStartLogoRemoval(p) {
   // p.cleaned: người dùng đã bấm “Tải hết ảnh về & Dọn dẹp” → Bước 3 thật sự xong.
@@ -1792,11 +1847,12 @@ app.post('/api/projects/:id/approve', async (req, res) => {
       const run = st.runs.find((r) => r.id === runId);
       const img = run?.images.find((i) => i.id === imageId);
       if (!img) return { code: 400, error: 'Không tìm thấy ảnh trong lượt chạy này. Hãy tải lại dự án và thử lại.' };
-      for (const r of st.runs) r.chosen = null; // mỗi bước / cảnh chỉ có đúng 1 ảnh được chọn
-      run.chosen = imageId;
       let startUpgrade = false;
       let completeNow = false;
+      const savePicks = []; // [{img,target,runId,imageId}] for stage 3
       if (stage === 1 || stage === 2) {
+        for (const r of st.runs) r.chosen = null; // mỗi bước / cảnh chỉ có đúng 1 ảnh được chọn
+        run.chosen = imageId;
         const already2k = is2kAsset(p.id, img.file);
         st.approved = img.file;
         st.hq = already2k
@@ -1807,23 +1863,52 @@ app.post('/api/projects/:id/approve', async (req, res) => {
         startUpgrade = st.hq?.status === 'loading';
         completeNow = !startUpgrade && autoOn;
       } else {
-        const prev = st.chosen;
-        st.chosen = { runId, imageId, status: autoOn ? 'saving' : 'manual' };
-        st.chosen.target = sceneTargetPath(p, sceneId);
-        // Đổi ảnh Bước 3 → mốc "đã tải hết" không còn đúng, phải tải/dọn lại trước Bước 4.
-        delete p.cleaned;
-        if (prev && (prev.runId !== runId || prev.imageId !== imageId)) {
-          // Chọn ảnh khác thì kết quả xóa logo cũ không còn đại diện cho cảnh này.
-          if (st.logoRemoval) firefly.discardScene({ projectId: p.id, sceneId }).catch(() => {});
-          st.logoRemoval = null;
+        if (!Array.isArray(st.chosens)) st.chosens = [];
+        if (st.multiPick) {
+          const exists = st.chosens.find((c) => c.runId === runId && c.imageId === imageId);
+          if (exists) {
+            st.chosens = st.chosens.filter((c) => !(c.runId === runId && c.imageId === imageId));
+          } else {
+            const idx = st.chosens.length;
+            const target = sceneTargetPath(p, sceneId, idx);
+            const pick = { runId, imageId, status: autoOn ? 'saving' : 'manual', target };
+            st.chosens.push(pick);
+            savePicks.push({ runId, imageId, target, img });
+          }
+          // sync run.chosen markers (one marker per run for UI compat; chosens is source of truth)
+          for (const r of st.runs || []) {
+            const pick = st.chosens.find((c) => c.runId === r.id);
+            r.chosen = pick ? pick.imageId : null;
+          }
+          st.chosen = st.chosens[st.chosens.length - 1] || null;
+          delete p.cleaned;
+          if (st.logoRemoval) { firefly.discardScene({ projectId: p.id, sceneId }).catch(() => {}); st.logoRemoval = null; }
+        } else {
+          for (const r of st.runs) r.chosen = null; // mỗi bước / cảnh chỉ có đúng 1 ảnh được chọn
+          run.chosen = imageId;
+          const prev = st.chosen;
+          st.chosen = { runId, imageId, status: autoOn ? 'saving' : 'manual' };
+          st.chosen.target = sceneTargetPath(p, sceneId, 0);
+          st.chosens = [st.chosen];
+          // Đổi ảnh Bước 3 → mốc "đã tải hết" không còn đúng, phải tải/dọn lại trước Bước 4.
+          delete p.cleaned;
+          if (prev && (prev.runId !== runId || prev.imageId !== imageId)) {
+            if (st.logoRemoval) firefly.discardScene({ projectId: p.id, sceneId }).catch(() => {});
+            st.logoRemoval = null;
+          }
+          savePicks.push({ runId, imageId, target: st.chosen.target, img });
         }
       }
       pushProject(p);
-      return { p, img, stage, sceneId, startUpgrade, completeNow };
+      return { p, img, stage, sceneId, startUpgrade, completeNow, savePicks };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
     res.json({ ok: true });
-    if (out.stage === 3) { if (autoOn) save2k(out.p.id, out.sceneId, out.img); }
+    if (out.stage === 3) {
+      if (autoOn) {
+        for (const pick of (out.savePicks || [])) save2k(out.p.id, out.sceneId, pick.img, pick.target, pick.runId, pick.imageId);
+      }
+    }
     else if (out.startUpgrade) upgradeHq(out.p.id, out.stage, out.img);
     else if (out.completeNow) { await writeLock.run(() => { const p2 = store.load(out.p.id); if (!p2) return; completeHqStage(p2, out.stage, autoOn); pushProject(p2); }); }
   } catch (e) { res.status(400).json({ error: e.message }); }
@@ -1838,14 +1923,26 @@ app.post('/api/projects/:id/unapprove', async (req, res) => {
   try {
     const out = await writeLock.run(() => {
       const p = store.load(req.params.id); if (!p) return { code: 404 };
-      const { stage, sceneId } = req.body;
+      const { stage, sceneId, runId, imageId } = req.body;
       const st = stageState(p, stage, sceneId);
       if (!st) return { code: 400, error: 'Không tìm thấy.' };
       const keptFile = stage === 3 ? (st.chosen?.target || null) : null;
-      for (const r of st.runs) r.chosen = null;
-      if (stage === 1 || stage === 2) { st.approved = null; st.hq = null; }
-      else {
-        st.chosen = null;
+      if (stage === 1 || stage === 2) {
+        for (const r of st.runs) r.chosen = null;
+        st.approved = null; st.hq = null;
+      } else {
+        if (st.multiPick && runId && imageId && Array.isArray(st.chosens)) {
+          st.chosens = st.chosens.filter((c) => !(c.runId === runId && c.imageId === imageId));
+          for (const r of st.runs || []) {
+            const pick = st.chosens.find((c) => c.runId === r.id);
+            r.chosen = pick ? pick.imageId : null;
+          }
+          st.chosen = st.chosens[st.chosens.length - 1] || null;
+        } else {
+          for (const r of st.runs) r.chosen = null;
+          st.chosen = null;
+          st.chosens = [];
+        }
         delete p.cleaned; // bỏ chọn ảnh Bước 3 → khóa lại Bước 4 cho đến khi tải/dọn lại
         // Bỏ chọn ảnh thì mọi kết quả xóa logo của ảnh cũ cũng không còn đại diện cho cảnh này.
         if (st.logoRemoval) firefly.discardScene({ projectId: p.id, sceneId }).catch(() => {});
@@ -2340,18 +2437,31 @@ async function downloadLogoRemoval(projectId, sceneId) {
   }
 }
 
-async function save2k(projectId, sceneId, img) {
+async function save2k(projectId, sceneId, img, targetOverride = null, runIdOverride = null, imageIdOverride = null) {
   const stopEpoch = stopEpochOf(projectId, 3);
   const sceneStopEpoch = stopSceneEpochOf(projectId, 3, sceneId);
   const initial = store.load(projectId);
-  const selected = initial?.s3.scenes.find((x) => x.id === sceneId)?.chosen;
-  if (!selected || selected.imageId !== img.id || !selected.target) return;
-  const identity = { runId: selected.runId, imageId: selected.imageId, target: selected.target };
+  const sc0 = initial?.s3.scenes.find((x) => x.id === sceneId);
+  if (!sc0) return;
+  const pickId = { runId: runIdOverride || sc0.chosen?.runId, imageId: imageIdOverride || img.id };
+  const target0 = targetOverride || sc0.chosen?.target || (Array.isArray(sc0.chosens) ? (sc0.chosens.find((c)=>c.runId===pickId.runId&&c.imageId===pickId.imageId)?.target) : null);
+  if (!pickId.runId || !pickId.imageId || !target0) return;
+  const identity = { runId: pickId.runId, imageId: pickId.imageId, target: target0 };
+  const findPick = (sc) => {
+    if (!sc) return null;
+    if (Array.isArray(sc.chosens)) {
+      const m = sc.chosens.find((c) => c.runId === identity.runId && c.imageId === identity.imageId && c.target === identity.target);
+      if (m) return m;
+    }
+    const ch = sc.chosen;
+    if (ch && ch.runId === identity.runId && ch.imageId === identity.imageId && ch.target === identity.target) return ch;
+    return null;
+  };
   const isCurrent = (requireSaving = false) => {
     const p = store.load(projectId);
-    const choice = p?.s3.scenes.find((x) => x.id === sceneId)?.chosen;
-    return choice && choice.runId === identity.runId && choice.imageId === identity.imageId
-      && choice.target === identity.target && (!requireSaving || choice.status === 'saving') ? p : null;
+    const sc = p?.s3.scenes.find((x) => x.id === sceneId);
+    const choice = findPick(sc);
+    return choice && (!requireSaving || choice.status === 'saving') ? p : null;
   };
   const ext = path.extname(identity.target) || '.png';
   const stem = identity.target.slice(0, -ext.length);
@@ -2361,10 +2471,8 @@ async function save2k(projectId, sceneId, img) {
     const p = isCurrent();
     if (!p) return;
     const sc = p.s3.scenes.find((x) => x.id === sceneId);
-    // Ảnh xem trước đã được nâng 2K ở bước 3 → dùng lại file đó, không tải lại từ Flow.
     const cached = img.flowRef ? findHq(projectId, img.flowRef) : null;
-    // Dùng đúng dự án Flow của lượt chứa ảnh được chọn (mỗi lượt “Chạy” mở dự án mới).
-    const chosenRun = p.s3.scenes.find((x) => x.id === sceneId)?.runs?.find((r) => r.id === identity.runId);
+    const chosenRun = sc?.runs?.find((r) => r.id === identity.runId);
     const sourceUrl = chosenRun?.flowUrl || sc.flowUrl;
     if (cached) {
       const src = store.assetPath(projectId, cached);
@@ -2378,18 +2486,21 @@ async function save2k(projectId, sceneId, img) {
     if (!is2kDimensions(size)) throw new Error(`File tải về ${size ? size.width + '×' + size.height : 'không đọc được'} chưa đạt 2K.`);
     if (!isCurrent()) return;
     const finalTarget = `${stem}${path.extname(downloaded) || ext}`;
-    // Ghi ra file tạm rồi đổi tên: không bao giờ để lại file kết quả cụt khi mất điện/đầy đĩa.
     const tmpFinal = `${finalTarget}.part-${store.uid(3)}`;
     fs.copyFileSync(downloaded, tmpFinal);
     fs.renameSync(tmpFinal, finalTarget);
     await writeLock.run(() => {
       const latest = isCurrent();
       if (!latest) { fs.rmSync(finalTarget, { force: true }); return; }
-      const current = latest.s3.scenes.find((x) => x.id === sceneId).chosen;
+      const sc2 = latest.s3.scenes.find((x) => x.id === sceneId);
+      const current = findPick(sc2);
+      if (!current) { fs.rmSync(finalTarget, { force: true }); return; }
       current.status = 'saved';
       current.target = finalTarget;
       delete current.error;
-      // Không tự sang Bước 4 tại đây: chỉ bắt đầu sau khi bấm “Tải hết ảnh về & Dọn dẹp”.
+      if (sc2.chosen && sc2.chosen.runId === identity.runId && sc2.chosen.imageId === identity.imageId) {
+        sc2.chosen.status = 'saved'; sc2.chosen.target = finalTarget; delete sc2.chosen.error;
+      }
       pushProject(latest);
     });
   } catch (e) {
@@ -2397,35 +2508,57 @@ async function save2k(projectId, sceneId, img) {
     await writeLock.run(() => {
       const latest = isCurrent(true);
       if (!latest) return;
-      const current = latest.s3.scenes.find((x) => x.id === sceneId).chosen;
-      current.status = 'error';
-      current.code = stopped ? 'STOPPED' : '';
-      current.error = stopped ? 'Đã dừng lưu ảnh 2K theo yêu cầu. Bấm "Tiếp tục chạy" để làm tiếp.' : e.message;
+      const sc2 = latest.s3.scenes.find((x) => x.id === sceneId);
+      const current = findPick(sc2);
+      if (!current) return;
+      if (stopped) {
+        current.status = 'error';
+        current.code = 'STOPPED';
+        current.error = 'Đã dừng lưu ảnh 2K theo yêu cầu.';
+        delete current.log;
+      } else {
+        current.status = 'error';
+        current.code = 'SAVE_2K';
+        current.error = friendlySave2kError(e);
+        current.log = e.log || null;
+      }
       pushProject(latest);
     });
   } finally {
-    if (downloaded) fs.rmSync(downloaded, { force: true });
-    fs.rmSync(tempTarget + '.part', { force: true });
+    for (const f of [downloaded, tempTarget]) {
+      try { if (f && fs.existsSync(f)) fs.rmSync(f, { force: true }); } catch (_) {}
+    }
   }
 }
+
 app.post('/api/projects/:id/retry-save', async (req, res) => {
   try {
     const out = await writeLock.run(() => {
       const p = store.load(req.params.id);
       const s = p?.s3.scenes.find((x) => x.id === req.body.sceneId);
-      const img = s?.runs.find((r) => r.id === s.chosen?.runId)?.images.find((i) => i.id === s.chosen?.imageId);
-      if (!img) return { code: 400, error: 'Không tìm thấy ảnh đã chọn để lưu lại.' };
-      if (!s.chosen.target) s.chosen.target = sceneTargetPath(p, s.id);
-      s.chosen.status = 'saving'; delete s.chosen.error;
+      if (!s) return { code: 400, error: 'Không tìm thấy cảnh.' };
+      const picks = Array.isArray(s.chosens) && s.chosens.length ? s.chosens : (s.chosen ? [s.chosen] : []);
+      if (!picks.length) return { code: 400, error: 'Không tìm thấy ảnh đã chọn để lưu lại.' };
+      const toRetry = picks.filter((c) => c.status !== 'saved');
+      const list = (toRetry.length ? toRetry : picks);
+      const jobs = [];
+      for (const c of list) {
+        const img = s?.runs.find((r) => r.id === c.runId)?.images.find((i) => i.id === c.imageId);
+        if (!img) continue;
+        if (!c.target) c.target = sceneTargetPath(p, s.id, picks.indexOf(c));
+        c.status = 'saving'; delete c.error; delete c.code;
+        if (s.chosen && s.chosen.runId === c.runId && s.chosen.imageId === c.imageId) { s.chosen.status = 'saving'; delete s.chosen.error; delete s.chosen.code; }
+        jobs.push({ img, target: c.target, runId: c.runId, imageId: c.imageId });
+      }
+      if (!jobs.length) return { code: 400, error: 'Không tìm thấy ảnh đã chọn để lưu lại.' };
       delete p.cleaned; // ảnh 2K sắp đổi → phải tải/dọn lại mới sang Bước 4
-      // Reset logo removal for this scene because source 2K will change.
       if (s.logoRemoval && s.logoRemoval.status !== 'approved') s.logoRemoval = null;
       pushProject(p);
-      return { p, s, img };
+      return { p, s, jobs };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
     res.json({ ok: true });
-    save2k(out.p.id, out.s.id, out.img);
+    for (const job of out.jobs) save2k(out.p.id, out.s.id, job.img, job.target, job.runId, job.imageId);
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 

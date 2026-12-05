@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.7.1 - 2026-12-05
+- Sửa Bước 0: sau khi đưa ảnh vào dự án sẽ tự dọn thư mục tạm `_tamanhgoc`, tránh tình trạng có dự án còn sót thư mục tạm có dự án không.
+- Bước 0 nút “Đưa sang Bước 3”: đưa ảnh vào đúng cột “Các cảnh người thật” (Ảnh 2 = ảnh cảnh) ở Bước 3, rồi chuyển sang Bước 3.
+- Bước 3: nút xóa cảnh luôn hoạt động (kể cả khi đang chạy/đang lấy 2K/lỗi) và sẽ dừng + đóng tab cảnh đó trước khi xóa.
+- Bước 3: thêm nút “Chọn nhiều” cho từng cảnh để chọn từ 2 ảnh trở lên trong cùng cảnh; vẫn tải/lưu 2K và dọn dẹp bình thường.
+- Bước 3: lượt chạy mới nhất hiển thị trước, và khi chọn ảnh ở lượt cũ thì lượt đó được đưa lên đầu để dễ nhìn.
+
 ## v1.6.10 - 2026-12-05
 - Sửa thông báo khi Instagram chặn xem bằng màn hình đăng nhập: báo rõ cần đăng nhập (thay vì báo nhầm là bài riêng tư).
 

@@ -189,6 +189,11 @@ function normalizeProject(p) {
   for (const sc of p.s3.scenes) {
     if (!Array.isArray(sc.runs)) sc.runs = [];
     if (!Array.isArray(sc.extras)) sc.extras = [];
+    sc.multiPick = !!sc.multiPick;
+    if (!Array.isArray(sc.chosens)) sc.chosens = [];
+    // migrate: nếu có chosen đơn mà chưa có chosens
+    if (sc.chosen && sc.chosens.length === 0) sc.chosens = [sc.chosen];
+    if (!sc.chosen && sc.chosens.length > 0) sc.chosen = sc.chosens[sc.chosens.length - 1];
     sc.logoRemoval = normalizeLogoRemoval(sc.logoRemoval);
   }
   cleanOldLogoWordingIn(p);

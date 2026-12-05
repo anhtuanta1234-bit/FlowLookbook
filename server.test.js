@@ -26,10 +26,11 @@ test('dọn dẹp đếm dự án đã sẵn sàng Bước 4 ngay cả khi khôn
 
 test('xóa cảnh Bước 4: đang chờ/chạy Firefly vẫn xóa được, hủy riêng cảnh đó và dọn tab', () => {
   const del = slice("app.delete('/api/projects/:id/scenes/:sid'", '// ---------- chạy Flow ----------');
-  assert.ok(!/\['queued', 'retrying', 'preparing', 'waiting_ok', 'downloading'\]\.includes\(ls\)/.test(del), 'không chặn cảnh đang chờ/chạy Firefly');
-  assert.match(del, /cancelLogoScene\(req\.params\.id, req\.params\.sid\)/, 'hủy riêng lượt Firefly của cảnh này');
-  assert.match(del, /releaseLogoJob\(req\.params\.id, req\.params\.sid\)/, 'nhả khóa để ảnh kế tiếp được vào Firefly');
-  assert.match(del, /firefly\.discardScene\(\{ projectId: req\.params\.id, sceneId: req\.params\.sid \}\)/, 'xóa cảnh thì đóng luôn tab Firefly của cảnh đó');
+  assert.ok(!/đang chạy hoặc đang lấy ảnh 2K\. Hãy đợi xong rồi xóa/.test(del), 'không chặn xóa khi đang chạy/lấy 2K');
+  assert.match(del, /bumpStopSceneEpoch\(projectId, 3, sceneId\)/, 'dừng/đóng tab cảnh đang chạy');
+  assert.match(del, /cancelLogoScene\(projectId, sceneId\)/, 'hủy riêng lượt Firefly của cảnh này');
+  assert.match(del, /releaseLogoJob\(projectId, sceneId\)/, 'nhả khóa để ảnh kế tiếp được vào Firefly');
+  assert.match(del, /firefly\.discardScene\(\{ projectId, sceneId \}\)/, 'xóa cảnh thì đóng luôn tab Firefly của cảnh đó');
 });
 
 test('xóa 1 cảnh chỉ hủy lượt Firefly của cảnh đó, không hủy cả dự án', () => {
@@ -192,7 +193,7 @@ test('ảnh Firefly tải về lưu đúng vào output/<dự án>/anhdaxoalogo',
 
 test('Bước 3 và 4 chung số thứ tự ảnh; đổi Gmail lấy đúng ảnh đầu chưa Chọn', () => {
   assert.match(src, /require\('\.\/src\/logo-order'\)/, 'dùng chung module thứ tự ảnh');
-  assert.match(src, /function sceneTargetPath\(p, sceneId\)[\s\S]*?sceneFileBase\(p, sceneId\)/, 'ảnh Bước 3 dùng tên có số thứ tự');
+  assert.match(src, /function sceneTargetPath\(p, sceneId, index = 0\)[\s\S]*?sceneFileBase\(p, sceneId\)/, 'ảnh Bước 3 dùng tên có số thứ tự');
   assert.match(src, /function logoCleanTargetPath\(p, sceneId\)[\s\S]*?sceneFileBase\(p, sceneId\)/, 'ảnh sạch Bước 4 giữ cùng số');
 
   const queue = slice('async function queueLogoRemoval(', 'async function prepareLogoRemoval(');
