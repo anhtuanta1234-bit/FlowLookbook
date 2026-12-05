@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.6.3 - 2026-12-05
+- Bước 0: lưu lại link đã dán theo từng dự án; thoát ra vào lại vẫn còn link.
+- Bước 0: khi hoàn tất (đã thêm ảnh sang Bước 1) sẽ tự nhảy sang Bước 1 và xóa thư mục tạm `_tamanhgoc`; bấm “Lấy ảnh” để lấy lại từ đầu.
+- Bước 0: khi chưa hoàn tất thì Bước 1 bị khóa; có nút “Tôi có ảnh sẵn → Bước 1” để bỏ qua.
+
 ## v1.6.2 - 2026-12-05
 - Bước 0 hiển thị 1 khung rộng toàn bộ (không chia 2 cột), dễ xem và chọn ảnh.
 

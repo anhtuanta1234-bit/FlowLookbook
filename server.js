@@ -153,6 +153,20 @@ app.get('/api/social/image/:sid/:index', async (req, res) => {
   }
 });
 
+// Xóa thư mục tạm _tamanhgoc khi đã chuyển qua Bước 1.
+app.post('/api/projects/:id/social/cleanup', async (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  try {
+    const dir = path.join(store.outputDirFor(p), social.TAM_DIRNAME);
+    await fs.promises.rm(dir, { recursive: true, force: true });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Không xóa được thư mục tạm.' });
+  }
+});
+
 // Tải ảnh đã chọn về output/<dự án>/_tamanhgoc/ rồi thêm vào ảnh đầu vào Bước 1.
 app.post('/api/projects/:id/social/import', async (req, res) => {
   if (rejectInvalidProjectId(req, res)) return;
@@ -747,6 +761,12 @@ app.patch('/api/projects/:id', async (req, res) => {
         const patch = pick(b.s3, ['promptVi', 'promptEn', 'enFrom', 'extras']);
         Object.assign(p.s3, patch);
         if ('extras' in patch) contentChanged = true;
+      }
+      if (b.social && typeof b.social === 'object') {
+        p.social = p.social || { platform: 'instagram', url: '', done: false };
+        if (typeof b.social.url === 'string') p.social.url = b.social.url;
+        if (b.social.platform === 'tiktok' || b.social.platform === 'instagram') p.social.platform = b.social.platform;
+        if ('done' in b.social) p.social.done = !!b.social.done;
       }
       if (contentChanged) delete p.cleaned; // có ảnh mới → thư mục _tam sẽ có dữ liệu mới
       pushProject(p);

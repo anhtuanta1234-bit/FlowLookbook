@@ -571,7 +571,9 @@ async function selectProject(id) {
   S.id = id; S.p = await api('GET', `/api/projects/${id}`);
   const st = S.p.stage || 1;
   S.stage = (!S.cfg?.removeLogoEnabled && st >= 4) ? 3 : st; // tắt Bước 4 thì mở dự án vẫn dừng ở Bước 3
-  S.socialTab = false;
+  S.socialTab = !step0Done(S.p); // chưa xong Bước 0 thì mở Bước 0 trước
+  // Khôi phục link đã dán cho dự án này
+  S.social = { platform: S.p.social?.platform || 'instagram', sessionId: '', items: [], url: S.p.social?.url || '' };
   S.lastGo = S.p.autoGo?.at;
   localStorage.setItem('lastProject', id); renderSidebar(); renderMain();
 }
@@ -588,7 +590,7 @@ const STEPS = [
 const visibleSteps = () => (S.cfg?.removeLogoEnabled ? STEPS : STEPS.filter((s) => s.n !== 4));
 function stageDone(n) {
   const p = S.p;
-  if (n === 0) return false;
+  if (n === 0) return step0Done(p);
   if (n === 1) return !!p.s1.approved;
   if (n === 2) return !!p.s2.approved;
   if (n === 3) return p.s3.scenes.length > 0 && p.s3.scenes.every((s) => s.chosen);
@@ -626,15 +628,31 @@ function renderMain() {
   buildCtl(); refresh();
 }
 
+function step0Done(p = S.p) {
+  if (!p) return false;
+  if (p.social?.done) return true;
+  if ((p.s1?.inputs || []).length > 0) return true;
+  if ((p.maxStage || 1) > 1) return true;
+  if (p.s1?.approved || p.s2?.approved) return true;
+  if ((p.s3?.scenes || []).length > 0) return true;
+  return false;
+}
+
 function refresh() {
   if (!S.p) return;
   hideTip();
-  const maxStage = S.p.maxStage || S.p.stage || 1;
+  const p = S.p;
+  const maxStage = p.maxStage || p.stage || 1;
   morph($('#steps'), visibleSteps().map((s) => {
-    const locked = s.n > maxStage, done = stageDone(s.n);
     const isSocial = s.n === 0;
+    const locked = isSocial ? false
+      : s.n === 1 ? !step0Done(p)
+      : s.n > maxStage;
+    const done = stageDone(s.n);
     const active = isSocial ? !!S.socialTab : (!S.socialTab && S.stage === s.n);
-    const tip = locked ? `Chưa mở: hoàn tất bước ${s.n - 1} rồi bấm “Sang bước ${s.n}” để mở bước này` : s.tip;
+    const tip = locked
+      ? (s.n === 1 ? 'Hoàn tất Bước 0 (lấy ảnh từ link) rồi mới sang Bước 1.' : `Chưa mở: hoàn tất bước ${s.n - 1} rồi bấm “Sang bước ${s.n}” để mở bước này`)
+      : s.tip;
     const cls = ['step', active ? 'active' : '', done ? 'done' : '', locked ? 'locked' : '',
       s.n === 4 ? 'logo-step' : '', s.n === 4 && S.cfg?.removeLogoEnabled ? 'logo-on' : ''].join(' ');
     const go = locked ? 'aria-disabled="true"' : `data-act="goto" data-stage="${s.n}"`;
@@ -954,7 +972,11 @@ function buildCtl() {
 function buildSocialCtl() {
   $('#ctl').innerHTML = `<div class="sec step0sec">
     <h3>Bước 0 — Lấy ảnh từ link</h3>
-    <div class="hint">Dán link bài đăng ảnh công khai TikTok / Instagram. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào Bước 1.</div>
+    <div class="step0row">
+      <span class="hint">Dán link bài đăng ảnh công khai TikTok / Instagram. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào Bước 1.</span>
+      <span class="grow"></span>
+      <button class="btn sm" id="socialSkip" type="button" data-tip="Bỏ qua Bước 0 nếu bạn đã có ảnh sẵn, chuyển sang Bước 1">Tôi có ảnh sẵn → Bước 1</button>
+    </div>
     <div class="social-form">
       <div class="seg" id="socialPlatform" role="group" aria-label="Chọn nền tảng">
         <button type="button" data-platform="instagram" class="on">Instagram</button>
@@ -1420,7 +1442,11 @@ async function act(b) {
     const to = +b.dataset.stage;
     if (to === 0) { clearSaveTimer(true); S.socialTab = true; return renderMain(); }
     if (to === 4 && !S.cfg?.removeLogoEnabled) return; // tab Bước 4 đang ẩn
-    clearSaveTimer(true); S.p = await api('PATCH', `/api/projects/${p.id}`, { stage: to }); S.stage = to; S.socialTab = false; return renderMain();
+    if (to === 1 && !step0Done(S.p)) { toast('Hoàn tất Bước 0 (lấy ảnh từ link) rồi mới sang Bước 1.', 'warn'); return; }
+    clearSaveTimer(true);
+    // Chuyển sang Bước 1 (hoặc bước khác) => dọn thư mục tạm _tamanhgoc.
+    if (to >= 1) { api('POST', `/api/projects/${p.id}/social/cleanup`).catch(() => {}); }
+    S.p = await api('PATCH', `/api/projects/${p.id}`, { stage: to }); S.stage = to; S.socialTab = false; return renderMain();
   }
   if (a === 'openout') return api('POST', `/api/projects/${p.id}/open-output`);
   if (S.stage === 4 && ['retranslate', 'run', 'retryhq'].includes(a)) return; // Bước 4 không gửi lượt lên Flow
@@ -1765,19 +1791,27 @@ async function kocDialog(selectMode) {
 
 // ---------- Bước 0: lấy ảnh từ link TikTok / Instagram ----------
 function socialCtl() {
-  S.social = S.social || { platform: 'instagram', sessionId: '', items: [] };
+  S.social = S.social || { platform: S.p?.social?.platform || 'instagram', sessionId: '', items: [], url: S.p?.social?.url || '' };
   const state = S.social;
+  if (!state.url && S.p?.social?.url) state.url = S.p.social.url;
+  if (!state.platform) state.platform = S.p?.social?.platform || 'instagram';
+  const saveSocialLink = (patch = {}) => {
+    if (!S.p) return;
+    const body = { social: { url: state.url || '', platform: state.platform, ...(patch || {}) } };
+    api('PATCH', `/api/projects/${S.p.id}`, body).then((r) => { if (r && r.id) S.p = r; }).catch(() => {});
+  };
   const setStatus = (text, kind = '') => {
     const el = document.getElementById('socialStatus');
     if (!el) return;
     el.textContent = text;
     el.className = 'hint' + (kind ? ' ' + kind : '');
   };
-  const setPlatform = (v) => {
+  const setPlatform = (v, persist = true) => {
     state.platform = v === 'tiktok' ? 'tiktok' : 'instagram';
     document.querySelectorAll('#socialPlatform button').forEach((b) => b.classList.toggle('on', b.dataset.platform === state.platform));
     const input = document.getElementById('socialUrl');
     if (input) input.placeholder = state.platform === 'instagram' ? 'https://www.instagram.com/p/…' : 'https://www.tiktok.com/@…/photo/…';
+    if (persist) saveSocialLink();
   };
   const updateBar = () => {
     const bar = document.getElementById('socialToolbar');
@@ -1835,10 +1869,15 @@ function socialCtl() {
         if (ok.has(it.index)) { it.imported = true; it.busy = false; }
         else if (todo.includes(it.index)) it.busy = false;
       }
-      if (r.project) { S.p = r.project; refresh(); }
+      if (r.project) { S.p = r.project; }
       const failed = r.failed || [];
-      setStatus(`Đã thêm ${r.added?.length || 0} ảnh vào Bước 1${failed.length ? `, ${failed.length} ảnh lỗi` : ''}. Ảnh gốc nằm trong ${r.folder || '_tamanhgoc'}.`, failed.length ? 'warn' : 'ok');
-      toast(`Đã thêm ${r.added?.length || 0} ảnh vào Bước 1.`, 'ok');
+      // Xong Bước 0: đánh dấu hoàn tất, dọn _tamanhgoc, tự nhảy qua Bước 1.
+      await api('POST', `/api/projects/${S.p.id}/social/cleanup`).catch(() => {});
+      S.p = await api('PATCH', `/api/projects/${S.p.id}`, { social: { url: state.url || '', platform: state.platform, done: true }, stage: 1 });
+      S.stage = 1; S.socialTab = false;
+      renderMain();
+      toast(`Đã thêm ${r.added?.length || 0} ảnh vào Bước 1. Đã chuyển sang Bước 1.`, failed.length ? 'warn' : 'ok');
+      return;
     } catch (er) {
       todo.forEach((i) => { const it = state.items.find((x) => x.index === i); if (it) it.busy = false; });
       setStatus(er.message, 'err');
@@ -1850,6 +1889,7 @@ function socialCtl() {
     const url = document.getElementById('socialUrl').value.trim();
     state.url = url;
     if (!url) { setStatus('Dán link bài đăng trước đã.', 'warn'); return; }
+    saveSocialLink(); // lưu link để lần sau mở lại vẫn còn
     const btn = document.getElementById('socialFetch');
     btn.disabled = true;
     state.sessionId = ''; state.items = [];
@@ -1875,10 +1915,14 @@ function socialCtl() {
   const urlEl = document.getElementById('socialUrl');
   if (urlEl) {
     urlEl.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doFetch(); } };
+    let tmr = null;
     urlEl.oninput = (e) => {
       const v = e.target.value;
-      if (/instagram\.com/i.test(v)) setPlatform('instagram');
-      else if (/tiktok\.com/i.test(v)) setPlatform('tiktok');
+      state.url = v.trim();
+      if (/instagram\.com/i.test(v)) setPlatform('instagram', false);
+      else if (/tiktok\.com/i.test(v)) setPlatform('tiktok', false);
+      clearTimeout(tmr);
+      tmr = setTimeout(() => saveSocialLink(), 500);
     };
   }
   const allBtn = document.getElementById('socialAll');
@@ -1898,8 +1942,18 @@ function socialCtl() {
     S.socialTab = false;
     renderMain();
   };
+  const skipBtn = document.getElementById('socialSkip');
+  if (skipBtn) skipBtn.onclick = async () => {
+    try {
+      await api('POST', `/api/projects/${S.p.id}/social/cleanup`).catch(() => {});
+      S.p = await api('PATCH', `/api/projects/${S.p.id}`, { social: { url: state.url || '', platform: state.platform, done: true }, stage: 1 });
+      S.stage = 1; S.socialTab = false;
+      renderMain();
+      toast('Đã sang Bước 1.', 'ok');
+    } catch (er) { fail(er); }
+  };
   // Khôi phục trạng thái đã có (nếu vừa refresh xong) để không mất lưới ảnh đã đọc.
-  setPlatform(state.platform);
+  setPlatform(state.platform, false);
   const urlInput = document.getElementById('socialUrl');
   if (urlInput && state.url) urlInput.value = state.url;
   renderGrid();

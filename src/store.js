@@ -154,6 +154,8 @@ function createProject(name) {
     s2: { kocId: null, extras: [], promptVi: t.stage2.vi, promptEn: '', runs: newRuns(), approved: null, flowUrl: null },
     // bước 3: ghép cảnh thật; mỗi cảnh có runs riêng
     s3: { promptVi: t.stage3.vi, promptEn: '', extras: [], scenes: [], nextOrder: 1 },
+    // bước 0: lấy ảnh từ link
+    social: { platform: 'instagram', url: '', done: false },
   };
   fs.mkdirSync(path.join(pdir(id), 'assets'), { recursive: true });
   save(proj);
@@ -190,6 +192,10 @@ function normalizeProject(p) {
     sc.logoRemoval = normalizeLogoRemoval(sc.logoRemoval);
   }
   cleanOldLogoWordingIn(p);
+  if (!p.social || typeof p.social !== 'object') p.social = { platform: 'instagram', url: '', done: false };
+  p.social.platform = p.social.platform === 'tiktok' ? 'tiktok' : 'instagram';
+  p.social.url = typeof p.social.url === 'string' ? p.social.url : '';
+  p.social.done = !!p.social.done;
   const allRuns = [p.s1, p.s2, ...p.s3.scenes].flatMap((st) => st.runs);
   for (const r of allRuns) {
     if (!r || typeof r !== 'object') continue;

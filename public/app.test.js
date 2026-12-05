@@ -96,7 +96,7 @@ test('tắt Xóa logo thì Bước 4 ẩn hẳn, bật lại mới hiện sau B�
 test('thanh bước “Xóa logo”: bật sớm vẫn khóa, dọn xong Bước 3 mới tích xanh và tự sang Bước 4', () => {
   const css = fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8');
   assert.match(src, /\{ n: 4, t: 'Xóa logo'/, 'có bước Xóa logo nối ngay sau Ghép cảnh thật');
-  assert.match(src, /const locked = s\.n > maxStage, done = stageDone\(s\.n\)/, 'khóa theo maxStage y hệt các bước khác');
+  assert.match(src, /const locked = isSocial \? false[\s\S]*?: s\.n === 1 \? !step0Done\(p\)[\s\S]*?: s\.n > maxStage;/, 'Bước 1 khóa theo Bước 0, các bước sau khóa theo maxStage');
   assert.match(src, /s\.n === 4[\s\S]{0,30}\? `<span class="n">\$\{locked \? I\.lock : '✓'\}<\/span>`/, 'chưa mở là hình khóa, mở rồi là vòng tích');
   assert.match(src, /s\.n === 4 \? 'logo-step' : ''/, 'cùng lớp .step với các bước trước');
   assert.match(css, /\.step\.logo-step\.logo-on:not\(\.locked\),\.step\.logo-step\.active,\.step\.logo-step\.done\{color:var\(--ok\)\}/, 'chữ xanh như bước trước');
