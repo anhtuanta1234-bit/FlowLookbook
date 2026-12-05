@@ -159,6 +159,7 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
   const sessionId = String(req.body?.sessionId || '');
+  const target = req.body?.target === 's3' ? 's3' : 's1';
   const indexes = Array.isArray(req.body?.indexes)
     ? req.body.indexes.map(Number).filter((n) => Number.isInteger(n) && n >= 0)
     : [];
@@ -170,7 +171,13 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
       const added = [];
       for (const it of prepared.items) {
         const file = store.saveAsset(fresh.id, it.buffer, it.ext);
-        fresh.s1.inputs.push(file);
+        if (target === 's3') {
+          fresh.s3 = fresh.s3 || {};
+          fresh.s3.extras = fresh.s3.extras || [];
+          fresh.s3.extras.push(file);
+        } else {
+          fresh.s1.inputs.push(file);
+        }
         added.push(file);
       }
       delete fresh.cleaned; // có ảnh mới → Bước 3 có dữ liệu mới
@@ -181,12 +188,13 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
     res.json({
       project: out.p,
       added: out.added,
+      target,
       indexes: prepared.items.map((it) => it.index),
       failed: prepared.errors.map((er) => ({ index: er.index, error: er.error })),
       folder: social.TAM_DIRNAME,
     });
   } catch (e) {
-    res.status(e.code || 400).json({ error: e.message || 'Không thêm được ảnh vào Bước 1.' });
+    res.status(e.code || 400).json({ error: e.message || `Không thêm được ảnh vào ${target === 's3' ? 'Bước 3' : 'Bước 1'}.` });
   }
 });
 

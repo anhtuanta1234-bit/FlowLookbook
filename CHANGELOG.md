@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.6.1 - 2026-12-05
+- Bước 0 giờ là một tab riêng trên thanh các bước, đứng trước “Tách trang phục”; bấm tab để mở ô dán link và lưới ảnh.
+- Sửa lỗi Bước 0 bấm “Lấy ảnh từ link” không phản hồi: hiện đầy đủ ô dán link, nút “Lấy ảnh” và lưới ảnh.
+- Bước 0: giữ nguyên lưới ảnh đã đọc khi giao diện vẽ lại (đổi bước, thêm ảnh…).
+- Bước 0: nút “Đưa sang Bước 3” thêm ảnh vào ảnh phụ kiện của Bước 3 rồi chuyển sang Bước 3.
+
 ## v1.5.10 - 2026-12-05
 Bản cập nhật 1.5.10.
 

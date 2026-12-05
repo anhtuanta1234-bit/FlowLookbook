@@ -16,7 +16,7 @@ const compareVer = (a, b) => {
   }
   return 0;
 };
-const S = { projects: [], selectedProjectIds: new Set(), projectDeleteApi: false, id: null, p: null, cfg: {}, koc: [], flow: {}, fireflyQuota: null, stage: 1, open: new Set(), dismissed: new Set(), quotaHidden: new Set(), hidePause: null, updateDialogOpen: false, preview: new Map(), liveDot: new Set(), gmailOpened: new Set() };
+const S = { projects: [], selectedProjectIds: new Set(), projectDeleteApi: false, id: null, p: null, cfg: {}, koc: [], flow: {}, fireflyQuota: null, stage: 1, socialTab: false, open: new Set(), dismissed: new Set(), quotaHidden: new Set(), hidePause: null, updateDialogOpen: false, preview: new Map(), liveDot: new Set(), gmailOpened: new Set() };
 const projectNameOrder = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
 // Xếp dự án theo ĐÚNG số trong tên: dự án 1, dự án 2, dự án 3… (DA1, DA2, DA3…).
 // Dự án không có số thì xếp sau, giữ thứ tự tạo để không nhảy lung tung.
@@ -228,6 +228,7 @@ async function init() {
       const nextStage = !S.cfg?.removeLogoEnabled && data.stage >= 4 ? 3 : data.stage;
       if (nextStage > previousStage) {
         S.stage = nextStage;
+        S.socialTab = false;
         renderMain();
         const g = data.autoGo;
         if (g && g.to === nextStage && g.at !== S.lastGo) {
@@ -255,6 +256,7 @@ async function init() {
         const to = !S.cfg?.removeLogoEnabled && g.to >= 4 ? 3 : g.to;
         if (data.stage >= g.to && S.stage === to - 1) {
           S.stage = to;
+          S.socialTab = false;
           renderMain();
           toast(`${data.name}: đã tự động chuyển sang Bước ${to}.`, 'ok');
         }
@@ -569,12 +571,14 @@ async function selectProject(id) {
   S.id = id; S.p = await api('GET', `/api/projects/${id}`);
   const st = S.p.stage || 1;
   S.stage = (!S.cfg?.removeLogoEnabled && st >= 4) ? 3 : st; // tắt Bước 4 thì mở dự án vẫn dừng ở Bước 3
+  S.socialTab = false;
   S.lastGo = S.p.autoGo?.at;
   localStorage.setItem('lastProject', id); renderSidebar(); renderMain();
 }
 
 // ---------- khung chính ----------
 const STEPS = [
+  { n: 0, t: 'Lấy ảnh từ link', tip: 'Bước 0: dán link bài đăng ảnh công khai TikTok / Instagram để lấy ảnh gốc' },
   { n: 1, t: 'Tách trang phục', tip: 'Bước 1: tách trang phục khỏi người, đặt trên nền trắng' },
   { n: 2, t: 'Ghép KOC', tip: 'Bước 2: cho KOC mặc trang phục đã tách' },
   { n: 3, t: 'Ghép cảnh thật', tip: 'Bước 3: ghép KOC vào nhiều cảnh người thật cùng lúc' },
@@ -584,6 +588,7 @@ const STEPS = [
 const visibleSteps = () => (S.cfg?.removeLogoEnabled ? STEPS : STEPS.filter((s) => s.n !== 4));
 function stageDone(n) {
   const p = S.p;
+  if (n === 0) return false;
   if (n === 1) return !!p.s1.approved;
   if (n === 2) return !!p.s2.approved;
   if (n === 3) return p.s3.scenes.length > 0 && p.s3.scenes.every((s) => s.chosen);
@@ -627,16 +632,19 @@ function refresh() {
   const maxStage = S.p.maxStage || S.p.stage || 1;
   morph($('#steps'), visibleSteps().map((s) => {
     const locked = s.n > maxStage, done = stageDone(s.n);
+    const isSocial = s.n === 0;
+    const active = isSocial ? !!S.socialTab : (!S.socialTab && S.stage === s.n);
     const tip = locked ? `Chưa mở: hoàn tất bước ${s.n - 1} rồi bấm “Sang bước ${s.n}” để mở bước này` : s.tip;
-    const cls = ['step', S.stage === s.n ? 'active' : '', done ? 'done' : '', locked ? 'locked' : '',
+    const cls = ['step', active ? 'active' : '', done ? 'done' : '', locked ? 'locked' : '',
       s.n === 4 ? 'logo-step' : '', s.n === 4 && S.cfg?.removeLogoEnabled ? 'logo-on' : ''].join(' ');
     const go = locked ? 'aria-disabled="true"' : `data-act="goto" data-stage="${s.n}"`;
     // “Xóa logo” không hiện số 4: vòng tích, và sang bước này là tích + chữ đều xanh như bước đã xong.
     const num = s.n === 4
       ? `<span class="n">${locked ? I.lock : '✓'}</span>`
       : `<span class="n">${locked ? I.lock : done ? '✓' : s.n}</span>`;
-    return `<div class="${cls}" ${go} data-tip="${esc(tip)}" role="tab" tabindex="${locked ? -1 : 0}" aria-selected="${S.stage === s.n}">${num}<span class="t">${s.t}</span></div>`;
+    return `<div class="${cls}" ${go} data-tip="${esc(tip)}" role="tab" tabindex="${locked ? -1 : 0}" aria-selected="${active}">${num}<span class="t">${s.t}</span></div>`;
   }).join(''));
+  if (S.socialTab) { const rp = $('#resPane'); if (rp) rp.innerHTML = ''; return; }
   renderSlots(); renderResults(); patchLogoPhases();
   if (S.stage === 4) { patchLogoQueue(); syncFireflyDaily(); }
   syncStopButton();
@@ -877,6 +885,7 @@ async function toggleLogo() {
       if (!on && S.stage === 4) S.stage = 3;
       if (ready) {
         S.stage = 4;
+        S.socialTab = false;
         if ((S.p.stage || 1) < 4) await api('PATCH', `/api/projects/${S.p.id}`, { stage: 4 });
         S.p.stage = Math.max(S.p.stage || 1, 4);
       }
@@ -921,18 +930,10 @@ function buildLogoCtl(p) {
 
 function buildCtl() {
   const p = S.p;
+  if (S.socialTab) { buildSocialCtl(); return; }
   if (S.stage === 4) { buildLogoCtl(p); return; }
   const k = PK[S.stage]; const T = STAGE_TEXT[S.stage]; const st = p[k];
-  // Bước 0 chỉ hiện ở Bước 1: lấy ảnh từ link công khai rồi đưa thẳng vào ảnh đầu vào.
-  const step0 = S.stage === 1 ? `<div class="sec step0sec">
-      <h3>Bước 0 — Lấy ảnh từ link</h3>
-      <div class="step0row">
-        <span class="hint">Dán link bài đăng ảnh công khai TikTok / Instagram. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào Bước 1.</span>
-        <span class="grow"></span>
-        <button class="btn sm primary" data-act="socialopen" data-tip="Dán link bài đăng ảnh TikTok / Instagram, chọn ảnh rồi thêm thẳng vào Bước 1">Lấy ảnh từ link</button>
-      </div>
-    </div>` : '';
-  $('#ctl').innerHTML = `${step0}
+  $('#ctl').innerHTML = `
     <div class="sec"><h3>${T.title}</h3><div class="slots" id="slots"></div><div class="hint" style="margin-top:8px">${T.hint}</div></div>
     <div class="sec pbox">
       <h3>${T.prompt}</h3>
@@ -948,6 +949,31 @@ function buildCtl() {
   en.oninput = () => { t.manual = true; clearTimeout(t.timer); t.seq++; setStat('Đã sửa tay', 'acc'); saveLater(k); };
   if (vi.value.trim() && (!en.value.trim())) doTranslate(k);
   else setStat(en.value.trim() ? 'Đã có bản dịch' : '');
+}
+// Bước 0 là một tab riêng trên thanh các bước: chỉ hiện panel lấy ảnh từ link.
+function buildSocialCtl() {
+  $('#ctl').innerHTML = `<div class="sec step0sec">
+    <h3>Bước 0 — Lấy ảnh từ link</h3>
+    <div class="hint">Dán link bài đăng ảnh công khai TikTok / Instagram. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào Bước 1.</div>
+    <div class="social-form">
+      <div class="seg" id="socialPlatform" role="group" aria-label="Chọn nền tảng">
+        <button type="button" data-platform="instagram" class="on">Instagram</button>
+        <button type="button" data-platform="tiktok">TikTok</button>
+      </div>
+      <input id="socialUrl" type="url" placeholder="https://www.instagram.com/p/…" autocomplete="off" spellcheck="false" aria-label="Link bài đăng ảnh">
+      <button class="btn primary" id="socialFetch" type="button">Lấy ảnh</button>
+    </div>
+    <div class="hint" id="socialStatus" role="status" aria-live="polite">Dán link rồi bấm “Lấy ảnh”. Quá trình đọc trang có thể mất 10–30 giây.</div>
+    <div class="social-toolbar hidden" id="socialToolbar">
+      <span class="badge acc" id="socialCount"></span>
+    </div>
+    <div class="social-grid" id="socialGrid"></div>
+    <div class="social-acts hidden" id="socialActs">
+      <button class="btn primary" id="socialPickAll" type="button">Chọn tất cả</button>
+      <button class="btn outline" id="socialTo3" type="button">Đưa sang Bước 3</button>
+    </div>
+  </div>`;
+  socialCtl();
 }
 function setStat(text, kind = '') { const el = $('#stat'); if (el) el.innerHTML = text ? `<span class="badge ${kind}">${text}</span>` : ''; }
 
@@ -1351,7 +1377,7 @@ async function showStep4IfReady() {
   try {
     const fresh = await api('GET', `/api/projects/${S.p.id}`);
     if (fresh?.id === S.id && fresh.stage === 4) {
-      S.p = fresh; S.stage = 4; S.lastGo = fresh.autoGo?.at;
+      S.p = fresh; S.stage = 4; S.socialTab = false; S.lastGo = fresh.autoGo?.at;
       renderMain(); return true;
     }
   } catch (_) {}
@@ -1392,8 +1418,9 @@ async function act(b) {
   if (a === 'retryhq') return api('POST', `/api/projects/${p.id}/retry-hq`, { stage: S.stage });
   if (a === 'goto') {
     const to = +b.dataset.stage;
+    if (to === 0) { clearSaveTimer(true); S.socialTab = true; return renderMain(); }
     if (to === 4 && !S.cfg?.removeLogoEnabled) return; // tab Bước 4 đang ẩn
-    clearSaveTimer(true); S.p = await api('PATCH', `/api/projects/${p.id}`, { stage: to }); S.stage = to; return renderMain();
+    clearSaveTimer(true); S.p = await api('PATCH', `/api/projects/${p.id}`, { stage: to }); S.stage = to; S.socialTab = false; return renderMain();
   }
   if (a === 'openout') return api('POST', `/api/projects/${p.id}/open-output`);
   if (S.stage === 4 && ['retranslate', 'run', 'retryhq'].includes(a)) return; // Bước 4 không gửi lượt lên Flow
@@ -1523,7 +1550,7 @@ async function act(b) {
   if (a === 'recrop') return recrop(g, f, b.dataset.sid);
   if (a === 'addimg') return pickFiles(true, (files) => addImages(files, g));
   if (a === 'changekoc') return kocDialog(true);
-  if (a === 'socialopen') return socialDialog();
+  if (a === 'socialopen') { S.socialTab = true; return renderMain(); }
 }
 
 // ---------- ảnh: chọn / kéo thả / dán ----------
@@ -1534,7 +1561,7 @@ function pickFiles(multiple, cb) {
   i.onchange = () => { Promise.resolve().then(() => cb([...i.files])).catch(fail); };
   i.click();
 }
-const defaultGroup = () => (S.stage === 1 ? 's1in' : S.stage === 2 ? 's2ex' : S.stage === 4 ? 's3ex' : 'scene');
+const defaultGroup = () => (S.socialTab ? 's1in' : S.stage === 1 ? 's1in' : S.stage === 2 ? 's2ex' : S.stage === 4 ? 's3ex' : 'scene');
 const isImg = (f) => f.type && f.type.startsWith('image/');
 
 document.addEventListener('paste', (e) => {
@@ -1738,7 +1765,8 @@ async function kocDialog(selectMode) {
 
 // ---------- Bước 0: lấy ảnh từ link TikTok / Instagram ----------
 function socialCtl() {
-  const state = { platform: 'instagram', sessionId: '', items: [] };
+  S.social = S.social || { platform: 'instagram', sessionId: '', items: [] };
+  const state = S.social;
   const setStatus = (text, kind = '') => {
     const el = document.getElementById('socialStatus');
     if (!el) return;
@@ -1820,6 +1848,7 @@ function socialCtl() {
   };
   const doFetch = async () => {
     const url = document.getElementById('socialUrl').value.trim();
+    state.url = url;
     if (!url) { setStatus('Dán link bài đăng trước đã.', 'warn'); return; }
     const btn = document.getElementById('socialFetch');
     btn.disabled = true;
@@ -1860,14 +1889,21 @@ function socialCtl() {
   if (to3Btn) to3Btn.onclick = async () => {
     const todo = state.items.filter((x) => !x.imported).map((x) => x.index);
     if (!todo.length) { toast('Chưa có ảnh nào để đưa sang Bước 3.', 'ok'); return; }
-    const r = await api('POST', `/api/projects/${S.p.id}/social/import`, { sessionId: state.sessionId, indexes: todo });
+    const r = await api('POST', `/api/projects/${S.p.id}/social/import`, { sessionId: state.sessionId, indexes: todo, target: 's3' });
     const ok = new Set(r.indexes || []);
     for (const it of state.items) if (ok.has(it.index)) it.imported = true;
     if (r.project) { S.p = r.project; refresh(); }
     toast(`Đã đưa ${r.added?.length || 0} ảnh sang Bước 3.`, 'ok');
     S.stage = 3;
+    S.socialTab = false;
     renderMain();
   };
+  // Khôi phục trạng thái đã có (nếu vừa refresh xong) để không mất lưới ảnh đã đọc.
+  setPlatform(state.platform);
+  const urlInput = document.getElementById('socialUrl');
+  if (urlInput && state.url) urlInput.value = state.url;
+  renderGrid();
+  if (state.items.length) setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” dưới từng ảnh, hoặc “Chọn tất cả”.`, 'ok');
 }
 
 // ---------- cài đặt ----------
