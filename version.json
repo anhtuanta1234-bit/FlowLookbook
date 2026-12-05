@@ -1,5 +1,5 @@
 {
-  "version": "1.6.8",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.6.8/Flow.Lookbook.Setup.1.6.8.exe",
-  "notes": "- Sửa triệt để Bước 0 Instagram: chỉ lấy ảnh của đúng bài đăng đã dán; bỏ fallback CDN rải rác; lọc ảnh thuộc link bài khác (kể cả dạng /username/p/...).\n- Sửa Bước 0 Instagram carousel: bấm nút Tiếp để lấy đủ ảnh (trước đó selector bị lỗi ký tự nên không bấm được) và lọc avatar profile (t51.*-19)."
+  "version": "1.6.9",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.6.9/Flow.Lookbook.Setup.1.6.9.exe",
+  "notes": "- Tăng tốc Bước 0: giảm thời gian chờ khi đọc trang Instagram và khi chuyển ảnh carousel."
 }

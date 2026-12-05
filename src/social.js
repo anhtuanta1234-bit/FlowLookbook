@@ -338,7 +338,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
         return true;
       }, code).catch(() => false);
       if (!clicked) break;
-      await new Promise((r) => setTimeout(r, 900));
+      await new Promise((r) => setTimeout(r, 450));
       const now = await page.evaluate((code) => {
         const byLink = code ? document.querySelector(`main article a[href*="/p/${code}/"]`) : null;
         const root = byLink?.closest('article') || document.querySelector('main article') || document.querySelector('article') || document.querySelector('main') || document.body;
@@ -475,7 +475,7 @@ async function extractRun(platform, url) {
   try {
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
     // Trang cần thêm thời gian nạp JSON/ảnh (TikTok hay chậm hơn Instagram).
-    await sleep(platform === 'tiktok' ? 2500 : 1800);
+    await sleep(platform === 'tiktok' ? 1200 : 800);
     const finalUrl = page.url();
     if (/\/accounts\/login|\/login\/?\?|\/challenge\//i.test(finalUrl)) {
       throw new Error('Trang đang yêu cầu đăng nhập. Hãy dùng link bài đăng công khai, hoặc đăng nhập Instagram trong cửa sổ Chrome của tool rồi thử lại.');

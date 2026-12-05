@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.6.9 - 2026-12-05
+- Tăng tốc Bước 0: giảm thời gian chờ khi đọc trang Instagram và khi chuyển ảnh carousel.
+
 ## v1.6.8 - 2026-12-05
 - Sửa triệt để Bước 0 Instagram: chỉ lấy ảnh của đúng bài đăng đã dán; bỏ fallback CDN rải rác; lọc ảnh thuộc link bài khác (kể cả dạng /username/p/...).
 - Sửa Bước 0 Instagram carousel: bấm nút Tiếp để lấy đủ ảnh (trước đó selector bị lỗi ký tự nên không bấm được) và lọc avatar profile (t51.*-19).
