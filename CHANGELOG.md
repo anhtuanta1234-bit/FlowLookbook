@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.5.9 - 2026-12-05
+- Bước 0: thêm nút “Chọn tất cả” riêng dưới lưới ảnh (bên cạnh nút chọn từng ảnh) để chọn + thêm toàn bộ ảnh vào Bước 1.
+- Bước 0: thêm nút “Đưa sang Bước 3” dưới lưới ảnh: thêm ảnh đã chọn vào Bước 1 rồi chuyển thẳng sang Bước 3.
+- Bước 0: hành vi mặc định vẫn về Bước 1 sau khi thêm ảnh.
+
 ## v1.5.8 - 2026-12-05
 - Thêm Bước 0: dán link bài đăng ảnh công khai TikTok / Instagram, xem trước lưới ảnh gốc đủ tỉ lệ, chọn ảnh rồi tải về thư mục `_tamanhgoc` và thêm thẳng vào Bước 1 (ảnh nhập cho Flow vẫn giữ đúng file gốc, không qua khâu nén).
 - Bước 0: TikTok lấy ảnh thẳng từ JSON có sẵn trong trang (user-agent điện thoại) nên không bị TikTok chặn/captcha bằng tab Chrome; chỉ mở tab Chrome của tool khi cần đọc thêm.

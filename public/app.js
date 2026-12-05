@@ -1757,6 +1757,10 @@ async function socialDialog() {
       <button class="btn sm" id="socialAll" type="button">Chọn tất cả</button>
     </div>
     <div class="social-grid" id="socialGrid"></div>
+    <div class="social-acts" id="socialActs" hidden>
+      <button class="btn primary" id="socialPickAll" type="button">Chọn tất cả</button>
+      <button class="btn outline" id="socialTo3" type="button">Đưa sang Bước 3</button>
+    </div>
     <div class="foot"><span class="hint" id="socialFoot" style="margin:0">Ảnh đã thêm sẽ hiện ngay trong Bước 1.</span><span class="grow"></span><button class="btn" id="socialDone" type="button">Xong</button></div>`);
 
   const setStatus = (text, kind = '') => {
@@ -1787,6 +1791,8 @@ async function socialDialog() {
   const renderGrid = () => {
     const grid = m.el.querySelector('#socialGrid');
     if (!grid) return;
+    const acts = m.el.querySelector('#socialActs');
+    if (acts) acts.classList.toggle('hidden', !state.items.length);
     if (!state.sessionId || !state.items.length) { grid.innerHTML = ''; updateBar(); return; }
     grid.innerHTML = state.items.map((it) => {
       const src = `/api/social/image/${state.sessionId}/${it.index}`;
@@ -1862,6 +1868,19 @@ async function socialDialog() {
     else if (/tiktok\.com/i.test(v)) setPlatform('tiktok');
   };
   m.el.querySelector('#socialAll').onclick = () => importIndexes(state.items.filter((x) => !x.imported).map((x) => x.index));
+  m.el.querySelector('#socialPickAll').onclick = () => importIndexes(state.items.filter((x) => !x.imported).map((x) => x.index));
+  // “Đưa sang Bước 3”: thêm ảnh đã chọn vào Bước 1 (mặc định luồng chính) rồi chuyển thẳng sang Bước 3.
+  m.el.querySelector('#socialTo3').onclick = async () => {
+    const todo = state.items.filter((x) => !x.imported).map((x) => x.index);
+    if (!todo.length) { toast('Chưa có ảnh nào để đưa sang Bước 3.', 'ok'); return; }
+    const r = await api('POST', `/api/projects/${S.p.id}/social/import`, { sessionId: state.sessionId, indexes: todo });
+    const ok = new Set(r.indexes || []);
+    for (const it of state.items) if (ok.has(it.index)) it.imported = true;
+    if (r.project) { S.p = r.project; refresh(); }
+    toast(`Đã đưa ${r.added?.length || 0} ảnh sang Bước 3.`, 'ok');
+    S.stage = 3;
+    renderMain();
+  };
   m.el.querySelector('#socialDone').onclick = () => { m.close(); if (S.p) refresh(); };
   setTimeout(() => m.el.querySelector('#socialUrl')?.focus(), 0);
 }

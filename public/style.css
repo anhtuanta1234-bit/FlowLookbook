@@ -352,6 +352,8 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 .social-no{position:absolute;left:8px;top:8px;background:rgba(8,14,28,.72);color:#fff;font-size:11px;font-weight:600;padding:1px 8px;border-radius:99px}
 .social-dim{font-size:11px;color:var(--muted);padding:6px 8px 0;text-align:center}
 .social-card .btn{margin:8px;align-self:stretch}
+.social-acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.social-acts .btn{flex:1;min-width:150px}
 @media(max-width:700px){.social-grid{column-width:150px}}
 details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}
 details.adv summary{cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600}
