@@ -265,7 +265,10 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
           try {
             const waiter = ctx.waitForEvent('page', { timeout: 10000 });
             await s.send('Target.createTarget', { url: 'about:blank', background: true });
-            return await waiter;
+            const page = await waiter;
+            // Đảm bảo cửa sổ Chrome không bật lên che tool (đặc biệt khi lấy link IG).
+            try { await hideWindow(); } catch (_) {}
+            return page;
           } finally { await s.detach().catch(() => {}); }
         } catch (_) { await new Promise((r) => setTimeout(r, 200)); }
       }

@@ -230,7 +230,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
     }
     function addMedia(m) {
       if (!m || typeof m !== 'object') return;
-      // Bỏ slide video: Bước 0 chỉ nhận ảnh.
+      // B? slide video: B??c 0 ch? nh?n ?nh.
       const type = m.media_type ?? m.mediaType ?? m.__typename;
       if (type === 2 || type === '2' || /Video/i.test(String(type || '')) || m.is_video === true) return;
       const iv = m.image_versions2?.candidates || m.image_versions?.candidates || m.display_resources;
@@ -262,7 +262,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
       }
     }
 
-    // 1) API nội bộ của Instagram, gọi ngay trong trang để có cookie/session.
+    // 1) API n?i b? c?a Instagram, g?i ngay trong trang ?? c? cookie/session.
     if (mediaId) {
       try {
         const r = await fetch('/api/v1/media/' + mediaId + '/info/', {
@@ -275,19 +275,21 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
         }
       } catch (_) {}
     }
-    // 2) JSON server render sẵn trong trang.
+    // 2) JSON server render s?n trong trang.
     if (!out.length) {
       const scripts = [...document.querySelectorAll('script[type="application/json"]')];
       for (const el of scripts) {
         const t = el.textContent || '';
-        if (t.length < 40 || t.length > 8000000) continue;
+        if (t.length < 40 || t.length > 800000) continue;
         if (!/carousel_media|image_versions2|display_url|shortcode_media/.test(t)) continue;
         try { collect(JSON.parse(t), 0, false); } catch (_) {}
       }
     }
-    // 3) Ảnh đang hiện trong DOM.
+    // 3) ?nh ?ang hi?n trong DOM c?a b?i ??ng ch?nh (kh?ng l?y g?i ? b?i kh?c).
     if (!out.length) {
-      for (const img of document.querySelectorAll('article img, main img')) {
+      const root = document.querySelector('main article') || document.querySelector('article') || document.querySelector('main');
+      const imgs = root ? [...root.querySelectorAll('img')] : [];
+      for (const img of imgs) {
         const s = img.currentSrc || img.src || '';
         if (!/(cdninstagram|fbcdn)/i.test(s)) continue;
         if (/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(s)) continue;
@@ -297,27 +299,38 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
     return out;
   }, { code, mediaId });
 
-  let images = normalizeImages([...fromPage, ...captured], 'instagram');
-  // Carousel chỉ hiện ảnh đầu: bấm “Next” để trang tải nốt các ảnh còn lại.
+  // Ch? d?ng ?nh tr?ng ??ng b?i ??ng. Kh?ng g?p ?nh CDN b?t ???c r?i r?c (d? l?n b?i kh?c).
+  let images = normalizeImages(fromPage, 'instagram');
+
+  // Carousel ch? hi?n ?nh ??u: b?m "Next" trong b?i ??ng ?? l?y n?t c?c ?nh c?n l?i.
   if (images.length <= 1) {
     const more = [];
     for (let i = 0; i < 20; i++) {
       const clicked = await page.evaluate(() => {
-        const btn = document.querySelector('button[aria-label="Next"], button[aria-label="Tiếp"], button[aria-label="Trang tiếp"]')
-          || [...document.querySelectorAll('button')].find((b) => /^(next|tiếp|trang tiếp)$/i.test((b.getAttribute('aria-label') || '').trim()));
+        const root = document.querySelector('main article') || document.querySelector('article') || document;
+        const btn = root.querySelector('button[aria-label="Next"], button[aria-label="Ti?p"], button[aria-label="Trang ti?p"]')
+          || [...root.querySelectorAll('button')].find((b) => /^(next|ti?p|trang ti?p|go to next slide)$/i.test((b.getAttribute('aria-label') || '').trim()))
+          || document.querySelector('button[aria-label="Next"]');
         if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
         btn.click();
         return true;
       }).catch(() => false);
       if (!clicked) break;
       await new Promise((r) => setTimeout(r, 900));
-      const now = await page.evaluate(() => [...document.querySelectorAll('article img, main img')]
-        .map((img) => ({ url: img.currentSrc || img.src, width: img.naturalWidth, height: img.naturalHeight }))
-        .filter((x) => /(cdninstagram|fbcdn)/i.test(x.url))).catch(() => []);
+      const now = await page.evaluate(() => {
+        const root = document.querySelector('main article') || document.querySelector('article') || document.querySelector('main');
+        const imgs = root ? [...root.querySelectorAll('img')] : [];
+        return imgs
+          .map((img) => ({ url: img.currentSrc || img.src, width: img.naturalWidth, height: img.naturalHeight }))
+          .filter((x) => /(cdninstagram|fbcdn)/i.test(x.url) && !/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(x.url));
+      }).catch(() => []);
       more.push(...now);
     }
-    images = normalizeImages([...fromPage, ...captured, ...more], 'instagram');
+    if (more.length) images = normalizeImages([...fromPage, ...more], 'instagram');
   }
+
+  // Fallback cu?i c?ng: ch? khi kh?ng tr?ch xu?t ???c g? t? b?i ??ng.
+  if (!images.length) images = normalizeImages(captured, 'instagram');
   return images;
 }
 

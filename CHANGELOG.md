@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.6.5 - 2026-12-05
+- Sửa Bước 0 Instagram: chỉ lấy ảnh đúng bài đăng đã dán (không gom nhầm ảnh từ bài khác/gợi ý); khi đọc carousel chỉ bấm Next trong bài đăng đó.
+- Bước 0 lấy ảnh Instagram: ẩn cửa sổ Chrome nền để không bật lên che màn hình tool.
+- Bước 0: sắp xếp ảnh theo thứ tự 1-2-3-4 từ trái sang phải, trên xuống dưới (không còn xếp kiểu cột 1 trên 2 dưới).
+
 ## v1.6.4 - 2026-12-05
 - Đồng bộ ghi chú khóa Bước 1 theo kiểu “Chưa mở: …” giống các bước 2, 3, 4.
 

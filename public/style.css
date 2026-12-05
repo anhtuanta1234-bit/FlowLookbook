@@ -345,9 +345,9 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 #socialStatus.err{color:var(--err)}
 #socialStatus.ok{color:var(--ok)}
 .social-toolbar{display:flex;align-items:center;gap:8px;margin:10px 0 0;flex-wrap:wrap}
-/* Cột kiểu masonry: ảnh giữ đúng tỉ lệ gốc, không cắt, không bóp méo. */
-.social-grid{column-width:200px;column-gap:12px;margin-top:12px}
-.social-card{break-inside:avoid;display:flex;flex-direction:column;width:100%;margin:0 0 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);overflow:hidden}
+/* Lưới trái→phải, trên→dưới theo thứ tự 1-2-3-4; ảnh giữ đúng tỉ lệ gốc. */
+.social-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-top:12px;align-items:start}
+.social-card{display:flex;flex-direction:column;width:100%;border:1px solid var(--line);border-radius:12px;background:var(--surface2);overflow:hidden}
 .social-card.imported{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))}
 .social-shot{position:relative;background:var(--bg2)}
 .social-shot img{display:block;width:100%;height:auto;cursor:zoom-in}
@@ -356,7 +356,7 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 .social-card .btn{margin:8px;align-self:stretch}
 .social-acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .social-acts .btn{flex:1;min-width:150px}
-@media(max-width:700px){.social-grid{column-width:150px}}
+@media(max-width:700px){.social-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));}}
 details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}
 details.adv summary{cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600}
 code{background:var(--surface3);padding:1px 6px;border-radius:6px;font-size:12px}
