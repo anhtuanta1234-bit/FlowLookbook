@@ -923,7 +923,16 @@ function buildCtl() {
   const p = S.p;
   if (S.stage === 4) { buildLogoCtl(p); return; }
   const k = PK[S.stage]; const T = STAGE_TEXT[S.stage]; const st = p[k];
-  $('#ctl').innerHTML = `
+  // Bước 0 chỉ hiện ở Bước 1: lấy ảnh từ link công khai rồi đưa thẳng vào ảnh đầu vào.
+  const step0 = S.stage === 1 ? `<div class="sec step0sec">
+      <h3>Bước 0 — Lấy ảnh từ link</h3>
+      <div class="step0row">
+        <span class="hint">Dán link bài đăng ảnh công khai TikTok / Instagram. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào Bước 1.</span>
+        <span class="grow"></span>
+        <button class="btn sm primary" data-act="socialopen" data-tip="Dán link bài đăng ảnh TikTok / Instagram, chọn ảnh rồi thêm thẳng vào Bước 1">Lấy ảnh từ link</button>
+      </div>
+    </div>` : '';
+  $('#ctl').innerHTML = `${step0}
     <div class="sec"><h3>${T.title}</h3><div class="slots" id="slots"></div><div class="hint" style="margin-top:8px">${T.hint}</div></div>
     <div class="sec pbox">
       <h3>${T.prompt}</h3>
@@ -1514,6 +1523,7 @@ async function act(b) {
   if (a === 'recrop') return recrop(g, f, b.dataset.sid);
   if (a === 'addimg') return pickFiles(true, (files) => addImages(files, g));
   if (a === 'changekoc') return kocDialog(true);
+  if (a === 'socialopen') return socialDialog();
 }
 
 // ---------- ảnh: chọn / kéo thả / dán ----------
@@ -1724,6 +1734,136 @@ async function kocDialog(selectMode) {
     const k = e.target.closest('.koc');
     if (k && selectMode && S.p) { await api('PATCH', `/api/projects/${S.p.id}`, { s2: { kocId: k.dataset.koc } }).catch(fail); m.close(); }
   };
+}
+
+// ---------- Bước 0: lấy ảnh từ link TikTok / Instagram ----------
+async function socialDialog() {
+  if (!S.p) return;
+  const state = { platform: 'instagram', sessionId: '', items: [] };
+  const m = modal(`<h3>Bước 0 — Lấy ảnh từ TikTok / Instagram</h3>
+    <div class="hint">Chỉ hỗ trợ <b>bài đăng ảnh công khai</b> (photo post / carousel). Video và reel sẽ được hỗ trợ ở bản sau. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào ảnh đầu vào Bước 1 — không qua khâu nén.</div>
+    <div class="social-form">
+      <div class="seg" id="socialPlatform" role="group" aria-label="Chọn nền tảng">
+        <button type="button" data-platform="instagram" class="on">Instagram</button>
+        <button type="button" data-platform="tiktok">TikTok</button>
+      </div>
+      <input id="socialUrl" type="url" placeholder="https://www.instagram.com/p/…" autocomplete="off" spellcheck="false" aria-label="Link bài đăng ảnh">
+      <button class="btn primary" id="socialFetch" type="button">Lấy ảnh</button>
+    </div>
+    <div class="hint" id="socialStatus" role="status" aria-live="polite">Dán link rồi bấm “Lấy ảnh”. Quá trình đọc trang có thể mất 10–30 giây.</div>
+    <div class="social-toolbar hidden" id="socialToolbar">
+      <span class="badge acc" id="socialCount"></span>
+      <span class="grow"></span>
+      <button class="btn sm" id="socialAll" type="button">Chọn tất cả</button>
+    </div>
+    <div class="social-grid" id="socialGrid"></div>
+    <div class="foot"><span class="hint" id="socialFoot" style="margin:0">Ảnh đã thêm sẽ hiện ngay trong Bước 1.</span><span class="grow"></span><button class="btn" id="socialDone" type="button">Xong</button></div>`);
+
+  const setStatus = (text, kind = '') => {
+    const el = m.el.querySelector('#socialStatus');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'hint' + (kind ? ' ' + kind : '');
+  };
+  const setPlatform = (v) => {
+    state.platform = v === 'tiktok' ? 'tiktok' : 'instagram';
+    m.el.querySelectorAll('#socialPlatform button').forEach((b) => b.classList.toggle('on', b.dataset.platform === state.platform));
+    const input = m.el.querySelector('#socialUrl');
+    if (input) input.placeholder = state.platform === 'instagram' ? 'https://www.instagram.com/p/…' : 'https://www.tiktok.com/@…/photo/…';
+  };
+  const updateBar = () => {
+    const bar = m.el.querySelector('#socialToolbar');
+    if (!bar) return;
+    bar.classList.toggle('hidden', !state.items.length);
+    const imported = state.items.filter((x) => x.imported).length;
+    const count = m.el.querySelector('#socialCount');
+    if (count) count.textContent = `${state.items.length} ảnh${imported ? ` · đã thêm ${imported}` : ''}`;
+    const all = m.el.querySelector('#socialAll');
+    if (all) {
+      all.disabled = !state.items.some((x) => !x.imported && !x.busy);
+      all.textContent = imported && imported === state.items.length ? 'Đã thêm tất cả' : 'Chọn tất cả';
+    }
+  };
+  const renderGrid = () => {
+    const grid = m.el.querySelector('#socialGrid');
+    if (!grid) return;
+    if (!state.sessionId || !state.items.length) { grid.innerHTML = ''; updateBar(); return; }
+    grid.innerHTML = state.items.map((it) => {
+      const src = `/api/social/image/${state.sessionId}/${it.index}`;
+      const dim = it.width && it.height ? `<span class="social-dim">${it.width}×${it.height}</span>` : '';
+      return `<div class="social-card${it.imported ? ' imported' : ''}">
+        <div class="social-shot"><img src="${src}" data-zoom="${src}" loading="lazy" decoding="async" alt="Ảnh ${it.index + 1} của bài đăng"><span class="social-no">${it.index + 1}</span></div>
+        ${dim}
+        <button class="btn sm ${it.imported ? '' : 'primary'}" type="button" data-social-pick="${it.index}" ${it.imported || it.busy ? 'disabled' : ''}>${it.imported ? `${I.check} Đã thêm` : it.busy ? 'Đang thêm…' : 'Chọn ảnh này'}</button>
+      </div>`;
+    }).join('');
+    grid.querySelectorAll('[data-social-pick]').forEach((b) => {
+      b.onclick = () => importIndexes([+b.dataset.socialPick]);
+    });
+    updateBar();
+  };
+  const importIndexes = async (list) => {
+    const todo = [...new Set(list)].filter((i) => {
+      const it = state.items.find((x) => x.index === i);
+      return it && !it.imported && !it.busy;
+    });
+    if (!todo.length || !state.sessionId) return;
+    todo.forEach((i) => { const it = state.items.find((x) => x.index === i); if (it) it.busy = true; });
+    renderGrid();
+    setStatus(`Đang tải ${todo.length} ảnh gốc về _tamanhgoc và thêm vào Bước 1…`);
+    try {
+      const r = await api('POST', `/api/projects/${S.p.id}/social/import`, { sessionId: state.sessionId, indexes: todo });
+      const ok = new Set(r.indexes || []);
+      for (const it of state.items) {
+        if (ok.has(it.index)) { it.imported = true; it.busy = false; }
+        else if (todo.includes(it.index)) it.busy = false;
+      }
+      if (r.project) { S.p = r.project; refresh(); }
+      const failed = r.failed || [];
+      setStatus(`Đã thêm ${r.added?.length || 0} ảnh vào Bước 1${failed.length ? `, ${failed.length} ảnh lỗi` : ''}. Ảnh gốc nằm trong ${r.folder || '_tamanhgoc'}.`, failed.length ? 'warn' : 'ok');
+      toast(`Đã thêm ${r.added?.length || 0} ảnh vào Bước 1.`, 'ok');
+    } catch (er) {
+      todo.forEach((i) => { const it = state.items.find((x) => x.index === i); if (it) it.busy = false; });
+      setStatus(er.message, 'err');
+      fail(er);
+    }
+    renderGrid();
+  };
+  const doFetch = async () => {
+    const url = m.el.querySelector('#socialUrl').value.trim();
+    if (!url) { setStatus('Dán link bài đăng trước đã.', 'warn'); return; }
+    const btn = m.el.querySelector('#socialFetch');
+    btn.disabled = true;
+    state.sessionId = ''; state.items = [];
+    renderGrid();
+    setStatus('Đang mở link và đọc ảnh… Có thể mất 10–30 giây.');
+    try {
+      const r = await api('POST', '/api/social/extract', { platform: state.platform, url });
+      state.sessionId = r.sessionId;
+      state.items = (r.images || []).map((x) => ({ index: x.index, width: x.width, height: x.height, imported: false, busy: false }));
+      setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” dưới từng ảnh, hoặc “Chọn tất cả”.`);
+      renderGrid();
+    } catch (er) {
+      setStatus(er.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  };
+
+  m.el.querySelectorAll('#socialPlatform button').forEach((b) => {
+    b.onclick = () => setPlatform(b.dataset.platform);
+  });
+  m.el.querySelector('#socialFetch').onclick = doFetch;
+  m.el.querySelector('#socialUrl').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doFetch(); } };
+  // Dán link là tự chọn đúng nền tảng, tránh tải nhầm.
+  m.el.querySelector('#socialUrl').oninput = (e) => {
+    const v = e.target.value;
+    if (/instagram\.com/i.test(v)) setPlatform('instagram');
+    else if (/tiktok\.com/i.test(v)) setPlatform('tiktok');
+  };
+  m.el.querySelector('#socialAll').onclick = () => importIndexes(state.items.filter((x) => !x.imported).map((x) => x.index));
+  m.el.querySelector('#socialDone').onclick = () => { m.close(); if (S.p) refresh(); };
+  setTimeout(() => m.el.querySelector('#socialUrl')?.focus(), 0);
 }
 
 // ---------- cài đặt ----------

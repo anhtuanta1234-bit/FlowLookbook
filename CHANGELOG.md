@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.5.8 - 2026-12-05
+- Thêm Bước 0: dán link bài đăng ảnh công khai TikTok / Instagram, xem trước lưới ảnh gốc đủ tỉ lệ, chọn ảnh rồi tải về thư mục `_tamanhgoc` và thêm thẳng vào Bước 1 (ảnh nhập cho Flow vẫn giữ đúng file gốc, không qua khâu nén).
+- Bước 0: TikTok lấy ảnh thẳng từ JSON có sẵn trong trang (user-agent điện thoại) nên không bị TikTok chặn/captcha bằng tab Chrome; chỉ mở tab Chrome của tool khi cần đọc thêm.
+- Bước 0: preview ảnh qua server proxy + validate host CDN TikTok/Instagram; chỉ nhận bài đăng ảnh công khai, chưa hỗ trợ video.
+
 ## v1.5.7 - 2026-12-05
 - Tải ảnh 2K ổn định hơn: mặc định chỉ tải 3 ảnh cùng lúc, tự đóng tab và dọn file tạm khi quá 120 giây, rồi thử lại có giãn cách thay vì treo.
 - Sửa lỗi dự án đứng ở Bước 4 không vào được “Tải hết ảnh về & Dọn dẹp”: dự án khác đang chờ Chọn ảnh Bước 4 không còn chặn, và số “đã dọn dẹp N dự án” đếm đúng.

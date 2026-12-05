@@ -334,6 +334,25 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 .koc img{width:92px;height:92px;object-fit:cover;border-radius:50%;border:3px solid transparent;display:block;transition:.12s}
 .koc:hover img{border-color:var(--accent)}.koc.sel img{border-color:var(--ok)}
 .koc span{display:block;font-size:11.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:4px 0}
+
+/* Bước 0 — lấy ảnh từ link TikTok / Instagram */
+.step0sec .step0row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.step0row .hint{flex:1;min-width:180px}
+.social-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 8px}
+.social-form #socialUrl{flex:1;min-width:240px}
+#socialStatus.err{color:var(--err)}
+#socialStatus.ok{color:var(--ok)}
+.social-toolbar{display:flex;align-items:center;gap:8px;margin:10px 0 0;flex-wrap:wrap}
+/* Cột kiểu masonry: ảnh giữ đúng tỉ lệ gốc, không cắt, không bóp méo. */
+.social-grid{column-width:200px;column-gap:12px;margin-top:12px}
+.social-card{break-inside:avoid;display:flex;flex-direction:column;width:100%;margin:0 0 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface2);overflow:hidden}
+.social-card.imported{border-color:color-mix(in srgb,var(--ok) 55%,var(--line))}
+.social-shot{position:relative;background:var(--bg2)}
+.social-shot img{display:block;width:100%;height:auto;cursor:zoom-in}
+.social-no{position:absolute;left:8px;top:8px;background:rgba(8,14,28,.72);color:#fff;font-size:11px;font-weight:600;padding:1px 8px;border-radius:99px}
+.social-dim{font-size:11px;color:var(--muted);padding:6px 8px 0;text-align:center}
+.social-card .btn{margin:8px;align-self:stretch}
+@media(max-width:700px){.social-grid{column-width:150px}}
 details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}
 details.adv summary{cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600}
 code{background:var(--surface3);padding:1px 6px;border-radius:6px;font-size:12px}

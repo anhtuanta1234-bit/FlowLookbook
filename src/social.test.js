@@ -1,0 +1,111 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const social = require('./social');
+// Hàm chỉ dùng Node built-in (fetch/JSON), không cần Chrome — unit test được.
+const { jsonScripts, collectTikTokPosts } = social;
+
+test('social: nhận đúng nền tảng từ link Instagram / TikTok', () => {
+  assert.equal(social.platformFromUrl('https://www.instagram.com/p/CabcDEF123/'), 'instagram');
+  assert.equal(social.platformFromUrl('https://instagram.com/reel/xyz/'), 'instagram');
+  assert.equal(social.platformFromUrl('https://www.tiktok.com/@shop/photo/7312345678901234567'), 'tiktok');
+  assert.equal(social.platformFromUrl('https://vt.tiktok.com/ZMabc/'), 'tiktok');
+  assert.equal(social.platformFromUrl('https://example.com/p/abc'), '');
+  assert.equal(social.platformFromUrl('khong-phai-link'), '');
+});
+
+test('social: chỉ tải ảnh từ CDN TikTok / Instagram, chặn http và host lạ', () => {
+  assert.equal(social.isAllowedImageUrl('https://p16-sign-va.tiktokcdn.com/tos-maliva-p-0068/abc.jpeg'), true);
+  assert.equal(social.isAllowedImageUrl('https://scontent-lax3-1.cdninstagram.com/v/t51.2885-15/abc.jpg'), true);
+  assert.equal(social.isAllowedImageUrl('http://p16-sign-va.tiktokcdn.com/abc.jpeg'), false);
+  assert.equal(social.isAllowedImageUrl('https://evil.example.com/abc.jpg'), false);
+  assert.equal(social.isAllowedImageUrl('https://cdninstagram.com.evil.com/abc.jpg'), false);
+});
+
+test('social: lọc ảnh giao diện, avatar; giữ ảnh bài đăng', () => {
+  const igPhoto = 'https://scontent-lax3-1.cdninstagram.com/v/t51.2885-15/abc.jpg?stp=dst-jpg';
+  const igAvatar = 'https://scontent-lax3-1.cdninstagram.com/v/t51.2885-19/avatar.jpg';
+  const ttPhoto = 'https://p16-sign-va.tiktokcdn.com/tos-maliva-p-0068/abc~tplv-obj:1080:1440.jpeg?x=1';
+  const ttAvatar = 'https://p16-sign-va.tiktokcdn.com/tos-maliva-avt-0068/avatar~c5_100x100.jpeg';
+  assert.equal(social.looksLikePhoto(igPhoto, 'instagram'), true);
+  assert.equal(social.looksLikePhoto(igAvatar, 'instagram'), false);
+  assert.equal(social.looksLikePhoto(ttPhoto, 'tiktok'), true);
+  assert.equal(social.looksLikePhoto(ttAvatar, 'tiktok'), false);
+  assert.equal(social.looksLikePhoto('https://scontent.cdninstagram.com/v/t51.2885-15/x.svg', 'instagram'), false);
+});
+
+test('social: đổi shortcode Instagram sang media id theo bảng 64 ký tự', () => {
+  assert.equal(social.shortcodeToMediaId('A'), '0');
+  assert.equal(social.shortcodeToMediaId('B'), '1');
+  assert.equal(social.shortcodeToMediaId('0'), '52');
+  assert.equal(social.shortcodeToMediaId('_'), '63');
+  assert.equal(social.shortcodeToMediaId('BA'), '64');
+  assert.equal(social.shortcodeToMediaId('BB'), '65');
+  assert.equal(social.shortcodeToMediaId('abc!'), '');
+  assert.equal(social.shortcodeFromUrl('https://www.instagram.com/p/CabcDEF123/?utm=1'), 'CabcDEF123');
+  assert.equal(social.shortcodeFromUrl('https://www.instagram.com/reel/XyZ_1/'), 'XyZ_1');
+});
+
+test('social: gộp ảnh bỏ trùng theo đường dẫn, giữ thứ tự và bỏ ảnh rác', () => {
+  const a = 'https://p16-sign-va.tiktokcdn.com/tos-maliva-p-0068/a.jpeg?sig=1';
+  const a2 = 'https://p16-sign-va.tiktokcdn.com/tos-maliva-p-0068/a.jpeg?sig=2';
+  const b = 'https://p16-sign-va.tiktokcdn.com/tos-maliva-p-0068/b.jpeg';
+  const list = social.normalizeImages([
+    { url: a, width: 1080, height: 1440 },
+    { url: a2 },
+    { url: b },
+    { url: 'https://p16-sign-va.tiktokcdn.com/tos-maliva-avt-0068/avatar.jpeg' },
+    { url: 'https://evil.example.com/x.jpeg' },
+  ], 'tiktok');
+  assert.equal(list.length, 2);
+  assert.equal(list[0].url, a);
+  assert.equal(list[0].width, 1080);
+  assert.equal(list[1].url, b);
+});
+
+test('social: phiên lấy ảnh giữ URL ở server và hết hạn theo thời gian', () => {
+  try {
+    social._test.sessions.clear();
+    const id = social.createSession('instagram', 'https://www.instagram.com/p/abc/', [
+      { url: 'https://scontent.cdninstagram.com/v/t51.2885-15/a.jpg', width: 1080, height: 1350 },
+    ]);
+    assert.match(id, /^[a-f0-9]{24}$/);
+    const s = social.getSession(id);
+    assert.ok(s);
+    assert.equal(s.platform, 'instagram');
+    assert.equal(s.images.length, 1);
+    assert.equal(social.TAM_DIRNAME, '_tamanhgoc');
+    assert.equal(social.extToMime('jpg'), 'image/jpeg');
+    assert.equal(social.extToMime('webp'), 'image/webp');
+    s.at = Date.now() - 31 * 60 * 1000;
+    assert.equal(social.getSession(id), null);
+  } finally {
+    social._test.sessions.clear();
+  }
+});
+
+test('social: parser TikTok đọc đúng script JSON chứa ảnh bài đăng', () => {
+  const apiData = JSON.stringify({
+    videoDetail: { statusCode: 0, statusMessage: '', itemInfo: { itemStruct: { id: '7654653842449009941', imagePost: { images: [{ imageURL: { urlList: ['https://p16-common-sign.tiktokcdn.com/tos-a/img.jpeg?x=1'] }, imageWidth: 1024, imageHeight: 1536 }] } } } },
+  });
+  const html = [
+    '<html><head></head><body>',
+    '<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">' + JSON.stringify({ __DEFAULT_SCOPE__: { webapp: { itemStruct: { imagePost: { images: [{ imageURL: { urlList: ['https://p16-common-sign.tiktokcdn.com/tos-a/img2.jpeg?x=2'] }, imageWidth: 512, imageHeight: 768 }] } } } } }) + '</script>',
+    '<script id="api-data" type="application/json">' + apiData + '</script>',
+    '<script id="notjson" type="application/javascript">var x = 1;</script>',
+    '</body></html>',
+  ].join('');
+  const scripts = jsonScripts(html);
+  assert.equal(scripts.length, 2);
+  const posts = [];
+  for (const j of scripts) collectTikTokPosts(j, posts);
+  assert.equal(posts.length, 2);
+  const imgs = social.normalizeImages(posts.flatMap((p) => {
+    const arr = [];
+    for (const im of p.images || []) arr.push({ url: im?.imageURL?.urlList?.[0] || im?.imageURL?.url_list?.[0] || im?.image, width: im.imageWidth, height: im.imageHeight });
+    return arr;
+  }), 'tiktok');
+  assert.equal(imgs.length, 2);
+  assert.equal(imgs.filter((x) => x.width === 1024).length, 1);
+  assert.equal(imgs.filter((x) => x.width === 512).length, 1);
+  assert.ok(imgs.some((x) => x.url.startsWith('https://p16-common-sign.tiktokcdn.com/')));
+});

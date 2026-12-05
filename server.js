@@ -11,6 +11,7 @@ const { viToEn } = require('./src/translate');
 const flow = require('./src/flow');
 const firefly = require('./src/firefly');
 const telegram = require('./src/telegram');
+const social = require('./src/social');
 const { sceneNo, sceneFileBase, logoSceneDone, nextLogoScene } = require('./src/logo-order');
 
 const PORT = Number(process.env.PORT) || 4177;
@@ -106,6 +107,87 @@ app.get('/files/p/:id/:file', (req, res) => {
   const p = store.assetPath(req.params.id, req.params.file);
   if (!fs.existsSync(p)) return res.sendStatus(404);
   res.sendFile(p);
+});
+
+// ---------- Bước 0: lấy ảnh từ link TikTok / Instagram ----------
+// TikTok: đọc thẳng HTML (có sẵn trong JSON) hoặc qua tab Chrome. Instagram: qua tab Chrome.
+// Giữ URL ảnh ở server; giao diện chỉ nhận sessionId, không nhận URL lạ để tránh SSRF.
+app.post('/api/social/extract', async (req, res) => {
+  const platform = String(req.body?.platform || '').toLowerCase();
+  const url = String(req.body?.url || '').trim();
+  if (!['instagram', 'tiktok'].includes(platform)) {
+    return res.status(400).json({ error: 'Hãy chọn Instagram hoặc TikTok.' });
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    return res.status(400).json({ error: 'Dán link bài đăng (bắt đầu bằng https://) rồi bấm “Lấy ảnh”.' });
+  }
+  const detected = social.platformFromUrl(url);
+  if (!detected) {
+    return res.status(400).json({ error: 'Link này không phải Instagram hoặc TikTok. Hãy dán link bài đăng công khai.' });
+  }
+  if (detected !== platform) {
+    return res.status(400).json({ error: `Link này là ${detected === 'instagram' ? 'Instagram' : 'TikTok'}. Hãy chọn đúng nền tảng ở phía trên rồi thử lại.` });
+  }
+  try {
+    const images = await social.extract(platform, url);
+    const sessionId = social.createSession(platform, url, images);
+    res.json({
+      sessionId,
+      platform,
+      count: images.length,
+      images: images.map((im, index) => ({ index, width: im.width, height: im.height })),
+    });
+  } catch (e) {
+    res.status(400).json({ error: e.message || 'Không lấy được ảnh từ link này.' });
+  }
+});
+
+// Xem trước ảnh: server tải hộ với Referer/UA đúng để CDN TikTok/Instagram không chặn.
+app.get('/api/social/image/:sid/:index', async (req, res) => {
+  try {
+    const got = await social.readImage(req.params.sid, req.params.index);
+    res.set('Cache-Control', 'private, max-age=1800');
+    res.type(social.extToMime(got.ext)).send(got.buffer);
+  } catch (e) {
+    res.status(e.code || 404).json({ error: e.message || 'Không tải được ảnh xem trước.' });
+  }
+});
+
+// Tải ảnh đã chọn về output/<dự án>/_tamanhgoc/ rồi thêm vào ảnh đầu vào Bước 1.
+app.post('/api/projects/:id/social/import', async (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  const sessionId = String(req.body?.sessionId || '');
+  const indexes = Array.isArray(req.body?.indexes)
+    ? req.body.indexes.map(Number).filter((n) => Number.isInteger(n) && n >= 0)
+    : [];
+  try {
+    const prepared = await social.prepareProjectImages(p, sessionId, indexes);
+    const out = await writeLock.run(() => {
+      const fresh = store.load(req.params.id);
+      if (!fresh) return { code: 404 };
+      const added = [];
+      for (const it of prepared.items) {
+        const file = store.saveAsset(fresh.id, it.buffer, it.ext);
+        fresh.s1.inputs.push(file);
+        added.push(file);
+      }
+      delete fresh.cleaned; // có ảnh mới → Bước 3 có dữ liệu mới
+      pushProject(fresh);
+      return { p: fresh, added };
+    });
+    if (out.code) return res.status(out.code).json({ error: 'Dự án không còn tồn tại.' });
+    res.json({
+      project: out.p,
+      added: out.added,
+      indexes: prepared.items.map((it) => it.index),
+      failed: prepared.errors.map((er) => ({ index: er.index, error: er.error })),
+      folder: social.TAM_DIRNAME,
+    });
+  } catch (e) {
+    res.status(e.code || 400).json({ error: e.message || 'Không thêm được ảnh vào Bước 1.' });
+  }
 });
 
 // ---------- SSE: đẩy cập nhật dự án tới giao diện ----------
