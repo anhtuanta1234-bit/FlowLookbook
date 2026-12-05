@@ -615,7 +615,7 @@ function renderMain() {
       <div class="grow"></div>
       <button class="btn sm" data-act="openout" data-tip="Mở thư mục chứa ảnh 2K của sản phẩm này">${I.folder} Mở thư mục kết quả</button>
     </div>
-    <div class="ws"><section class="pane" id="ctl"></section><section class="pane" id="resPane"></section></div>`;
+    <div class="ws${S.socialTab ? ' social-mode' : ''}"><section class="pane" id="ctl"></section><section class="pane" id="resPane"></section></div>`;
   $('#pname').onchange = async (e) => {
     const name = e.target.value.trim();
     if (!name || name === p.name) return;

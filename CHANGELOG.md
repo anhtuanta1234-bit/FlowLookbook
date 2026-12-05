@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.6.2 - 2026-12-05
+- Bước 0 hiển thị 1 khung rộng toàn bộ (không chia 2 cột), dễ xem và chọn ảnh.
+
 ## v1.6.1 - 2026-12-05
 - Bước 0 giờ là một tab riêng trên thanh các bước, đứng trước “Tách trang phục”; bấm tab để mở ô dán link và lưới ảnh.
 - Sửa lỗi Bước 0 bấm “Lấy ảnh từ link” không phản hồi: hiện đầy đủ ô dán link, nút “Lấy ảnh” và lưới ảnh.
