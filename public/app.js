@@ -1737,62 +1737,45 @@ async function kocDialog(selectMode) {
 }
 
 // ---------- Bước 0: lấy ảnh từ link TikTok / Instagram ----------
-async function socialDialog() {
-  if (!S.p) return;
+function socialCtl() {
   const state = { platform: 'instagram', sessionId: '', items: [] };
-  const m = modal(`<h3>Bước 0 — Lấy ảnh từ TikTok / Instagram</h3>
-    <div class="hint">Chỉ hỗ trợ <b>bài đăng ảnh công khai</b> (photo post / carousel). Video và reel sẽ được hỗ trợ ở bản sau. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào ảnh đầu vào Bước 1 — không qua khâu nén.</div>
-    <div class="social-form">
-      <div class="seg" id="socialPlatform" role="group" aria-label="Chọn nền tảng">
-        <button type="button" data-platform="instagram" class="on">Instagram</button>
-        <button type="button" data-platform="tiktok">TikTok</button>
-      </div>
-      <input id="socialUrl" type="url" placeholder="https://www.instagram.com/p/…" autocomplete="off" spellcheck="false" aria-label="Link bài đăng ảnh">
-      <button class="btn primary" id="socialFetch" type="button">Lấy ảnh</button>
-    </div>
-    <div class="hint" id="socialStatus" role="status" aria-live="polite">Dán link rồi bấm “Lấy ảnh”. Quá trình đọc trang có thể mất 10–30 giây.</div>
-    <div class="social-toolbar hidden" id="socialToolbar">
-      <span class="badge acc" id="socialCount"></span>
-      <span class="grow"></span>
-      <button class="btn sm" id="socialAll" type="button">Chọn tất cả</button>
-    </div>
-    <div class="social-grid" id="socialGrid"></div>
-    <div class="social-acts" id="socialActs" hidden>
-      <button class="btn primary" id="socialPickAll" type="button">Chọn tất cả</button>
-      <button class="btn outline" id="socialTo3" type="button">Đưa sang Bước 3</button>
-    </div>
-    <div class="foot"><span class="hint" id="socialFoot" style="margin:0">Ảnh đã thêm sẽ hiện ngay trong Bước 1.</span><span class="grow"></span><button class="btn" id="socialDone" type="button">Xong</button></div>`);
-
   const setStatus = (text, kind = '') => {
-    const el = m.el.querySelector('#socialStatus');
+    const el = document.getElementById('socialStatus');
     if (!el) return;
     el.textContent = text;
     el.className = 'hint' + (kind ? ' ' + kind : '');
   };
   const setPlatform = (v) => {
     state.platform = v === 'tiktok' ? 'tiktok' : 'instagram';
-    m.el.querySelectorAll('#socialPlatform button').forEach((b) => b.classList.toggle('on', b.dataset.platform === state.platform));
-    const input = m.el.querySelector('#socialUrl');
+    document.querySelectorAll('#socialPlatform button').forEach((b) => b.classList.toggle('on', b.dataset.platform === state.platform));
+    const input = document.getElementById('socialUrl');
     if (input) input.placeholder = state.platform === 'instagram' ? 'https://www.instagram.com/p/…' : 'https://www.tiktok.com/@…/photo/…';
   };
   const updateBar = () => {
-    const bar = m.el.querySelector('#socialToolbar');
+    const bar = document.getElementById('socialToolbar');
     if (!bar) return;
     bar.classList.toggle('hidden', !state.items.length);
     const imported = state.items.filter((x) => x.imported).length;
-    const count = m.el.querySelector('#socialCount');
+    const count = document.getElementById('socialCount');
     if (count) count.textContent = `${state.items.length} ảnh${imported ? ` · đã thêm ${imported}` : ''}`;
-    const all = m.el.querySelector('#socialAll');
+    const all = document.getElementById('socialAll');
     if (all) {
       all.disabled = !state.items.some((x) => !x.imported && !x.busy);
       all.textContent = imported && imported === state.items.length ? 'Đã thêm tất cả' : 'Chọn tất cả';
     }
   };
   const renderGrid = () => {
-    const grid = m.el.querySelector('#socialGrid');
+    const grid = document.getElementById('socialGrid');
     if (!grid) return;
-    const acts = m.el.querySelector('#socialActs');
-    if (acts) acts.classList.toggle('hidden', !state.items.length);
+    const acts = document.getElementById('socialActs');
+    // Hiện/ẩn 2 nút “Chọn tất cả” / “Đưa sang Bước 3” dựa trên dữ liệu
+    if (acts) {
+      if (state.items.length === 0) {
+        acts.classList.add('hidden');
+      } else {
+        acts.classList.remove('hidden');
+      }
+    }
     if (!state.sessionId || !state.items.length) { grid.innerHTML = ''; updateBar(); return; }
     grid.innerHTML = state.items.map((it) => {
       const src = `/api/social/image/${state.sessionId}/${it.index}`;
@@ -1836,9 +1819,9 @@ async function socialDialog() {
     renderGrid();
   };
   const doFetch = async () => {
-    const url = m.el.querySelector('#socialUrl').value.trim();
+    const url = document.getElementById('socialUrl').value.trim();
     if (!url) { setStatus('Dán link bài đăng trước đã.', 'warn'); return; }
-    const btn = m.el.querySelector('#socialFetch');
+    const btn = document.getElementById('socialFetch');
     btn.disabled = true;
     state.sessionId = ''; state.items = [];
     renderGrid();
@@ -1855,22 +1838,26 @@ async function socialDialog() {
       btn.disabled = false;
     }
   };
-
-  m.el.querySelectorAll('#socialPlatform button').forEach((b) => {
+  document.querySelectorAll('#socialPlatform button').forEach((b) => {
     b.onclick = () => setPlatform(b.dataset.platform);
   });
-  m.el.querySelector('#socialFetch').onclick = doFetch;
-  m.el.querySelector('#socialUrl').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doFetch(); } };
-  // Dán link là tự chọn đúng nền tảng, tránh tải nhầm.
-  m.el.querySelector('#socialUrl').oninput = (e) => {
-    const v = e.target.value;
-    if (/instagram\.com/i.test(v)) setPlatform('instagram');
-    else if (/tiktok\.com/i.test(v)) setPlatform('tiktok');
-  };
-  m.el.querySelector('#socialAll').onclick = () => importIndexes(state.items.filter((x) => !x.imported).map((x) => x.index));
-  m.el.querySelector('#socialPickAll').onclick = () => importIndexes(state.items.filter((x) => !x.imported).map((x) => x.index));
-  // “Đưa sang Bước 3”: thêm ảnh đã chọn vào Bước 1 (mặc định luồng chính) rồi chuyển thẳng sang Bước 3.
-  m.el.querySelector('#socialTo3').onclick = async () => {
+  const fetchBtn = document.getElementById('socialFetch');
+  if (fetchBtn) fetchBtn.onclick = doFetch;
+  const urlEl = document.getElementById('socialUrl');
+  if (urlEl) {
+    urlEl.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doFetch(); } };
+    urlEl.oninput = (e) => {
+      const v = e.target.value;
+      if (/instagram\.com/i.test(v)) setPlatform('instagram');
+      else if (/tiktok\.com/i.test(v)) setPlatform('tiktok');
+    };
+  }
+  const allBtn = document.getElementById('socialAll');
+  if (allBtn) allBtn.onclick = () => importIndexes(state.items.filter((x) => !x.imported).map((x) => x.index));
+  const pickAllBtn = document.getElementById('socialPickAll');
+  if (pickAllBtn) pickAllBtn.onclick = () => importIndexes(state.items.filter((x) => !x.imported).map((x) => x.index));
+  const to3Btn = document.getElementById('socialTo3');
+  if (to3Btn) to3Btn.onclick = async () => {
     const todo = state.items.filter((x) => !x.imported).map((x) => x.index);
     if (!todo.length) { toast('Chưa có ảnh nào để đưa sang Bước 3.', 'ok'); return; }
     const r = await api('POST', `/api/projects/${S.p.id}/social/import`, { sessionId: state.sessionId, indexes: todo });
@@ -1881,8 +1868,6 @@ async function socialDialog() {
     S.stage = 3;
     renderMain();
   };
-  m.el.querySelector('#socialDone').onclick = () => { m.close(); if (S.p) refresh(); };
-  setTimeout(() => m.el.querySelector('#socialUrl')?.focus(), 0);
 }
 
 // ---------- cài đặt ----------

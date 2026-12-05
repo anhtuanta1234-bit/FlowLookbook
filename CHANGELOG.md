@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.5.10 - 2026-12-05
+Bản cập nhật 1.5.10.
+
 ## v1.5.9 - 2026-12-05
 - Bước 0: thêm nút “Chọn tất cả” riêng dưới lưới ảnh (bên cạnh nút chọn từng ảnh) để chọn + thêm toàn bộ ảnh vào Bước 1.
 - Bước 0: thêm nút “Đưa sang Bước 3” dưới lưới ảnh: thêm ảnh đã chọn vào Bước 1 rồi chuyển thẳng sang Bước 3.

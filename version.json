@@ -1,5 +1,5 @@
 {
-  "version": "1.5.9",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.5.9/Flow.Lookbook.Setup.1.5.9.exe",
-  "notes": "- Bước 0: thêm nút “Chọn tất cả” riêng dưới lưới ảnh (bên cạnh nút chọn từng ảnh) để chọn + thêm toàn bộ ảnh vào Bước 1.\n- Bước 0: thêm nút “Đưa sang Bước 3” dưới lưới ảnh: thêm ảnh đã chọn vào Bước 1 rồi chuyển thẳng sang Bước 3.\n- Bước 0: hành vi mặc định vẫn về Bước 1 sau khi thêm ảnh."
+  "version": "1.5.10",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.5.10/Flow.Lookbook.Setup.1.5.10.exe",
+  "notes": "Bản cập nhật 1.5.10."
 }
