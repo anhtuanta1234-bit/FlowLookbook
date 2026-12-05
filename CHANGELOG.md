@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.6.8 - 2026-12-05
+- Sửa triệt để Bước 0 Instagram: chỉ lấy ảnh của đúng bài đăng đã dán; bỏ fallback CDN rải rác; lọc ảnh thuộc link bài khác (kể cả dạng /username/p/...).
+- Sửa Bước 0 Instagram carousel: bấm nút Tiếp để lấy đủ ảnh (trước đó selector bị lỗi ký tự nên không bấm được) và lọc avatar profile (t51.*-19).
+
 ## v1.6.7 - 2026-12-05
 - Sửa triệt để Bước 0 Instagram: chỉ lấy ảnh của đúng bài đăng đã dán; bỏ fallback CDN rải rác và bỏ qua ảnh nằm trong link bài khác (phần “Xem thêm bài viết”).
 

@@ -230,7 +230,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
     }
     function addMedia(m) {
       if (!m || typeof m !== 'object') return;
-      // B? slide video: B??c 0 ch? nh?n ?nh.
+      // Bỏ slide video: Bước 0 chỉ nhận ảnh.
       const type = m.media_type ?? m.mediaType ?? m.__typename;
       if (type === 2 || type === '2' || /Video/i.test(String(type || '')) || m.is_video === true) return;
       const iv = m.image_versions2?.candidates || m.image_versions?.candidates || m.display_resources;
@@ -273,16 +273,16 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
       for (const img of imgs) {
         const s = img.currentSrc || img.src || '';
         if (!/(cdninstagram|fbcdn)/i.test(s)) continue;
-        if (/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(s)) continue;
+        if (/t51\.[^/]+-19\/|s150x150|s100x100|profile_pic|_s150x150_/i.test(s)) continue;
         const w = img.naturalWidth || img.width || 0;
         const h = img.naturalHeight || img.height || 0;
-        if (w && h && Math.max(w, h) < 200) continue; // b? icon/thumbnail
-        // B? ?nh thu?c b?i ??ng KH?C (ph?n "Xem th?m b?i vi?t" / g?i ?).
+        if (w && h && Math.max(w, h) < 200) continue; // bỏ icon/thumbnail
+        // Bỏ ảnh thuộc bài đăng KHÁC (phần "Xem thêm bài viết" / gợi ý).
         const a = img.closest('a[href]');
         const href = a?.getAttribute('href') || '';
         const postMatch = href.match(/\/(p|reel|reels|tv)\/([^/?#]+)/);
         if (postMatch) {
-          // ?nh thu?c b?i kh?c (vd /username/p/OTHER/) => b? qua.
+          // Ảnh thuộc bài khác (vd /username/p/OTHER/) => bỏ qua.
           if (!code || postMatch[2] !== code) continue;
         }
         picked.push({ url: s, width: w, height: h });
@@ -290,7 +290,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
       return picked;
     }
 
-    // 1) API n?i b? c?a Instagram, g?i ngay trong trang ?? c? cookie/session.
+    // 1) API nội bộ của Instagram, gọi ngay trong trang để có cookie/session.
     if (mediaId) {
       try {
         const r = await fetch('/api/v1/media/' + mediaId + '/info/', {
@@ -303,7 +303,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
         }
       } catch (_) {}
     }
-    // 2) JSON server render s?n trong trang.
+    // 2) JSON server render sẵn trong trang.
     if (!out.length) {
       const scripts = [...document.querySelectorAll('script[type="application/json"]')];
       for (const el of scripts) {
@@ -313,25 +313,25 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
         try { collect(JSON.parse(t), 0, false); } catch (_) {}
       }
     }
-    // 3) DOM: ch? l?y ?nh trong v?ng b?i ??ng ch?nh (kh?ng l?y g?i ?/b?i kh?c).
+    // 3) DOM: chỉ lấy ảnh trong vùng bài đăng chính (không lấy gợi ý/bài khác).
     if (!out.length) {
       for (const it of pickDomImages()) push(it.url, it.width, it.height);
     }
     return out;
   }, { code, mediaId });
 
-  // Ch? d?ng ?nh tr?ng ??ng b?i ??ng. Kh?ng g?p ?nh CDN b?t ???c r?i r?c (d? l?n b?i kh?c).
+  // Chỉ dùng ảnh trúng đúng bài đăng. Không gộp ảnh CDN bắt được rải rác (dễ lẫn bài khác).
   let images = normalizeImages(fromPage, 'instagram');
 
-  // Carousel ch? hi?n ?nh ??u: b?m "Next" trong b?i ??ng ?? l?y n?t c?c ?nh c?n l?i.
-  if (images.length <= 1) {
+  // Carousel: bấm "Next" trong bài đăng để lấy nốt các ảnh còn lại (kể cả khi đã thấy >1 ảnh).
+  {
     const more = [];
     for (let i = 0; i < 20; i++) {
       const clicked = await page.evaluate((code) => {
         const byLink = code ? document.querySelector(`main article a[href*="/p/${code}/"]`) : null;
         const root = byLink?.closest('article') || document.querySelector('main article') || document.querySelector('article') || document;
-        const btn = root.querySelector('button[aria-label="Next"], button[aria-label="Ti?p"], button[aria-label="Trang ti?p"]')
-          || [...root.querySelectorAll('button')].find((b) => /^(next|ti?p|trang ti?p|go to next slide)$/i.test((b.getAttribute('aria-label') || '').trim()))
+        const btn = root.querySelector('button[aria-label="Next"], button[aria-label="Tiếp"], button[aria-label="Trang tiếp"]')
+          || [...root.querySelectorAll('button')].find((b) => /^(next|tiếp|trang tiếp|go to next slide)$/i.test((b.getAttribute('aria-label') || '').trim()))
           || root.querySelector('[aria-label="Next"]');
         if (!btn || btn.disabled || btn.getAttribute('aria-disabled') === 'true') return false;
         btn.click();
@@ -347,7 +347,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
         for (const img of imgs) {
           const s = img.currentSrc || img.src || '';
           if (!/(cdninstagram|fbcdn)/i.test(s)) continue;
-          if (/t51\.2885-19|s150x150|s100x100|profile_pic/i.test(s)) continue;
+          if (/t51\.[^/]+-19\/|s150x150|s100x100|profile_pic|_s150x150_/i.test(s)) continue;
           const w = img.naturalWidth || img.width || 0;
           const h = img.naturalHeight || img.height || 0;
           if (w && h && Math.max(w, h) < 200) continue;
@@ -355,7 +355,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
           const href = a?.getAttribute('href') || '';
           const postMatch = href.match(/\/(p|reel|reels|tv)\/([^/?#]+)/);
           if (postMatch) {
-            // ?nh thu?c b?i kh?c (vd /username/p/OTHER/) => b? qua.
+            // Ảnh thuộc bài khác (vd /username/p/OTHER/) => bỏ qua.
             if (!code || postMatch[2] !== code) continue;
           }
           picked.push({ url: s, width: w, height: h });
@@ -367,7 +367,7 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
     if (more.length) images = normalizeImages([...fromPage, ...more], 'instagram');
   }
 
-  // Tuy?t ??i kh?ng l?y ?nh CDN r?i r?c c?a trang (d? l?n b?i kh?c). Kh?ng c? k?t qu? th? ?? caller b?o l?i.
+  // Tuyệt đối không lấy ảnh CDN rải rác của trang (dễ lẫn bài khác). Không có kết quả thì để caller báo lỗi.
   return images;
 }
 
