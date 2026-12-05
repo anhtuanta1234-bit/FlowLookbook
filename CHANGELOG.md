@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.7.2 - 2026-12-05
+- Khôi phục khung/bố cục Bước 3 về như phiên bản 1.6.10 (sửa lỗi giao diện Bước 3 bị sai ở bản 1.7.1).
+
 ## v1.7.1 - 2026-12-05
 - Sửa Bước 0: sau khi đưa ảnh vào dự án sẽ tự dọn thư mục tạm `_tamanhgoc`, tránh tình trạng có dự án còn sót thư mục tạm có dự án không.
 - Bước 0 nút “Đưa sang Bước 3”: đưa ảnh vào đúng cột “Các cảnh người thật” (Ảnh 2 = ảnh cảnh) ở Bước 3, rồi chuyển sang Bước 3.

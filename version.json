@@ -1,5 +1,5 @@
 {
-  "version": "1.7.1",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.7.1/Flow.Lookbook.Setup.1.7.1.exe",
-  "notes": "- Sửa Bước 0: sau khi đưa ảnh vào dự án sẽ tự dọn thư mục tạm `_tamanhgoc`, tránh tình trạng có dự án còn sót thư mục tạm có dự án không.\n- Bước 0 nút “Đưa sang Bước 3”: đưa ảnh vào đúng cột “Các cảnh người thật” (Ảnh 2 = ảnh cảnh) ở Bước 3, rồi chuyển sang Bước 3.\n- Bước 3: nút xóa cảnh luôn hoạt động (kể cả khi đang chạy/đang lấy 2K/lỗi) và sẽ dừng + đóng tab cảnh đó trước khi xóa.\n- Bước 3: thêm nút “Chọn nhiều” cho từng cảnh để chọn từ 2 ảnh trở lên trong cùng cảnh; vẫn tải/lưu 2K và dọn dẹp bình thường.\n- Bước 3: lượt chạy mới nhất hiển thị trước, và khi chọn ảnh ở lượt cũ thì lượt đó được đưa lên đầu để dễ nhìn."
+  "version": "1.7.2",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.7.2/Flow.Lookbook.Setup.1.7.2.exe",
+  "notes": "- Khôi phục khung/bố cục Bước 3 về như phiên bản 1.6.10 (sửa lỗi giao diện Bước 3 bị sai ở bản 1.7.1)."
 }

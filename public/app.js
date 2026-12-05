@@ -1053,78 +1053,82 @@ async function ensureTranslated(k) {
 // ---------- kết quả bên phải ----------
 function runsHtml(runs, ctx) {
   if (!runs?.length) return '<div class="hint">Chưa chạy lượt nào.</div>';
-  const chosenSet = new Set((ctx.chosens || []).map((c) => c.runId + '::' + c.imageId));
-  const isChosen = (r, im) => chosenSet.size ? chosenSet.has(r.id + '::' + im.id) : (r.chosen === im.id);
-  // Đưa lượt có ảnh đã chọn lên đầu để dễ thấy.
-  const ordered = [...runs];
-  const chosenIdx = ordered.findIndex((r) => r && ((r.images || []).some((im) => isChosen(r, im)) || r.chosen));
-  if (chosenIdx > 0) { const [cr] = ordered.splice(chosenIdx, 1); ordered.unshift(cr); }
-  runs = ordered;
   const N = S.cfg.imagesPerRun || 4;
-  const tile = (r, im, ix) => {
-    const picked = isChosen(r, im);
-    return `
-        <div class="rc ${picked ? 'chosen' : ''}" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" data-img="${im.id}">
+  const tile = (r, im, ix) => `
+        <div class="rc ${r.chosen === im.id ? 'chosen' : ''}" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" data-img="${im.id}">
           <img src="${imgUrl(im.file)}" data-zoom="${imgUrl(im.file)}" loading="lazy" decoding="async" alt="Kết quả ${ix + 1} trong ${N} ảnh (bấm để phóng to)">
-          ${picked ? `<span class="tag">${I.check}Đã chọn</span>` : ''}
+          ${r.chosen === im.id ? `<span class="tag">${I.check}Đã chọn</span>` : ''}
           <div class="rc-act">
             <button class="tb" data-tip="Làm lại: tạo thêm ảnh giống ảnh này (Flow lấy mẫu tương tự)" aria-label="Làm lại từ ảnh này" data-act="rerun">${I.redo}<span>Làm lại</span></button>
-            ${picked
-      ? `<button class="tb ok on" aria-pressed="true" data-act="unapprove" data-tip="${ctx.multiPick ? 'Bấm để bỏ chọn ảnh này (chế độ chọn nhiều)' : 'Đang chọn ảnh này. Bấm lần nữa để bỏ chọn'}" aria-label="Bỏ chọn ảnh này">${I.checkFill}<span>Đã chọn</span></button>`
-      : `<button class="tb ok" aria-pressed="false" data-tip="${ctx.multiPick ? 'Chọn thêm ảnh này (chế độ chọn nhiều)' : 'Chọn ảnh này để dùng cho bước tiếp theo'}" aria-label="Chọn ảnh này" data-act="approve">${I.circle}<span>Chọn</span></button>`}
+            ${r.chosen === im.id
+    ? `<button class="tb ok on" aria-pressed="true" data-act="unapprove" data-tip="Đang chọn ảnh này. Bấm lần nữa để bỏ chọn" aria-label="Bỏ chọn ảnh này">${I.checkFill}<span>Đã chọn</span></button>`
+    : `<button class="tb ok" aria-pressed="false" data-tip="Chọn ảnh này để dùng cho bước tiếp theo" aria-label="Chọn ảnh này" data-act="approve">${I.circle}<span>Chọn</span></button>`}
           </div>
         </div>`;
+  // ô đang tạo: nền mờ chuyển động + phần trăm, giống Flow
+  const ph = (r, i) => {
+    const queued = r.status === 'queued'; const snip = (r.promptEn || '').trim().slice(0, 18);
+    return `<div class="rc ph" data-run="${r.id}" data-i="${i}" aria-label="Đang tạo ảnh ${i + 1}">
+        <div class="phimg">
+          <div class="phbg"></div>
+          <div class="phtop">${I.image}<span class="phpct">${queued ? '' : (r.tiles?.[i] ?? 0) + '%'}</span></div>
+          ${queued ? `<div class="phq">${esc(S.flow.paused ? 'Tool đang TẠM DỪNG vì Flow cảnh báo. Lượt này chưa chạy. Bấm “Tiếp tục chạy” ở thanh phía trên khi bạn thấy tài khoản ổn.' : (r.note || 'Đang xếp hàng…'))}</div>` : ''}
+          <div class="phbot"><span class="phtxt">${esc(snip)}${snip ? '…' : ''}</span>${I.redo}</div>
+        </div>
+        <div class="rc-act"></div>
+      </div>`;
   };
-  return runs.map((r, i) => {
-    const n = runs.length - i;
-    const imgs = (r.images || []).map((im, ix) => tile(r, im, ix));
-    const pending = (r.status === 'running' || r.status === 'queued') ? Math.max(0, N - r.images.length) : 0;
-    const sk = Array.from({ length: pending }).map((_, k) => `<div class="rsk" aria-label="Đang tạo ảnh ${r.images.length + k + 1} trong ${N}">${skSvg}${r.status === 'running' ? `<span class="rskn">ảnh ${r.images.length + k + 1}/${N}</span>` : ''}</div>`).join('');
-    const err = r.status === 'error' ? `<div class="badge err" data-tip="${esc(r.error)}">lỗi</div>` : r.status === 'stopped' ? '<span class="badge">đã dừng</span>' : '';
-    const retryRun = r.status === 'stopped' ? `<button class="btn sm" data-act="retryrun" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" data-tip="Chạy lại lượt này">Chạy lại lượt</button>` : '';
-    return `<div class="run"><div class="runmeta"><span>Lượt ${n}${i === 0 ? ' · mới nhất' : ''}</span><span class="hint">${r.images.length}/${N} ảnh</span>${err}${retryRun}</div><div class="rgrid">${imgs}${sk}</div></div>`;
-  }).join('');
+  const one = (r, i) => {
+    const active = r.status === 'running' || r.status === 'queued';
+    let cells = '';
+    if (active) for (let k = 0; k < N; k++) { const im = r.images.find((x) => x.slot === k); cells += im ? tile(r, im, k) : ph(r, k); }
+    else cells = r.images.map((im, ix) => tile(r, im, ix)).join('');
+    const sharpStatus = !active && r.images.length
+      ? (r.upgrading ? `<span class="badge warn">đang lấy bản 2K${r.upgradeProgress ? ` · ${r.upgradeProgress.done}/${r.upgradeProgress.total}` : '…'}</span>`
+        : r.upgradeError ? `<span class="badge err" data-tip="${esc(r.upgradeError)}">chưa lấy đủ bản 2K</span>` : '')
+      : '';
+    return `
+    <div class="run" data-run="${r.id}">
+      <div class="head"><b>${i === 0 ? 'Mới nhất' : 'Trước đó'}</b>${r.rerunOf ? '<span class="badge acc">chạy lại từ 1 ảnh</span>' : ''}${r.retryOf ? '<span class="badge acc">thử lại lượt lỗi</span>' : ''}${r.inputNote ? '<span class="badge warn" data-tip="Chưa lấy được bản 2K của ảnh đã chọn nên lượt này dùng bản 1K (kém nét hơn)">ảnh vào: 1K</span>' : ''}
+        ${active ? `<span class="badge acc" data-prog>${esc(r.note || (r.status === 'queued' ? 'đang xếp hàng…' : 'đang tạo · ' + (r.progress || 0) + '%'))}</span>` : ''}
+        ${r.status === 'done' ? `<span class="badge ok">xong · ${Math.round(((r.finishedAt || 0) - (r.startedAt || 0)) / 1000)} giây</span>` : ''}
+        ${r.status === 'error' ? '<span class="badge err">lỗi</span>' : ''}${r.status === 'stopped' ? '<span class="badge">đã dừng</span>' : ''}${sharpStatus}</div>
+      ${r.status === 'stopped' ? `<div class="err-text stopped"><span>Đã dừng theo yêu cầu.</span><span class="errbtns"><button class="btn sm" data-act="retryrun" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" ${S.flow.paused ? 'disabled title="Hãy kiểm tra Flow và bấm Tiếp tục chạy trước"' : 'data-tip="Chạy lại đúng lượt đã dừng này"'}>Chạy lại lượt</button></span></div>` : ''}
+      ${r.status === 'error' && !S.dismissed.has(r.id) ? `<div class="err-text${r.errorCode === 'FLOW_BLOCKED_GIVE_UP' ? ' flow-giveup' : ''}"><span>${esc(r.error)}</span><span class="errbtns"><button class="btn sm primary" data-act="retryrun" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" ${S.flow.paused ? 'disabled title="Hãy kiểm tra Flow và bấm Tiếp tục chạy trước"' : 'data-tip="Tạo lượt mới cho bước/cảnh này; lượt lỗi cũ vẫn được giữ lại"'}>Thử lại lượt</button><button class="btn sm" data-act="revealflow" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-tip="Mở Flow ở đúng dự án này để xem lỗi">Mở Flow</button><button class="tclose" data-act="dismisserr" data-run="${r.id}" aria-label="Tắt thông báo lỗi" data-tip="Tắt">×</button></span></div>` : ''}
+      ${cells ? `<div class="grid4">${cells}</div>` : ''}
+    </div>`;
+  };
+  const first = one(runs[0], 0);
+  const rest = runs.slice(1, 6);
+  const key = 'old:' + runs[0].id.slice(0, 2) + (ctx.sceneId || ctx.stage);
+  return first + (rest.length ? `<details class="old" data-key="${key}" ${S.open.has(key) ? 'open' : ''}><summary>Lượt trước đó (${rest.length})</summary>${rest.map((r, i) => one(r, i + 1)).join('')}</details>` : '');
 }
 
 function sceneHtml(s, i) {
-  const picks = Array.isArray(s.chosens) && s.chosens.length ? s.chosens : (s.chosen ? [s.chosen] : []);
   const c = s.chosen;
-  const savedCount = picks.filter((x) => x.status === 'saved').length;
-  const savingCount = picks.filter((x) => x.status === 'saving').length;
-  const errPick = picks.find((x) => x.status === 'error');
-  const manualPick = picks.find((x) => x.status === 'manual');
-  const saveStopped = errPick && (errPick.code === 'STOPPED' || /^Đã dừng lưu ảnh 2K/.test(errPick.error || ''));
-  let badge = '';
-  if (picks.length > 1) {
-    if (savedCount === picks.length) badge = `<span class="badge ok">đã lưu ${savedCount}/${picks.length} ảnh 2K</span>`;
-    else if (savingCount > 0) badge = `<span class="badge warn">đang lưu 2K (${savedCount}/${picks.length})</span>`;
-    else if (errPick) badge = `<span class="badge err" data-tip="${esc(errPick.error || '')}">lưu 2K lỗi (${savedCount}/${picks.length})</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Thử lưu lại ảnh 2K lỗi">Lưu lại</button>`;
-    else if (manualPick) badge = `<span class="badge warn">chờ tự động (${savedCount}/${picks.length})</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}">Lưu 2K ngay</button>`;
-    else badge = `<span class="badge">${picks.length} ảnh đã chọn</span>`;
-  } else {
-    const savedBadge = c && c.status === 'saved'
-      ? `<span class="badge ok">đã lưu ảnh 2K</span> <button class="btn sm" data-act="opensaved" data-sid="${s.id}" data-tip="Xem ảnh 2K đã lưu trong thư mục kết quả">Xem ảnh 2K</button>`
-      : '';
-    badge = c ? (c.status === 'saved' ? savedBadge : saveStopped ? '<span class="badge" data-tip="Bấm “Tiếp tục chạy” để lưu tiếp ảnh 2K này">đã dừng lưu 2K</span>' : c.status === 'error' ? `<span class="badge err" data-tip="${esc(c.error)}">lưu 2K lỗi</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Thử lưu lại ảnh 2K của cảnh này">Lưu lại</button>` : c.status === 'manual' ? `<span class="badge warn" data-tip="Tự động đang tắt: bạn tự tải 2K, hoặc bật lại Tự động để tool tải">chờ tự động (đang tắt)</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Tải và lưu bản 2K của cảnh này ngay">Lưu 2K ngay</button>` : '<span class="badge warn">đang lưu 2K…</span>') : '';
-  }
-  const busy = s.runs.some((r) => r.status === 'running' || r.status === 'queued') || picks.some((x) => x?.status === 'saving');
-  const sceneStopped = (s.runs || [])[0]?.status === 'stopped'
-    || picks.some((x) => x?.status === 'error' && (x.code === 'STOPPED' || /^Đã dừng lưu ảnh 2K/.test(x.error || '')));
-  const sceneAction = busy
-    ? stopBtnHtml({ size: 'sm', stage: 3, sceneId: s.id, state: sceneStopped && !busy ? 'resume' : 'stop' })
-    : sceneStopped
-      ? stopBtnHtml({ size: 'sm', stage: 3, sceneId: s.id, state: 'resume' })
-      : `<button class="btn sm" data-act="runs3" data-sid="${s.id}" data-tip="${(s.runs || []).length ? 'Tạo thêm ảnh cho cảnh này (không xóa ảnh cũ)' : 'Tạo ảnh cho cảnh này'}">${I.play} ${(s.runs || []).length ? 'Tạo lại' : 'Tạo'}</button>`;
-  return `<div class="scene" id="scene-${s.id}">
-    <img class="sthumb" src="${imgUrl(s.file)}" data-zoom="${imgUrl(s.file)}" data-tip="Xem ảnh cảnh gốc (ảnh người thật)" alt="Ảnh cảnh ${i + 1}">
-    <div class="sbody">
-      <div class="scenehead"><div class="scenetitle"><b>${esc(s.label)}</b>${badge}</div><div class="rowgap"><button class="btn sm ${s.multiPick ? 'primary' : ''}" data-act="toggleMultiPick" data-sid="${s.id}" data-on="${s.multiPick ? '0' : '1'}" data-tip="${s.multiPick ? 'Đang bật chọn nhiều ảnh cho cảnh này. Bấm để tắt (giữ 1 ảnh).' : 'Bật chọn nhiều: cho phép chọn 2+ ảnh trong cảnh này.'}">Chọn nhiều</button>${sceneAction}<button class="btn sm danger" data-act="rmscene" data-sid="${s.id}" data-tip="Xóa cảnh này">${I.trash}</button></div></div>
-      <div class="drophint" data-act="addimg" data-group="scene" data-sid="${s.id}" data-tip="Bấm để thêm ảnh cảnh khác, hoặc kéo thả / dán Ctrl+V" role="button" tabindex="0">${I.plus} Thêm cảnh khác (kéo thả / dán ảnh vào đây)</div>
-      ${runsHtml(s.runs, { stage: 3, sceneId: s.id, multiPick: !!s.multiPick, chosens: picks })}
-    </div>
-  </div>`;
+  // Bước 3 chỉ quản lý ảnh và 2K. Mọi nút/badge xóa logo nằm riêng ở Bước 4.
+  const savedBadge = c && c.status === 'saved'
+    ? `<span class="badge ok">đã lưu ảnh 2K</span> <button class="btn sm" data-act="opensaved" data-sid="${s.id}" data-tip="Xem ảnh 2K đã lưu trong thư mục kết quả">Xem ảnh 2K</button>`
+    : '';
+  const saveStopped = c && c.status === 'error'
+    && (c.code === 'STOPPED' || /^Đã dừng lưu ảnh 2K/.test(c.error || ''));
+  const badge = c ? (c.status === 'saved' ? savedBadge : saveStopped ? '<span class="badge" data-tip="Bấm “Tiếp tục chạy” để lưu tiếp ảnh 2K này">đã dừng lưu 2K</span>' : c.status === 'error' ? `<span class="badge err" data-tip="${esc(c.error)}">lưu 2K lỗi</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Thử lưu lại ảnh 2K của cảnh này">Lưu lại</button>` : c.status === 'manual' ? `<span class="badge warn" data-tip="Tự động đang tắt: bạn tự tải 2K, hoặc bật lại Tự động để tool tải">chờ tự động (đang tắt)</span> <button class="btn sm" data-act="retrysave" data-sid="${s.id}" data-tip="Tải và lưu bản 2K của cảnh này ngay">Lưu 2K ngay</button>` : '<span class="badge warn">đang lưu 2K…</span>') : '';
+  const busy = s.runs[0] && (s.runs[0].status === 'running' || s.runs[0].status === 'queued');
+  const sceneStopped = s.runs[0]?.status === 'stopped';
+  return `
+    <div class="scene" data-sid="${s.id}">
+      <div class="src"><img src="${imgUrl(s.file)}" data-zoom="${imgUrl(s.file)}" alt="Ảnh gốc của ${esc(s.label)}"><div class="acts">${btnCrop('scene', s.file, s.id)}<button class="btn sm xs danger" data-tip="Bỏ cảnh này" aria-label="Bỏ cảnh này" data-act="rmscene" data-sid="${s.id}">${I.trash}<span>Xóa</span></button></div></div>
+      <div style="min-width:0">
+        <div class="meta"><b>${esc(s.label)}</b>${badge}<span class="grow"></span>
+          ${busy || sceneStopped ? stopBtnHtml({ size: 'sm', stage: 3, sceneId: s.id, state: sceneStopped && !busy ? 'resume' : 'stop' }) : ''}
+          <button class="btn sm" data-act="runscene" data-sid="${s.id}" data-tip="${s.runs.length ? 'Tạo lại 4 ảnh mới cho riêng cảnh này' : 'Tạo 4 ảnh cho riêng cảnh này'}" ${busy ? 'disabled' : ''}>${I.play} ${s.runs.length ? 'Làm lại cả cảnh' : 'Chạy cảnh này'}</button></div>
+        ${runsHtml(s.runs, { stage: 3, sceneId: s.id })}
+      </div>
+    </div>`;
 }
 
+// Mỗi cảnh chỉ có MỘT nút chính. Các thao tác hiếm dùng gấp vào menu “Thêm”
+// để thẻ ảnh không bị dàn cả chục nút giống nhau.
 function sceneMoreMenu(items) {
   if (!items.length) return '';
   return `<details class="scene-more"><summary class="btn sm xs" data-tip="Thêm thao tác" aria-label="Thêm thao tác">${I.more}</summary><div class="scene-menu">${items.join('')}</div></details>`;
@@ -1342,7 +1346,7 @@ function renderResults() {
     h += logoResultsHtml(p);
   } else {
     // Tính trạng thái các cảnh đã chọn. Bước 3 chỉ có ảnh/2K — không có nút hay banner xóa logo.
-    const allSaved = p.s3.scenes.length > 0 && p.s3.scenes.every((s) => { const picks = (Array.isArray(s.chosens)&&s.chosens.length)?s.chosens:(s.chosen?[s.chosen]:[]); return picks.length>0 && picks.every((c)=>c?.status==='saved'); });
+    const allSaved = p.s3.scenes.length > 0 && p.s3.scenes.every((s) => s.chosen?.status === 'saved');
     const finishArea = allSaved ? (p.cleaned
       ? '<span class="badge ok">Đã tải hết ảnh 2K, thư mục chỉ còn ảnh đã chọn</span>'
       : '<button class="btn sm primary" data-act="cleanall" data-tip="Xóa thư mục _tam của các dự án đã xong Bước 3, chỉ giữ ảnh 2K đã chọn">📥 Tải hết ảnh về & Dọn dẹp</button>') : '';
