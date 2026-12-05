@@ -10,6 +10,7 @@ const { imageDimensions, imageDimensionsFromBuffer, imageExtFromBuffer, is2kDime
 const { viToEn } = require('./src/translate');
 const flow = require('./src/flow');
 const firefly = require('./src/firefly');
+const telegram = require('./src/telegram');
 const { sceneNo, sceneFileBase, logoSceneDone, nextLogoScene } = require('./src/logo-order');
 
 const PORT = Number(process.env.PORT) || 4177;
@@ -130,7 +131,11 @@ function broadcast(type, data) {
     try { c.write(msg); } catch (_) { clients.delete(c); }
   }
 }
-function pushProject(p) { store.save(p); broadcast('project', p); }
+// Dự án đã bị xóa thì không được ghi lại (job nền có thể còn cầm bản cũ trong RAM).
+function pushProject(p) {
+  if (!p || canceledProjects.has(p.id)) return;
+  store.save(p); broadcast('project', p);
+}
 
 // ---------- cấu hình ----------
 app.get('/api/config', (req, res) => {
@@ -159,6 +164,9 @@ app.post('/api/config', (req, res) => {
   if (typeof req.body.removeLogoEnabled === 'boolean') patch.removeLogoEnabled = req.body.removeLogoEnabled;
   if (req.body.logoBrushSize !== undefined) patch.logoBrushSize = Math.min(128, Math.max(5, Math.round(Number(req.body.logoBrushSize) || 16)));
   if (typeof req.body.fireflyHomeUrl === 'string' && req.body.fireflyHomeUrl.trim()) patch.fireflyHomeUrl = req.body.fireflyHomeUrl.trim();
+  if (typeof req.body.telegramBotToken === 'string') patch.telegramBotToken = req.body.telegramBotToken.trim();
+  if (typeof req.body.telegramChatId === 'string') patch.telegramChatId = req.body.telegramChatId.trim();
+  if (typeof req.body.telegramAutoSend === 'boolean') patch.telegramAutoSend = req.body.telegramAutoSend;
   if (req.body.logoRemoveMask && typeof req.body.logoRemoveMask === 'object') {
     const m = req.body.logoRemoveMask;
     const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
@@ -271,7 +279,12 @@ app.get('/api/firefly/preview', async (req, res) => {
 app.post('/api/flow/reveal', async (req, res) => {
   try {
     let url = req.body.url;
-    if (!url && req.body.projectId) { const p = store.load(req.body.projectId); url = p && (stageState(p, req.body.stage, req.body.sceneId)?.flowUrl || null); }
+    if (!url && req.body.projectId) {
+      const p = store.load(req.body.projectId);
+      const st = p && stageState(p, req.body.stage, req.body.sceneId);
+      const latestRun = st?.runs?.find((r) => r.flowUrl);
+      url = (latestRun && latestRun.flowUrl) || st?.flowUrl || null;
+    }
     if (url && !/^https:\/\/flow\.google\.com\//.test(url)) return res.status(400).json({ error: 'Địa chỉ không hợp lệ.' });
     await flow.reveal(url); res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
@@ -463,8 +476,29 @@ function projectOutputDir(p) {
 function removeProjectOutput(p) {
   const dir = projectOutputDir(p);
   if (!dir) return null;
-  try { fs.rmSync(dir, { recursive: true, force: true }); return dir; }
+  try { fs.rmSync(dir, { recursive: true, force: true }); return fs.existsSync(dir) ? null : dir; }
   catch (e) { appendLog(`Không xóa được thư mục kết quả "${dir}": ${e.message}`); return null; }
+}
+// Xóa thư mục kết quả sau khi đã hủy việc/đóng tab: file có thể còn bị Windows giữ trong
+// vài trăm ms, nên thử lại vài lần thay vì bỏ luôn khiến thư mục ảnh còn sót.
+async function removeProjectOutputWithRetry(p, attempts = 6) {
+  let dir = projectOutputDir(p);
+  if (!dir) return null;
+  for (let i = 0; i < attempts; i++) {
+    const removed = removeProjectOutput(p);
+    if (removed) return removed;
+    await new Promise((r) => setTimeout(r, 150 * (i + 1)));
+  }
+  appendLog(`Không xóa được thư mục kết quả sau nhiều lần thử: "${dir}"`);
+  return null;
+}
+// Hủy mọi việc + đóng mọi tab Chrome của dự án trước khi xóa, để không còn ai ghi vào output.
+async function prepareProjectDeletion(projectId) {
+  cancelProjectWork(projectId);
+  await Promise.allSettled([
+    flow.closeProjectTabs(projectId),
+    firefly.closeProjectTabs(projectId),
+  ]);
 }
 
 // Dọn dẹp _tam của TẤT CẢ dự án — PHẢI đứng trước /:id để không bị Express khớp nhầm
@@ -476,8 +510,9 @@ app.post('/api/projects/clean-all', async (req, res) => {
       const skipped = [];
       for (const meta of store.list()) {
         const p = store.load(meta.id); if (!p) continue;
-        // Không dọn khi dự án còn chạy / đang tải 2K: _tam có thể đang được ghi.
-        if (projectHasActiveWork(p)) { skipped.push(p.name); continue; }
+        // Không dọn khi dự án còn chạy Flow / đang tải 2K: _tam có thể đang được ghi.
+        // Việc Bước 4 của dự án khác (chờ Chọn ảnh) không được chặn dự án này.
+        if (projectHasFlowWork(p)) { skipped.push(p.name); continue; }
         // Chưa lưu xong toàn bộ ảnh Bước 3 thì không tải/dọn và KHÔNG sang Bước 4.
         if (!allStep3Saved(p)) continue;
         const outDir = projectOutputDir(p);
@@ -496,7 +531,9 @@ app.post('/api/projects/clean-all', async (req, res) => {
         if (ensureLogoRemovalState(p)) startLogo.push(p.id);
         store.save(p);
         broadcast('project', p);
-        if (hadTam) removed.push(meta.id);
+        // Dự án đã sẵn sàng Bước 4 dù không có thư mục _tam để xóa — phải đếm để giao diện
+        // báo đúng “đã dọn dẹp N dự án” thay vì “0 dự án”.
+        removed.push(meta.id);
       }
       return { ok: true, cleaned: removed.length, skipped, startLogo };
     });
@@ -504,9 +541,15 @@ app.post('/api/projects/clean-all', async (req, res) => {
     res.json(result);
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
+// Chỉ việc Flow/2K (Bước 1–3) mới chặn dọn dẹp/xóa. Ảnh Bước 4 đang chờ bấm Chọn KHÔNG chặn
+// dự án khác bấm “Tải hết ảnh về & Dọn dẹp”.
+function projectHasFlowWork(p) {
+  return store.hasFlowWork(p) || busyProjects.has(p.id) || queue.some((job) => job.projectId === p.id);
+}
 function projectHasActiveWork(p) {
-  // Đang chạy (đã ra khỏi hàng đợi) | còn chờ trong hàng đợi | dự án Flow đang bận việc 2K
-  return store.hasActiveWork(p) || busyProjects.has(p.id) || queue.some((job) => job.projectId === p.id);
+  return projectHasFlowWork(p) || store.hasActiveWork(p)
+    || logoRemoveQueue.some((job) => job.projectId === p.id)
+    || (!!logoRemoveActiveKey && logoRemoveActiveKey.startsWith(p.id + ':'));
 }
 // File tạm còn sót do lần lưu 2K bị gián đoạn (mất điện, tắt app…) — chỉ xóa khi dự án đang rảnh.
 function removeStaleTemp(dir) {
@@ -518,32 +561,23 @@ function removeStaleTemp(dir) {
 }
 app.post('/api/projects/bulk-delete', async (req, res) => {
   try {
-    const out = await writeLock.run(() => {
-      const allProjects = store.list();
-      const ids = req.body.all === true
-        ? allProjects.map((p) => p.id)
-        : [...new Set(Array.isArray(req.body.ids) ? req.body.ids.filter((id) => typeof id === 'string') : [])];
-      if (!ids.length) return { code: 400, error: 'Chưa có dự án nào được chọn để xóa.' };
+    const allProjects = store.list();
+    const ids = req.body.all === true
+      ? allProjects.map((p) => p.id)
+      : [...new Set(Array.isArray(req.body.ids) ? req.body.ids.filter((id) => typeof id === 'string') : [])];
+    if (!ids.length) return res.status(400).json({ error: 'Chưa có dự án nào được chọn để xóa.' });
+    const projects = ids.map((id) => store.load(id)).filter(Boolean);
+    if (!projects.length) return res.status(404).json({ error: 'Các dự án này không còn tồn tại. Hãy tải lại danh sách.' });
 
-      const projects = ids.map((id) => store.load(id));
-      if (projects.some((p) => !p)) return { code: 404, error: 'Một hoặc nhiều dự án không còn tồn tại. Hãy tải lại danh sách.' };
-      const busy = projects.filter(projectHasActiveWork);
-      if (busy.length) {
-        return {
-          code: 409,
-          error: `Không thể xóa khi dự án còn đang chạy hoặc xử lý ảnh 2K: ${busy.map((p) => p.name).join(', ')}. Hãy đợi hoàn tất rồi thử lại.`,
-        };
-      }
-      // Phải xóa thư mục kết quả TRƯỚC store.remove(): outputFolderFor() cần danh sách
-      // dự án cũ để phân biệt các dự án trùng tên (thư mục legacy có đuôi id).
-      const outputDirs = projects.map((p) => removeProjectOutput(p)).filter(Boolean);
-      for (const p of projects) store.remove(p.id);
-      return { deleted: ids, outputDirs };
+    // Xóa LUÔN, kể cả khi dự án đang chạy/tải 2K: hủy việc và đóng tab của nó trước.
+    await Promise.allSettled(projects.map((p) => prepareProjectDeletion(p.id)));
+    const outputDirs = (await Promise.all(projects.map((p) => removeProjectOutputWithRetry(p)))).filter(Boolean);
+    const deleted = await writeLock.run(() => {
+      const done = [];
+      for (const p of projects) { store.remove(p.id); done.push(p.id); }
+      return done;
     });
-    if (out.code) return res.status(out.code).json({ error: out.error });
-    // Dự án đã rời khỏi tool: hủy mọi việc còn chờ / đang chạy của nó để Flow không chạy tiếp việc đã bị bỏ.
-    for (const id of out.deleted) cancelProjectWork(id);
-    res.json({ deleted: out.deleted });
+    res.json({ deleted, outputDirs });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.get('/api/projects/delete-capabilities', (req, res) => res.json({ safeDelete: true }));
@@ -554,19 +588,14 @@ app.get('/api/projects/:id', (req, res) => {
 app.delete('/api/projects/:id', async (req, res) => {
   if (rejectInvalidProjectId(req, res)) return;
   try {
-    const out = await writeLock.run(() => {
-      const p = store.load(req.params.id);
-      if (!p) return { code: 404 };
-      if (projectHasActiveWork(p)) {
-        return { code: 409, error: `Dự án "${p.name}" đang chạy hoặc xử lý ảnh 2K. Hãy đợi hoàn tất rồi thử xóa.` };
-      }
-      const outputDir = removeProjectOutput(p);
-      store.remove(p.id);
-      return { ok: true, outputDir };
-    });
-    if (out.code) return res.status(out.code).json({ error: out.error });
-    cancelProjectWork(req.params.id);
-    res.json({ ok: true, outputRemoved: !!out.outputDir });
+    const id = req.params.id;
+    const p = store.load(id);
+    if (!p) return res.sendStatus(404);
+    // Xóa LUÔN, kể cả khi dự án đang chạy/tải 2K: hủy việc, đóng tab rồi xóa file.
+    await prepareProjectDeletion(id);
+    const outputDir = await removeProjectOutputWithRetry(p);
+    await writeLock.run(() => { store.remove(id); });
+    res.json({ ok: true, outputRemoved: !!outputDir });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
@@ -746,7 +775,8 @@ app.post('/api/projects/:id/run', async (req, res) => {
       for (const sid of targets) jobs.push(await makeRun(p, stage, sid || undefined));
       pushProject(p);
       // Đưa vào hàng đợi ngay trong khoá để hai lần bấm "Chạy" liên tiếp không tạo lượt trùng.
-      jobs.forEach((j) => enqueue(j));
+      // “Chạy” = mở một dự án Flow MỚI + tab mới cho lượt này (ảnh cũ vẫn dùng đúng dự án của nó khi tải 2K).
+      jobs.forEach((j) => { j.newProject = true; enqueue(j); });
       return { jobs };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
@@ -770,14 +800,14 @@ app.post('/api/projects/:id/rerun', async (req, res) => {
       const sourceRun = st.runs.find((r) => r.id === runId);
       const src = sourceRun?.images.find((i) => i.id === imageId);
       if (!src) return { code: 400, error: 'Không tìm thấy ảnh trong lượt chạy này. Hãy tải lại dự án và thử lại.' };
-      if (!st.flowUrl) return { code: 400, error: 'Ảnh này chưa có dự án Flow để chạy lại.' };
+      if (!st.flowUrl && !sourceRun.flowUrl) return { code: 400, error: 'Ảnh này chưa có dự án Flow để chạy lại.' };
       const promptEn = String(sourceRun.promptEn || '').trim();
       if (!promptEn) return { code: 400, error: 'Lượt gốc không còn lưu prompt tiếng Anh. Tool dừng để tránh chạy lại bằng prompt khác.' };
       if (stageBusy(p, stage, sceneId)) return { code: 409, error: 'Bước này đang có lượt chờ hoặc đang chạy. Hãy đợi xong rồi làm lại.' };
       const run = { id: store.uid(4), status: 'queued', progress: 0, tiles: [], images: [], chosen: null, error: null, createdAt: Date.now(), rerunOf: imageId, promptEn };
       st.runs.unshift(run);
       pushProject(p);
-      enqueue({ projectId: p.id, stage, sceneId, runId: run.id, files: [], promptEn, rerunRef: src.flowRef });
+      enqueue({ projectId: p.id, stage, sceneId, runId: run.id, files: [], promptEn, rerunRef: src.flowRef, flowUrl: sourceRun.flowUrl || st.flowUrl });
       return { ok: true };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
@@ -806,17 +836,19 @@ app.post('/api/projects/:id/retry-run', async (req, res) => {
       }
       let job;
       if (failed.rerunOf) {
+        const sourceRun = st.runs.find((r) => r.images?.some((im) => im.id === failed.rerunOf));
         const source = st.runs.flatMap((r) => r.images).find((im) => im.id === failed.rerunOf);
-        if (!source?.flowRef || !st.flowUrl) return { code: 400, error: 'Không tìm thấy ảnh tham chiếu của lượt chạy lại trong Flow.' };
+        if (!source?.flowRef || (!st.flowUrl && !sourceRun?.flowUrl)) return { code: 400, error: 'Không tìm thấy ảnh tham chiếu của lượt chạy lại trong Flow.' };
         const retry = {
           id: store.uid(4), status: 'queued', progress: 0, tiles: [], images: [],
           chosen: null, error: null, createdAt: Date.now(), rerunOf: failed.rerunOf,
           retryOf: runId, promptEn: retryPrompt,
         };
         st.runs.unshift(retry);
-        job = { projectId: p.id, stage, sceneId, runId: retry.id, files: [], promptEn: retryPrompt, rerunRef: source.flowRef };
+        job = { projectId: p.id, stage, sceneId, runId: retry.id, files: [], promptEn: retryPrompt, rerunRef: source.flowRef, flowUrl: sourceRun?.flowUrl || st.flowUrl };
       } else {
         job = await makeRun(p, stage, sceneId);
+        job.newProject = true; // thử lại lượt lỗi bằng dự án Flow mới
         const retry = st.runs.find((r) => r.id === job.runId);
         retry.promptEn = retryPrompt; job.promptEn = retryPrompt;
         retry.inputHashes = failed.inputHashes;
@@ -1190,9 +1222,13 @@ async function execute(job) {
     const flowKey = `${job.projectId}:${job.stage}${job.sceneId ? ':' + job.sceneId : ''}`;
     let result;
     for (;;) {
-      // Mỗi lần lặp đọc lại dự án: flowUrl đã bị xóa ở lần trước → getTab bấm "Dự án mới".
+      // Mỗi lần lặp đọc lại dự án: flowUrl của lượt đã bị xóa → getTab bấm "Dự án mới".
       const fresh = store.load(job.projectId);
-      const flowUrl = fresh && st(fresh)?.flowUrl ? st(fresh).flowUrl : null;
+      const runRec = fresh ? st(fresh)?.runs.find((r) => r.id === job.runId) : null;
+      // “Chạy” luôn tạo dự án Flow MỚI (job.newProject); “Làm lại”/chạy tiếp mở lại đúng
+      // dự án của lượt gốc (job.flowUrl hoặc flowUrl đã lưu riêng trên lượt chạy).
+      const flowUrl = job.newProject ? null
+        : (job.flowUrl || runRec?.flowUrl || (fresh && st(fresh)?.flowUrl) || null);
       try {
         result = await flow.generate({
           key: flowKey,
@@ -1201,7 +1237,7 @@ async function execute(job) {
           prompt: job.promptEn,
           rerunRef: job.rerunRef,
           isCanceled: canceled,
-          onUrl: (url) => update((r, p) => { st(p).flowUrl = url; }),
+          onUrl: (url) => update((r, p) => { r.flowUrl = url; st(p).flowUrl = url; }),
           onPhase: (note) => { logPhase(note); return update((r) => { r.note = note; }); },
           // Giới hạn tần suất ghi tiến độ (200ms) để nhiều luồng chạy vẫn mượt, không ghi đĩa liên tục.
           onProgress: (pct, tiles) => {
@@ -1225,6 +1261,7 @@ async function execute(job) {
         await flow.closeSceneTab(job.projectId, job.stage, job.sceneId);
         update((r, p) => {
           const s = st(p); if (s) delete s.flowUrl; // lần sau chắc chắn tạo dự án Flow mới
+          delete r.flowUrl;
           r.images = []; r.tiles = []; r.progress = 0; // bỏ ảnh dở của lượt bị chặn
           r.abuseReopens = reopens;
           r.note = `Flow báo hoạt động bất thường — mở dự án Flow mới (lần ${reopens}/${MAX_FLOW_REOPEN})…`;
@@ -1235,7 +1272,7 @@ async function execute(job) {
     }
     logPhase(`done ${result.count} ảnh`);
     update((r, p) => {
-      if (result.url) st(p).flowUrl = result.url;
+      if (result.url) { r.flowUrl = result.url; st(p).flowUrl = result.url; }
       r.status = 'done'; r.progress = 100; r.tiles = []; r.finishedAt = Date.now(); delete r.note;
     });
     // Lượt chạy xong: tự lấy bản NÉT cho ảnh xem trước (không chặn hàng đợi, chạy nền).
@@ -1300,7 +1337,8 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
     const p0 = store.load(projectId); if (!p0) return null;
     const st0 = stageState(p0, stage, sceneId);
     const run0 = st0?.runs.find((r) => r.id === runId);
-    if (!run0 || !st0.flowUrl || !run0.images.length) return null;
+    const sourceUrl = run0?.flowUrl || st0?.flowUrl;
+    if (!run0 || !sourceUrl || !run0.images.length) return null;
     const wanted = retryRefs ? new Set(retryRefs) : null;
     const images = run0.images.filter((im) => !wanted || wanted.has(im.flowRef));
     const missingWithoutRef = run0.images.filter((im) => !im.flowRef && !is2kAsset(projectId, im.file)).length;
@@ -1321,7 +1359,7 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
       run.upgradeProgress = { done: 0, total: images.length };
       delete run.upgradeError;
     });
-    return { outputDir: store.outputDirFor(p0), flowUrl: st0.flowUrl, images, missingWithoutRef };
+    return { outputDir: store.outputDirFor(p0), flowUrl: sourceUrl, images, missingWithoutRef };
   });
   if (!prep) return;
   const { outputDir, flowUrl, images, missingWithoutRef } = prep;
@@ -1467,6 +1505,23 @@ function sceneTargetPath(p, sceneId) {
   }
   return target;
 }
+// File 2K đã ghi xong cho một đích đến (Flow có thể trả .jpg/.png/.webp thay vì đuôi dự kiến).
+// Dùng khi khôi phục sau khởi động lại: nếu file đã có và đủ 2K thì đánh dấu đã lưu thay vì bắt tải lại.
+function findSaved2kForTarget(target) {
+  if (!target) return null;
+  const ext = path.extname(target) || '.png';
+  const stem = path.basename(target.slice(0, -ext.length));
+  const dir = path.dirname(target);
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (!/\.(png|jpe?g|webp)$/i.test(name)) continue;
+      if (path.basename(name, path.extname(name)) !== stem) continue;
+      const full = path.join(dir, name);
+      if (is2kDimensions(imageDimensions(full))) return full;
+    }
+  } catch (_) {}
+  return null;
+}
 
 function logoRemovalDirFor(p) {
   const dir = path.join(store.outputDirFor(p), LOGO_OUTPUT_DIRNAME);
@@ -1505,6 +1560,60 @@ function cleanupLogoOriginalsIfComplete(p) {
 function cleanupLogoPreviewIfComplete(p) {
   if (!allLogoRemovalDone(p)) return false;
   return firefly.removePreviewDir(p.id);
+}
+// ---------- Telegram: gửi ảnh Bước 4 khi cả dự án đã xong ----------
+const telegramSending = new Set();
+function telegramCaption(p) {
+  const m = String(p?.name || '').match(/(\d+)\s*$/);
+  const no = m ? m[1] : String(store.list().findIndex((x) => x.id === p.id) + 1);
+  const d = new Date();
+  const day = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
+  return `dự án ${no} - ${day}`;
+}
+// Chỉ gửi khi: bật tự gửi, đã nhập Bot Token + Chat ID, mọi cảnh đã Chọn/Bỏ qua,
+// hôm nay chưa gửi dự án này, và thư mục anhdaxoalogo còn ảnh.
+async function maybeAutoSendTelegram(projectId) {
+  const c = cfg.get();
+  if (!c.telegramAutoSend || !c.telegramBotToken || !c.telegramChatId) return;
+  const project = store.load(projectId);
+  if (!project || !allLogoRemovalDone(project)) return;
+  const today = cfg.todayKey();
+  if (project.telegramSentDay === today) return;
+  if (telegramSending.has(projectId)) return;
+  const dir = path.join(store.outputDirFor(project), LOGO_OUTPUT_DIRNAME);
+  const files = telegram.imageFilesIn(dir);
+  if (!files.length) return;
+  telegramSending.add(projectId);
+  try {
+    await telegram.sendProjectImages({
+      token: c.telegramBotToken,
+      chatId: c.telegramChatId,
+      files,
+      caption: telegramCaption(project),
+    });
+    await writeLock.run(() => {
+      const latest = store.load(projectId);
+      if (!latest) return;
+      latest.telegramSentDay = today;
+      latest.telegramSentAt = Date.now();
+      delete latest.telegramError;
+      pushProject(latest);
+    });
+    // Gửi xong mới xóa thư mục ảnh của ngày; nếu xóa lỗi thì để lần sau dọn tiếp.
+    try { fs.rmSync(dir, { recursive: true, force: true }); }
+    catch (e) { appendLog(`telegram: không xóa được thư mục ảnh "${dir}": ${e.message}`); }
+    appendLog(`telegram: đã gửi ${files.length} ảnh của dự án "${project.name}" (${today}).`);
+  } catch (e) {
+    await writeLock.run(() => {
+      const latest = store.load(projectId);
+      if (!latest) return;
+      latest.telegramError = e.message;
+      pushProject(latest);
+    }).catch(() => {});
+    appendLog(`telegram: gửi ảnh dự án "${project.name}" lỗi: ${e.message}`);
+  } finally {
+    telegramSending.delete(projectId);
+  }
 }
 function ensureLogoRemovalState(p) {
   if (!shouldStartLogoRemoval(p)) return false;
@@ -1582,7 +1691,7 @@ app.post('/api/projects/:id/approve', async (req, res) => {
         st.approved = img.file;
         st.hq = already2k
           ? { status: 'done', for: img.file, manual: true }
-          : (cfg.get().hqIntermediate && img.flowRef && st.flowUrl)
+          : (cfg.get().hqIntermediate && img.flowRef && (run.flowUrl || st.flowUrl))
             ? { status: autoOn ? 'loading' : 'manual', for: img.file }
             : null;
         startUpgrade = st.hq?.status === 'loading';
@@ -1662,7 +1771,10 @@ async function upgradeHq(projectId, stage, img) {
     let name = findHq(projectId, img.flowRef);
     let file = have();
     if (!file) {
-      const dl = name ? path.join(store.pdir(projectId), 'assets', name) : await flow.download2k({ url: p[key].flowUrl, flowRef: img.flowRef, target: path.join(tam, base + '.png'), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch) });
+      // Lượt chứa ảnh này có dự án Flow riêng; dùng đúng dự án đó để tải 2K.
+      const sourceRun = (p[key].runs || []).find((r) => (r.images || []).some((im) => im.id === img.id));
+      const sourceUrl = sourceRun?.flowUrl || p[key].flowUrl;
+      const dl = name ? path.join(store.pdir(projectId), 'assets', name) : await flow.download2k({ url: sourceUrl, flowRef: img.flowRef, target: path.join(tam, base + '.png'), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch) });
       if (name) fs.copyFileSync(dl, path.join(tam, base + path.extname(dl))); else file = path.basename(dl);
     }
     if (!name) { file = file || have(); name = 'hq-' + img.flowRef + path.extname(file); fs.copyFileSync(path.join(tam, file), store.assetPath(projectId, name)); }
@@ -1760,7 +1872,7 @@ app.post('/api/projects/:id/finish', async (req, res) => {
     const out = await writeLock.run(() => {
       const p = store.load(req.params.id); if (!p) return { code: 404 };
       if (!allStep3Saved(p)) return { code: 400, error: 'Cần chọn và lưu xong ảnh 2K cho tất cả các cảnh ở bước 3 trước.' };
-      if (projectHasActiveWork(p)) return { code: 409, error: 'Dự án còn đang chạy hoặc đang tải ảnh 2K. Hãy đợi xong rồi dọn dẹp.' };
+      if (projectHasFlowWork(p)) return { code: 409, error: 'Dự án còn đang chạy hoặc đang tải ảnh 2K. Hãy đợi xong rồi dọn dẹp.' };
       const outDir = projectOutputDir(p);
       if (!outDir) return { code: 400, error: 'Đường dẫn thư mục kết quả không hợp lệ.' };
       fs.rmSync(path.join(outDir, '_tam'), { recursive: true, force: true });
@@ -2029,6 +2141,7 @@ async function downloadLogoRemoval(projectId, sceneId) {
   if (prep.ready) {
     await firefly.discardScene({ projectId, sceneId }).catch(() => {});
     releaseLogoJob(projectId, sceneId);
+    maybeAutoSendTelegram(projectId).catch(() => {});
     return { ok: true };
   }
   try {
@@ -2085,6 +2198,8 @@ async function downloadLogoRemoval(projectId, sceneId) {
     await firefly.discardScene({ projectId, sceneId }).catch(() => {});
     // Ảnh này đã xong: mới được mở ảnh kế tiếp trong hàng đợi.
     releaseLogoJob(projectId, sceneId);
+    // Cả dự án vừa xong ảnh cuối → tự gửi Telegram (nếu đã bật và nhập Chat ID).
+    maybeAutoSendTelegram(projectId).catch(() => {});
     return { ok: true };
   } catch (e) {
     const quota = e?.code === 'FIREFLY_QUOTA' || /hết lượt|quota|generative credits|limit reached|nâng cấp.*(?:trả phí|premium|paid)|upgrade.*paid plan/i.test(String(e?.message || ''));
@@ -2138,12 +2253,15 @@ async function save2k(projectId, sceneId, img) {
     const sc = p.s3.scenes.find((x) => x.id === sceneId);
     // Ảnh xem trước đã được nâng 2K ở bước 3 → dùng lại file đó, không tải lại từ Flow.
     const cached = img.flowRef ? findHq(projectId, img.flowRef) : null;
+    // Dùng đúng dự án Flow của lượt chứa ảnh được chọn (mỗi lượt “Chạy” mở dự án mới).
+    const chosenRun = p.s3.scenes.find((x) => x.id === sceneId)?.runs?.find((r) => r.id === identity.runId);
+    const sourceUrl = chosenRun?.flowUrl || sc.flowUrl;
     if (cached) {
       const src = store.assetPath(projectId, cached);
       downloaded = `${tempTarget}.cached${path.extname(src) || ext}`;
       fs.copyFileSync(src, downloaded);
     } else {
-      downloaded = await flow.download2k({ url: sc.flowUrl, flowRef: img.flowRef, target: tempTarget, projectId, isCanceled: () => workCanceled(projectId, 3, stopEpoch, sceneId, sceneStopEpoch) });
+      downloaded = await flow.download2k({ url: sourceUrl, flowRef: img.flowRef, target: tempTarget, projectId, isCanceled: () => workCanceled(projectId, 3, stopEpoch, sceneId, sceneStopEpoch) });
     }
     if (!downloaded || !fs.existsSync(downloaded)) throw new Error('Flow không trả về file 2K.');
     const size = imageDimensions(downloaded);
@@ -2378,6 +2496,7 @@ app.post('/api/projects/:id/logo-remove/skip', async (req, res) => {
     if (out.code) return res.status(out.code).json({ error: out.error });
     // Bỏ qua ảnh đang chờ Chọn thì mới được mở ảnh kế tiếp.
     releaseLogoJob(req.params.id, sceneId);
+    maybeAutoSendTelegram(req.params.id).catch(() => {});
     await queueLogoRemoval(req.params.id);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
@@ -2435,7 +2554,7 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
       const selectedIds = Array.isArray(req.body.imageIds) ? new Set(req.body.imageIds) : null;
       const st = stageState(p, stage, sceneId); const run = st?.runs.find((r) => r.id === runId);
       if (!run || !run.images.length) return { code: 400, error: 'Không tìm thấy lượt này.' };
-      if (!st.flowUrl) return { code: 400, error: 'Lượt này chưa có dự án Flow.' };
+      if (!run.flowUrl && !st.flowUrl) return { code: 400, error: 'Lượt này chưa có dự án Flow.' };
       if (paused) return { code: 400, error: 'Tool đang tạm dừng vì Flow cảnh báo.' };
       // Bấm hai lần (hoặc bấm trong lúc đang tự lấy 2K) không được mở hai luồng ghi cùng file.
       if (run.upgrading) return { code: 409, error: 'Lượt này đang lấy bản 2K. Đợi xong rồi thử lại.' };
@@ -2443,7 +2562,7 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
       if (!imagesToUpgrade.length) return { code: 400, error: 'Không tìm thấy ảnh cần lấy bản nét trong lượt này.' };
       run.upgrading = true; run.upgradeProgress = { done: 0, total: imagesToUpgrade.length };
       delete run.upgradeError; pushProject(p);
-      return { projectId: p.id, stage, runId, sceneId, flowUrl: st.flowUrl, imagesToUpgrade, outputDir: store.outputDirFor(p) };
+      return { projectId: p.id, stage, runId, sceneId, flowUrl: run.flowUrl || st.flowUrl, imagesToUpgrade, outputDir: store.outputDirFor(p) };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
     res.json({ ok: true });
@@ -2516,7 +2635,19 @@ function recoverInterruptedRuns() {
         n++;
       }
     }
-    for (const sc of p.s3.scenes) if (sc.chosen?.status === 'saving') { sc.chosen.status = 'error'; sc.chosen.error = 'Bị gián đoạn khi lưu 2K. Bấm “Lưu lại”.'; n++; }
+    for (const sc of p.s3.scenes) if (sc.chosen?.status === 'saving') {
+      // Lần tải trước có thể đã ghi xong file 2K rồi mới bị gián đoạn: dùng lại, không bắt tải lại.
+      const done = findSaved2kForTarget(sc.chosen.target);
+      if (done) {
+        sc.chosen.status = 'saved';
+        sc.chosen.target = done;
+        delete sc.chosen.error;
+      } else {
+        sc.chosen.status = 'error';
+        sc.chosen.error = 'Bị gián đoạn khi lưu 2K. Bấm “Lưu lại”.';
+        n++;
+      }
+    }
     // waiting_ok cũng phải đưa về error: tool mất bộ nhớ tab Firefly sau khi khởi động lại,
     // nếu cứ giữ trạng thái chờ Chọn thì hàng đợi Bước 4 bị kẹt vĩnh viễn (kể cả dự án khác).
     for (const sc of p.s3.scenes) if (['queued', 'retrying', 'preparing', 'waiting_ok', 'downloading'].includes(sc.logoRemoval?.status)) { sc.logoRemoval.status = 'error'; sc.logoRemoval.error = 'Bị gián đoạn vì tool khởi động lại. Bấm “Làm lại xóa logo”.'; sc.logoRemoval.updatedAt = Date.now(); n++; }

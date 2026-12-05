@@ -228,13 +228,15 @@ test('báo rõ từng thao tác Firefly trên Bước 4, có xác nhận cắt v
   assert.ok(src.includes('Đang bấm nút Tải xuống trên Firefly…'), 'Tool tự bấm Tải xuống trước khi bạn bấm Chọn');
 });
 
-test('giữ ảnh Firefly trong _tamxoalogo của dự án, bấm Chọn mới chuyển sang anhdaxoalogo', () => {
+test('giữ ảnh Firefly trong _tamanhxoalogo của dự án, bấm Chọn mới chuyển sang anhdaxoalogo', () => {
   assert.ok(src.includes('const preparedImages = new Map()'), 'có bộ đệm ảnh xem trước');
   assert.match(src, /async function holdPrepared\(/, 'xong thì giữ bytes trước, chưa ghi ra anhdaxoalogo');
-  assert.match(src, /const PREVIEW_DIRNAME = '_tamxoalogo'/, 'ảnh xem trước nằm trong thư mục _tamxoalogo');
+  assert.match(src, /const PREVIEW_DIRNAME = '_tamanhxoalogo'/, 'ảnh xem trước nằm trong thư mục _tamanhxoalogo');
+  assert.match(src, /const LEGACY_PREVIEW_DIRNAME = '_tamxoalogo'/, 'có tên cũ để tự đổi thư mục đã có');
+  assert.match(src, /function migrateLegacyPreviewDir\(projectId, outDir\)/, 'tự chuyển ảnh từ thư mục tạm cũ sang tên mới');
   assert.match(src, /function previewInfo\(projectId, sceneId\)[\s\S]*?store\.outputDirFor\(p\)/, 'thư mục xem trước lấy theo output của dự án');
-  assert.match(src, /path\.join\(store\.outputDirFor\(p\), PREVIEW_DIRNAME\)/, 'nằm ngay trong output dự án, không phải %APPDATA%');
-  assert.match(src, /const info = previewInfo\(projectId, sceneId\);[\s\S]*?fs\.writeFileSync\(file, buffer\)/, 'ghi ảnh vừa tải vào _tamxoalogo ngay, không đợi bấm Chọn');
+  assert.match(src, /path\.join\(outDir, PREVIEW_DIRNAME\)/, 'nằm ngay trong output dự án, không phải %APPDATA%');
+  assert.match(src, /const info = previewInfo\(projectId, sceneId\);[\s\S]*?fs\.writeFileSync\(file, buffer\)/, 'ghi ảnh vừa tải vào _tamanhxoalogo ngay, không đợi bấm Chọn');
   assert.ok(!src.includes('preparedPreviewDir()'), 'không còn dùng thư mục firefly-preview tạm cũ');
   assert.match(src, /download\.url\(\)/, 'ưu tiên đọc blob ngay trong tab Firefly');
   assert.match(src, /function installDownloadHook\(page\)/, 'bắt blob đúng lúc Firefly bấm tải');
@@ -253,9 +255,9 @@ test('giữ ảnh Firefly trong _tamxoalogo của dự án, bấm Chọn mới c
   assert.ok(src.includes('FIREFLY_DOWNLOAD_GONE'));
   assert.match(src, /async function savePrepared\(/, 'bấm Chọn mới có hàm ghi đĩa');
   assert.match(src, /fs\.writeFileSync\(tmp, data\.buffer \|\| fs\.readFileSync\(data\.file\)\)/, 'ghi từ bytes/file đã giữ, không bấm tải lần 2');
-  assert.match(src, /removePreparedPreview\(projectId, sceneId\)/, 'xong thì dọn file xem trước trong _tamxoalogo');
+  assert.match(src, /removePreparedPreview\(projectId, sceneId\)/, 'xong thì dọn file xem trước trong _tamanhxoalogo');
   assert.match(src, /fitImageToSize\(t\.page, tmp, matchSize\)/, 'vẫn ép đúng kích thước ảnh gốc');
-  assert.match(src, /function removePreviewDir\(projectId\)[\s\S]*?fs\.rmSync\(path\.join\(store\.outputDirFor\(p\), PREVIEW_DIRNAME\), \{ recursive: true, force: true \}\)/, 'xong cả khung thì xóa _tamxoalogo');
+  assert.match(src, /function removePreviewDir\(projectId\)[\s\S]*?migrateLegacyPreviewDir\(String\(projectId\), outDir\)[\s\S]*?fs\.rmSync\(path\.join\(outDir, PREVIEW_DIRNAME\), \{ recursive: true, force: true \}\)/, 'xong cả khung thì xóa _tamanhxoalogo');
 });
 
 test('tự bấm tải lại nếu file tạm Firefly bị dọn, không bắt nhầm ảnh trung gian', () => {

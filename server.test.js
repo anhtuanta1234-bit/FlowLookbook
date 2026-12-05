@@ -9,10 +9,19 @@ const slice = (from, to) => src.slice(src.indexOf(from), src.indexOf(to));
 test('xóa dự án cũng xóa luôn thư mục ảnh trong output (bulk và đơn lẻ)', () => {
   assert.match(src, /function removeProjectOutput\(p\)[\s\S]*?fs\.rmSync\(dir, \{ recursive: true, force: true \}\)/);
   const bulk = slice("app.post('/api/projects/bulk-delete'", "app.get('/api/projects/delete-capabilities'");
-  assert.match(bulk, /removeProjectOutput\(p\)/, 'bulk-delete phải xóa thư mục kết quả trước khi remove()');
+  assert.match(bulk, /removeProjectOutputWithRetry\(p\)/, 'bulk-delete phải xóa thư mục kết quả trước khi remove()');
+  assert.ok(!/projectHasActiveWork|projectHasFlowWork/.test(bulk), 'bulk-delete không được chặn khi dự án đang chạy');
   const single = slice("app.delete('/api/projects/:id'", '// tải ảnh lên dự án');
-  assert.match(single, /removeProjectOutput\(p\)/, 'xóa 1 dự án cũng phải xóa thư mục kết quả');
+  assert.match(single, /removeProjectOutputWithRetry\(p\)/, 'xóa 1 dự án cũng phải xóa thư mục kết quả');
+  assert.ok(!/409/.test(single), 'xóa 1 dự án luôn thực hiện, không trả 409 khi đang chạy');
   assert.match(src, /logoRemoveQueue\[i\]\.projectId === projectId/, 'xóa dự án phải dọn cả hàng đợi xóa logo');
+});
+
+test('dọn dẹp đếm dự án đã sẵn sàng Bước 4 ngay cả khi không còn thư mục _tam', () => {
+  const cleanAll = slice("app.post('/api/projects/clean-all'", 'function projectHasFlowWork');
+  assert.match(cleanAll, /removed\.push\(meta\.id\)/, 'mọi dự án đủ điều kiện đều được đếm là đã dọn');
+  assert.match(cleanAll, /projectHasFlowWork\(p\)/, 'chỉ việc Flow/2K mới chặn dọn dẹp');
+  assert.ok(!/projectHasActiveWork\(p\)/.test(cleanAll), 'ảnh Bước 4 chờ Chọn không được chặn dọn dẹp dự án khác');
 });
 
 test('xóa cảnh Bước 4: đang chờ/chạy Firefly vẫn xóa được, hủy riêng cảnh đó và dọn tab', () => {
@@ -92,9 +101,9 @@ test('Chạy tất cả / hàng đợi luôn đi đúng ảnh đầu tiên chưa
   assert.match(skip, /await queueLogoRemoval\(req\.params\.id\)/, 'Bỏ qua xong cũng chạy tiếp ảnh kế');
 });
 
-test('ảnh xem trước Bước 4 nằm trong _tamxoalogo, xong cả khung mới xóa thư mục tạm', () => {
+test('ảnh xem trước Bước 4 nằm trong _tamanhxoalogo, xong cả khung mới xóa thư mục tạm', () => {
   assert.match(src, /function cleanupLogoPreviewIfComplete\(p\)[\s\S]*?allLogoRemovalDone\(p\)/, 'chỉ dọn khi mọi ảnh đã Chọn/Bỏ qua');
-  assert.match(src, /cleanupLogoPreviewIfComplete\(p\)[\s\S]*?firefly\.removePreviewDir\(p\.id\)/, 'dọn đúng thư mục _tamxoalogo của dự án');
+  assert.match(src, /cleanupLogoPreviewIfComplete\(p\)[\s\S]*?firefly\.removePreviewDir\(p\.id\)/, 'dọn đúng thư mục _tamanhxoalogo của dự án');
   const download = slice('async function downloadLogoRemoval(', 'async function save2k(');
   assert.match(download, /cleanupLogoOriginalsIfComplete\(p\);\s*cleanupLogoPreviewIfComplete\(p\);/, 'bấm Chọn xong thì dọn ảnh gốc và thư mục xem trước');
   const skip = slice("app.post('/api/projects/:id/logo-remove/skip'", "app.post('/api/projects/:id/logo-remove/resume'");

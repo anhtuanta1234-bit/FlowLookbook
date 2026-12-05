@@ -31,7 +31,7 @@ const defaults = {
   chromePath: '',
   outputRoot, // thư mục gốc để lưu ảnh 2K theo từng dự án
   maxParallelRuns: 4, // số lượt Flow chạy cùng lúc trong 1 tab
-  concurrent2k: 8, // số ảnh 2K tải cùng lúc (mở nhiều tab nền; cao quá dễ bị Flow cảnh báo)
+  concurrent2k: 3, // số ảnh 2K tải cùng lúc (2–3 tab nền là an toàn; cao quá dễ bị Flow cảnh báo/treo)
   humanDelayMs: [250, 800], // trễ ngẫu nhiên giữa các thao tác, giống người thật
   imagesPerRun: 4,
   hqIntermediate: true, // ảnh đã chọn ở bước 1, 2: tự lấy bản 2K nét trước khi dùng cho bước sau
@@ -50,6 +50,10 @@ const defaults = {
   // Firefly free hiện chỉ cho 3 ảnh/ngày cho mỗi tài khoản; vượt quá thì nhắc đổi mail.
   fireflyDailyFreeLimit: 3,
   fireflyDailyUsed: { date: '', count: 0 },
+  // Gửi ảnh đã xóa logo lên Telegram sau khi cả dự án xong (ảnh gửi dạng Document để giữ 2K).
+  telegramBotToken: '',
+  telegramChatId: '',
+  telegramAutoSend: true,
 };
 
 let cache = null;

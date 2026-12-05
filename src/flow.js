@@ -907,11 +907,11 @@ async function readBlob(page, url) {
   return Buffer.from(b64, 'base64');
 }
 
-// Tải 2K theo lô: cùng lúc tối đa `concurrent2k` ảnh (mặc định 8) để nhiều cảnh chạy song song mà không mở quá nhiều tab.
-const dlLock = new Semaphore(cfg.get().concurrent2k || 4);
+// Tải 2K theo lô: cùng lúc tối đa `concurrent2k` ảnh (mặc định 3) để nhiều cảnh chạy song song mà không mở quá nhiều tab.
+const dlLock = new Semaphore(cfg.get().concurrent2k || 3);
 const dlPages = new Set(); // các tab đang tải 2K: { page, projectId } — để đóng được khi dự án bị xóa
 async function download2k(args) {
-  dlLock.setLimit(cfg.get().concurrent2k || 4); // đọc lại để đổi cài đặt có hiệu lực ngay
+  dlLock.setLimit(cfg.get().concurrent2k || 3); // đọc lại để đổi cài đặt có hiệu lực ngay
   const canceled = () => !!(args.isCanceled && args.isCanceled());
   if (canceled()) throw canceledError(); // dự án đã bị xóa: không chiếm suất chờ của dự án khác
   // xếp hàng: mỗi lần chỉ tải 1 ảnh 2K; lỗi thì thử lại tối đa 2 lần
@@ -919,24 +919,44 @@ async function download2k(args) {
     let lastErr;
     for (let i = 0; i < 3; i++) {
       if (canceled()) throw canceledError(); // dự án đã bị xóa: không mở thêm tab, không thử lại
+      // Dọn file tạm còn sót của lần trước để lần đọc sau không nhầm file dở dang.
+      try { fs.rmSync(args.target + '.part', { force: true }); } catch (_) {}
+      let page = null;
       try {
-        const result = await Promise.race([
-          download2kOnce(args),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('Tải 2K quá lâu (vượt 120 giây).')), 120000)),
-        ]);
-        return result;
-      } catch (e) { lastErr = e; if (canceled()) throw canceledError(); if (e.code === 'FLOW_PROJECT_GONE') throw e; await sleep(1500); }
+        // Tab do CHÍNH vòng lặp này quản lý: quá hạn là đóng ngay, không để tab mồ côi
+        // tiếp tục tải ngầm rồi ghi đè/giữ file khi lần thử sau đã chạy.
+        page = await chrome.newBackgroundPage();
+        const entry = { page, projectId: args.projectId || null };
+        dlPages.add(entry);
+        try {
+          const result = await Promise.race([
+            download2kOnce({ ...args, page }),
+            new Promise((_, reject) => {
+              const t = setTimeout(() => reject(new Error('Tải 2K quá lâu (vượt 120 giây).')), 120000);
+              t.unref?.();
+            }),
+          ]);
+          return result;
+        } finally { dlPages.delete(entry); }
+      } catch (e) {
+        lastErr = e;
+        if (canceled()) throw canceledError();
+        if (e.code === 'FLOW_PROJECT_GONE') throw e;
+      } finally {
+        // Đóng tab kể cả khi quá hạn: giải phóng Flow và dừng mọi ghi file ngầm.
+        if (page) await Promise.race([page.close(), sleep(5000)]).catch(() => {});
+      }
+      await sleep(1500 * (i + 1)); // giãn dần giữa các lần thử để Flow kịp ổn định
     }
     throw lastErr;
   });
 }
 
-async function download2kOnce({ url, flowRef, target, projectId }) {
+async function download2kOnce({ url, flowRef, target, projectId, page: givenPage }) {
   const base = (url || '').replace(/\/$/, '');
   if (!base) throw new Error('Chưa có liên kết dự án Flow của ảnh này.');
-  const page = await chrome.newBackgroundPage();
-  const entry = { page, projectId: projectId || null };
-  dlPages.add(entry);
+  const page = givenPage || await chrome.newBackgroundPage();
+  const ownPage = !givenPage;
   try {
     // Không đợi trang tải xong hẳn, bấm ngay khi nút xuất hiện (bỏ các chờ thừa). Phần còn lại là thời gian Flow tự nâng ảnh lên 2K.
     await page.goto(`${base}/edit/${flowRef}`, { waitUntil: 'commit', timeout: 30000 });
@@ -980,8 +1000,9 @@ async function download2kOnce({ url, flowRef, target, projectId }) {
       throw error;
     }
   } finally {
-    dlPages.delete(entry);
-    await Promise.race([page.close(), new Promise((r) => setTimeout(r, 5000))]).catch(() => {});
+    if (ownPage) {
+      await Promise.race([page.close(), new Promise((r) => setTimeout(r, 5000))]).catch(() => {});
+    }
   }
 }
 

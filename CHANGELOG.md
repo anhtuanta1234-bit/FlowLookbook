@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## v1.5.7 - 2026-12-05
+- Tải ảnh 2K ổn định hơn: mặc định chỉ tải 3 ảnh cùng lúc, tự đóng tab và dọn file tạm khi quá 120 giây, rồi thử lại có giãn cách thay vì treo.
+- Sửa lỗi dự án đứng ở Bước 4 không vào được “Tải hết ảnh về & Dọn dẹp”: dự án khác đang chờ Chọn ảnh Bước 4 không còn chặn, và số “đã dọn dẹp N dự án” đếm đúng.
+- Xóa dự án luôn được, kể cả khi đang chạy hoặc đang tải 2K: tool tự hủy việc, đóng các tab Chrome của dự án rồi xóa dữ liệu và thư mục ảnh (thử lại vài lần nếu file còn bị giữ).
+- Bấm “Chạy” ở Bước 1/2/3 mở một dự án Flow mới + tab mới cho lượt đó; “Làm lại” mở lại đúng dự án của lượt gốc (link Flow lưu riêng theo từng lượt).
+- Sau khi đổi Gmail, nút “Tiếp tục” hiện ngay; bấm là tắt thông báo hết lượt và tạo lại ảnh đang chờ ngay, không cần bấm X.
+- Bước 4: tự gửi ảnh đã xóa logo lên Telegram khi cả dự án xong (Bot Token + Chat ID trong Cài đặt), chú thích “dự án <số> - ngày/tháng/năm”, gửi dạng tệp giữ nguyên 2K, mỗi dự án 1 lần/ngày rồi xóa thư mục ảnh của ngày.
+- Bước 4: đổi tên thư mục xem trước thành `_tamanhxoalogo` (tự đổi tên từ `_tamxoalogo` cũ); ảnh chỉ chuyển sang `anhdaxoalogo` khi bấm “Chọn”.
+- Danh sách ảnh Bước 4: nhãn “xếp hàng” / “đang làm” / “xong · chờ Chọn” / “đã xong” (xanh); ảnh đã xong vẫn nằm trong danh sách.
+- Mở tab Chrome mới không còn ló cửa sổ lên che app (bỏ phương án dự phòng mở tab nổi).
+
 ## v1.5.6 - 2026-12-04
 - Bước 4: ảnh Firefly vừa xóa logo được lưu ngay vào thư mục `_tamxoalogo` trong output của dự án, không còn phụ thuộc file tạm của Chrome nên ảnh xem trước không bị mất và vẫn hiện sau khi mở lại app.
 - Bước 4: bấm “Chọn” mới chuyển ảnh từ `_tamxoalogo` sang `anhdaxoalogo`; khi ảnh cuối cùng đã Chọn/Bỏ qua thì tool tự xóa thư mục `_tamxoalogo`.

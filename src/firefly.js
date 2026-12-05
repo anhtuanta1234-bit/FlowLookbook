@@ -12,20 +12,41 @@ const { imageDimensions, imageDimensionsFromBuffer, imageExtFromBuffer } = requi
 
 const DEFAULT_HOME = 'https://firefly.adobe.com/';
 // Ảnh Firefly vừa tạo được giữ TRONG BỘ NHỚ để hiện vào khung “Ảnh đã xóa logo”.
-// Đồng thời ghi một bản xem trước vào <output dự án>/_tamxoalogo (cùng tên file với
+// Đồng thời ghi một bản xem trước vào <output dự án>/_tamanhxoalogo (cùng tên file với
 // anhdaxoalogo) để ảnh KHÔNG mất khi Chrome dọn file tạm hoặc app khởi động lại.
 // Chỉ khi người dùng bấm “Chọn” bản xem trước mới được chuyển sang anhdaxoalogo.
 const preparedImages = new Map();
 const preparedKey = (projectId, sceneId) => `${projectId}:${sceneId}`;
-const PREVIEW_DIRNAME = '_tamxoalogo';
+const PREVIEW_DIRNAME = '_tamanhxoalogo';
+const LEGACY_PREVIEW_DIRNAME = '_tamxoalogo';
 const PREVIEW_EXTS = ['.png', '.jpg', '.jpeg', '.webp'];
+const migratedPreviewDirs = new Set();
+// Đổi tên thư mục xem trước cũ (_tamxoalogo) sang tên mới, giữ nguyên ảnh đã có.
+function migrateLegacyPreviewDir(projectId, outDir) {
+  if (migratedPreviewDirs.has(projectId)) return;
+  migratedPreviewDirs.add(projectId);
+  const oldDir = path.join(outDir, LEGACY_PREVIEW_DIRNAME);
+  const newDir = path.join(outDir, PREVIEW_DIRNAME);
+  try {
+    if (!fs.existsSync(oldDir)) return;
+    if (!fs.existsSync(newDir)) { fs.renameSync(oldDir, newDir); return; }
+    for (const name of fs.readdirSync(oldDir)) {
+      const from = path.join(oldDir, name);
+      const to = path.join(newDir, name);
+      if (!fs.existsSync(to)) { try { fs.renameSync(from, to); } catch (_) {} }
+    }
+    fs.rmSync(oldDir, { recursive: true, force: true });
+  } catch (_) {}
+}
 // Thư mục xem trước nằm ngay trong output của dự án, không phụ thuộc thư mục tạm của Chrome.
 function previewInfo(projectId, sceneId) {
   try {
     const p = store.load(String(projectId));
     if (!p) return null;
+    const outDir = store.outputDirFor(p);
+    migrateLegacyPreviewDir(String(projectId), outDir);
     return {
-      dir: path.join(store.outputDirFor(p), PREVIEW_DIRNAME),
+      dir: path.join(outDir, PREVIEW_DIRNAME),
       base: sceneFileBase(p, sceneId),
     };
   } catch (_) { return null; }
@@ -44,7 +65,9 @@ function removePreviewDir(projectId) {
   try {
     const p = store.load(String(projectId));
     if (!p) return false;
-    fs.rmSync(path.join(store.outputDirFor(p), PREVIEW_DIRNAME), { recursive: true, force: true });
+    const outDir = store.outputDirFor(p);
+    migrateLegacyPreviewDir(String(projectId), outDir);
+    fs.rmSync(path.join(outDir, PREVIEW_DIRNAME), { recursive: true, force: true });
     return true;
   } catch (_) { return false; }
 }
@@ -875,7 +898,7 @@ function preparedImage(projectId, sceneId) {
   const key = preparedKey(projectId, sceneId);
   const cached = preparedImages.get(key);
   if (cached) return cached;
-  // RAM có thể bị dọn (đổi Gmail, khởi động lại) nhưng file trong _tamxoalogo vẫn còn → ảnh vẫn hiện.
+  // RAM có thể bị dọn (đổi Gmail, khởi động lại) nhưng file trong _tamanhxoalogo vẫn còn → ảnh vẫn hiện.
   for (const ext of PREVIEW_EXTS) {
     const file = preparedPreviewPath(projectId, sceneId, ext);
     if (!file) continue;
@@ -1043,7 +1066,7 @@ async function holdPrepared({ projectId, sceneId, onPhase, isCanceled }) {
       const ext = '.' + (imageExtFromBuffer(buffer) || 'png');
       const size = imageDimensionsFromBuffer(buffer);
       if (!size?.width || !size?.height) throw new Error('File tải về từ Firefly không đọc được.');
-      // Lưu ngay vào <output dự án>/_tamxoalogo: ảnh vẫn còn nếu app khởi động lại
+      // Lưu ngay vào <output dự án>/_tamanhxoalogo: ảnh vẫn còn nếu app khởi động lại
       // hoặc Chrome dọn file tạm; chỉ chuyển sang anhdaxoalogo khi bấm “Chọn”.
       const info = previewInfo(projectId, sceneId);
       if (!info) throw new Error('Không tìm thấy thư mục dự án để lưu ảnh xem trước.');

@@ -278,7 +278,7 @@ test('Bước 4: hàng chờ chỉ ở khung trái, khung phải 2 ô ảnh vớ
   const results = src.slice(src.indexOf('function logoResultsHtml('), src.indexOf('const runSig'));
   assert.match(src, /function logoQueueRows\(p\)/, 'Phải tính thứ tự ảnh chưa xong');
   assert.match(src, /<span class="qno">\$\{x\.no\}<\/span>/, 'Mỗi cảnh phải hiện số thứ tự trong hàng chời');
-  assert.match(src, /chờ hàng đợi/, 'Ảnh chưa tới lượt phải hiện rõ là chờ hàng đợi');
+  assert.match(src, /xếp hàng/, 'Ảnh chưa tới lượt phải hiện rõ là xếp hàng');
   assert.match(ctl, /\$\{logoQueueHtml\(p\)\}/, 'Hàng chờ nằm trong khung trái');
   assert.match(ctl, /<summary>Hướng dẫn<\/summary>/, 'Giữ mục Hướng dẫn trong khung trái');
   assert.ok(!/Ảnh Bước 4/.test(ctl), 'Bỏ ô ảnh thừa bên dưới Hướng dẫn trong khung trái');
@@ -308,8 +308,9 @@ test('Bước 4: hàng chờ chỉ ở khung trái, khung phải 2 ô ảnh vớ
   assert.ok(!/live-note/.test(scene), 'Bỏ dòng note/error dài (kiểu hết lượt free) bên dưới 2 khung');
   assert.match(scene, /<div class="meta">[\s\S]*?<span class="grow"><\/span>[\s\S]*?<button class="btn sm xs danger" data-act="rmscene" data-sid="\$\{s\.id\}"/, 'Nút Xóa nằm góc phải trên cùng của mỗi cảnh');
 
-  assert.match(src, /preparing: \{ text: 'đang chạy'/, 'Đang chạy thì báo đúng “đang chạy”');
-  assert.match(src, /waiting_ok: \{ text: 'đã xóa xong · chờ Chọn'/, 'Xong thì báo đã xóa xong, chờ Chọn');
+  assert.match(src, /preparing: \{ text: 'đang làm'/, 'Đang xử lý thì báo đúng “đang làm”');
+  assert.match(src, /waiting_ok: \{ text: 'xong · chờ Chọn'/, 'Xong thì báo xong, chờ Chọn');
+  assert.match(src, /approved: \{ text: 'đã xong', cls: 'ok' \}/, 'Ảnh đã Chọn hiện “đã xong” màu xanh');
   assert.match(src, /\/api\/firefly\/preview/, 'Có endpoint chụp Firefly lên app');
   assert.match(src, /function patchFireflyPreviews\(\)/, 'Ảnh Firefly được làm mới định kỳ');
   assert.match(src, /setInterval\(\(\) => \{ patchFireflyPreviews\(\)\.catch\(\(\) => \{\}\); \}, 200\)/, 'Poll 200ms để chiếu trực tiếp mượt, không delay');
@@ -333,9 +334,9 @@ test('khung Firefly bên trái cập nhật trạng thái từng cảnh theo SSE
   assert.match(refreshFn, /if \(S\.stage === 4\) \{ patchLogoQueue\(\); syncFireflyDaily\(\); \}/, 'mỗi sự kiện SSE ở Bước 4 đều vẽ lại khung trái');
   assert.match(src, /const LOGO_STATUS = \{/, 'một bảng trạng thái dùng chung cho khung trái và phải');
   assert.match(src, /retrying: \{ text: 'đang làm lại'/, 'bấm Làm lại hiện đúng đang làm lại');
-  assert.match(src, /queued: \{ text: 'chờ hàng đợi'/, 'chưa tới lượt hiện chờ hàng đợi');
-  assert.match(src, /preparing: \{ text: 'đang chạy'/, 'đang chạy thì hiện đang chạy, không phải chờ/làm lại');
-  assert.match(src, /downloading: \{ text: 'đang chạy'/, 'đang tải ảnh sạch vẫn là đang chạy');
+  assert.match(src, /queued: \{ text: 'xếp hàng'/, 'chưa tới lượt hiện xếp hàng');
+  assert.match(src, /preparing: \{ text: 'đang làm'/, 'đang xử lý thì hiện đang làm, không phải chờ/làm lại');
+  assert.match(src, /downloading: \{ text: 'đang làm'/, 'đang tải ảnh sạch vẫn là đang làm');
   assert.match(src, /error: \{ text: 'lỗi'/, 'lỗi thì hiện lỗi');
   assert.match(src, /quota_blocked: \{ text: 'hết lượt'/, 'hết free thì hiện hết lượt');
   assert.match(refreshFn, /renderSlots\(\); renderResults\(\); patchLogoPhases\(\);/, 'khung phải vẫn cập nhật như cũ');
@@ -475,7 +476,7 @@ test('chip Firefly: bấm Kết nối là cập nhật ngay, chưa kết nối �
   assert.match(src, /S\.fireflyQuota = await api\('POST', '\/api\/firefly\/check-quota'\)/, 'lưu kết quả kiểm tra để chip và toast dùng lại');
   assert.match(src, /fireflyDailyNotice\(\);/, 'sau khi đọc xong thì báo ngay cho người dùng');
   assert.match(src, /Gmail này hôm nay đã hết \$\{limit\} lượt free\. Đổi Gmail khác rồi bấm “Tiếp tục”\./, 'Gmail hết lượt thì báo đúng thông báo');
-  assert.match(src, /await connectFirefly\('reveal', false\); \/\/ đang đổi Gmail/, 'lúc đang đổi Gmail thì không nhắc lại lượt của mail cũ');
+  assert.match(src, /connectFirefly\('reveal', false\)\.catch\(\(\) => \{\}\); \/\/ mở Firefly để đăng nhập ở nền/, 'lúc đang đổi Gmail thì không nhắc lại lượt của mail cũ');
   assert.match(src, /for \(let i = 0; i < 12; i\+\+\)[\s\S]{0,220}await refreshFlow\(\)/, 'chờ tối đa ~12s cho chip lên xanh');
   assert.match(ffSrc, /port: c\.fireflyCdpPort/, 'Firefly status phải đọc cổng 9334 riêng');
   assert.ok(!/port: c\.cdpPort/.test(ffSrc), 'không đọc nhầm cổng Flow 9333');

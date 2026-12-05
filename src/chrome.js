@@ -257,15 +257,22 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       openPages++;
       const b = await ensureBrowser();
       const ctx = b.contexts()[0] || (await b.newContext());
-      try {
-        const s = await b.newBrowserCDPSession();
+      // Chỉ mở tab Ở NỀN. Tuyệt đối không dùng ctx.newPage() làm phương án dự phòng vì nó
+      // kéo cửa sổ Chrome lên che app. Nếu CDP lỗi, thử lại; cuối cùng mới mở tab rồi ẩn ngay.
+      for (let attempt = 0; attempt < 2; attempt++) {
         try {
-          const waiter = ctx.waitForEvent('page', { timeout: 10000 });
-          await s.send('Target.createTarget', { url: 'about:blank', background: true });
-          return await waiter;
-        } finally { await s.detach().catch(() => {}); }
-      } catch (_) { return ctx.newPage(); }
-      finally { /* decrement when page closes */ }
+          const s = await b.newBrowserCDPSession();
+          try {
+            const waiter = ctx.waitForEvent('page', { timeout: 10000 });
+            await s.send('Target.createTarget', { url: 'about:blank', background: true });
+            return await waiter;
+          } finally { await s.detach().catch(() => {}); }
+        } catch (_) { await new Promise((r) => setTimeout(r, 200)); }
+      }
+      // Phương án cuối: mở tab rồi giấu cửa sổ ngay, không để Chrome nằm trên app.
+      const page = await ctx.newPage();
+      try { await hideWindow(); } catch (_) {}
+      return page;
     };
     // tạo từng tab một để hai tab song song không nhận nhầm của nhau
     const r = createChain.then(run, run);

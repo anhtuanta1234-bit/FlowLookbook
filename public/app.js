@@ -452,20 +452,16 @@ function projectHasActiveWork(p) {
 }
 function renderProjectActions() {
   const selected = [...S.selectedProjectIds].filter((id) => S.projects.some((p) => p.id === id));
-  const selectedBusy = S.projects.some((p) => S.selectedProjectIds.has(p.id) && projectHasActiveWork(p));
-  const anyBusy = S.projects.some(projectHasActiveWork);
   const count = $('#projectSelectionCount');
   const deleteSelected = $('#btnDeleteSelected');
   const deleteAll = $('#btnDeleteAll');
   if (!count || !deleteSelected || !deleteAll) return;
   count.textContent = selected.length ? `Đã chọn ${selected.length} dự án` : 'Chưa chọn dự án';
-  deleteSelected.disabled = !selected.length || selected.every((id) => {
-    const p = S.projects.find((project) => project.id === id);
-    return !p || projectHasActiveWork(p);
-  });
-  deleteAll.disabled = !S.projects.some((p) => !projectHasActiveWork(p));
-  deleteSelected.title = selectedBusy ? 'Các dự án đang chạy sẽ được bỏ qua' : 'Xóa các dự án đã chọn';
-  deleteAll.title = anyBusy ? 'Xóa dự án đang rảnh; tự động bỏ qua dự án đang chạy hoặc tải 2K' : 'Xóa tất cả dự án';
+  // Xóa luôn hoạt động, kể cả khi dự án đang chạy: server tự hủy việc và đóng tab.
+  deleteSelected.disabled = !selected.length;
+  deleteAll.disabled = !S.projects.length;
+  deleteSelected.title = 'Xóa các dự án đã chọn (tự hủy việc đang chạy và đóng tab)';
+  deleteAll.title = 'Xóa tất cả dự án (tự hủy việc đang chạy và đóng tab)';
 }
 // Tên ngắn cho ô thu gọn: “dự án 2” / “DA2” → “DA2”, các tên khác lấy chữ cái đầu (tối đa 4).
 // Nhờ đó chữ luôn nằm gọn trong khung 62px, không tràn ra ngoài.
@@ -481,13 +477,12 @@ function renderSidebar() {
   const projectIds = new Set(S.projects.map((p) => p.id));
   for (const id of S.selectedProjectIds) if (!projectIds.has(id)) S.selectedProjectIds.delete(id);
   morph($('#projectList'), sortedProjects().map((p) => {
-    const busy = projectHasActiveWork(p);
     const checked = S.selectedProjectIds.has(p.id);
     return `<div class="pitem ${p.id === S.id ? 'active' : ''}" data-pid="${p.id}" role="button" tabindex="0" aria-label="Mở dự án: ${esc(p.name)}" data-tip="${esc(p.name)}">
-      <input class="project-select" type="checkbox" data-pid="${p.id}" ${checked ? 'checked' : ''} ${busy ? 'disabled' : ''} aria-label="Chọn dự án ${esc(p.name)} để xóa" title="${busy ? 'Đang xử lý; chưa thể xóa' : 'Chọn để xóa nhiều dự án cùng lúc'}">
+      <input class="project-select" type="checkbox" data-pid="${p.id}" ${checked ? 'checked' : ''} aria-label="Chọn dự án ${esc(p.name)} để xóa" title="Chọn để xóa nhiều dự án cùng lúc">
       <div class="pav" aria-hidden="true"><span class="pav-letter">${esc((p.name.trim()[0] || '?').toUpperCase())}</span><span class="pav-name">${esc(shortProjectName(p.name))}</span></div>
       <div class="ptxt"><div class="nm">${esc(p.name)}</div><div class="sub">${projectSummary(p)}</div></div>
-      <button class="project-delete" type="button" data-pid="${p.id}" aria-label="Xóa dự án ${esc(p.name)}" title="${busy ? 'Đang xử lý; chưa thể xóa' : `Xóa dự án ${esc(p.name)}`}" ${busy ? 'disabled' : ''}>${I.trash}</button>
+      <button class="project-delete" type="button" data-pid="${p.id}" aria-label="Xóa dự án ${esc(p.name)}" title="Xóa dự án ${esc(p.name)} (tự hủy việc đang chạy và đóng tab)">${I.trash}</button>
     </div>`;
   }).join('') || '<div class="hint" style="padding:12px">Chưa có sản phẩm nào.</div>');
   renderProjectActions();
@@ -495,43 +490,38 @@ function renderSidebar() {
 async function deleteProjects(ids, all = false) {
   const candidates = all ? S.projects : S.projects.filter((p) => ids.includes(p.id));
   if (!candidates.length) return;
-  const busy = candidates.filter(projectHasActiveWork);
-  const targets = candidates.filter((p) => !projectHasActiveWork(p));
-  if (!targets.length) return toast('Các dự án đang chạy hoặc tải 2K được giữ nguyên; chưa có dự án nào rảnh để xóa.', 'err');
+  const targets = candidates;
 
   const names = targets.map((p) => p.name);
   const label = names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} và ${names.length - 3} dự án khác`;
-  const skipped = busy.length ? `\n\n${busy.length} dự án đang chạy/tải 2K sẽ được giữ nguyên, các dự án còn lại vẫn xóa ngay.` : '';
-  const detail = 'Dữ liệu dự án VÀ thư mục ảnh trong output sẽ bị xóa vĩnh viễn (không vào thùng rác).';
+  const detail = 'Dữ liệu dự án VÀ thư mục ảnh trong output sẽ bị xóa vĩnh viễn (không vào thùng rác). Việc đang chạy sẽ dừng và tab của dự án sẽ đóng.';
   const question = all
-    ? `Xóa ${targets.length} dự án đang rảnh khỏi tool? ${detail}${skipped}`
-    : `Xóa ${targets.length === 1 ? 'dự án' : `${targets.length} dự án`} ${targets.length === 1 ? `"${label}"` : `(${label})`} khỏi tool? ${detail}${skipped}`;
+    ? `Xóa tất cả ${targets.length} dự án khỏi tool? ${detail}`
+    : `Xóa ${targets.length === 1 ? 'dự án' : `${targets.length} dự án`} ${targets.length === 1 ? `"${label}"` : `(${label})`} khỏi tool? ${detail}`;
   if (!confirm(question)) return;
 
   let deletedIds = [];
   let outputDirsRemoved = 0;
   if (S.projectDeleteApi) {
-    const result = await api('POST', '/api/projects/bulk-delete', { ids: targets.map((p) => p.id) });
-    deletedIds = result.deleted || targets.map((p) => p.id);
-    outputDirsRemoved = (result.outputDirs || []).length;
+    try {
+      const result = await api('POST', '/api/projects/bulk-delete', { ids: targets.map((p) => p.id) });
+      deletedIds = result.deleted || targets.map((p) => p.id);
+      outputDirsRemoved = (result.outputDirs || []).length;
+    } catch (er) { fail(er); return; }
   } else {
     for (const p of targets) {
-      let latest;
-      try { latest = await api('GET', `/api/projects/${p.id}`); }
-      catch (_) { continue; }
-      if (projectHasActiveWork(latest)) { busy.push(latest); continue; }
-      await api('DELETE', `/api/projects/${p.id}`);
-      deletedIds.push(p.id);
+      try {
+        await api('DELETE', `/api/projects/${p.id}`);
+        deletedIds.push(p.id);
+      } catch (_) { /* dự án đã biến mất hoặc lỗi tạm: bỏ qua, các dự án khác vẫn xóa */ }
     }
   }
   const removed = new Set(deletedIds);
   const currentDeleted = removed.has(S.id);
   S.projects = S.projects.filter((p) => !removed.has(p.id));
   for (const id of removed) S.selectedProjectIds.delete(id);
-  const skippedIds = new Set(busy.map((p) => p.id));
-  const skippedText = skippedIds.size ? ` Bỏ qua ${skippedIds.size} dự án đang chạy.` : '';
-  if (removed.size) toast(`Đã xóa ${removed.size} dự án khỏi tool${outputDirsRemoved ? ` và ${outputDirsRemoved} thư mục ảnh trong output` : ''}.${skippedText}`, 'ok');
-  else if (skippedIds.size) toast(`Không xóa dự án đang chạy.${skippedText}`, 'err');
+  if (removed.size) toast(`Đã xóa ${removed.size} dự án khỏi tool${outputDirsRemoved ? ` và ${outputDirsRemoved} thư mục ảnh trong output` : ''}.`, 'ok');
+  else toast('Chưa xóa được dự án nào. Hãy thử lại.', 'err');
   if (currentDeleted) {
     if (S.projects.length) await selectProject(sortedProjects()[0].id);
     else showWelcome();
@@ -799,19 +789,19 @@ function logoFlowHtml(lr) {
 function logoQueueRows(p) {
   const scenes = p?.s3?.scenes || [];
   // Dùng đúng số ảnh (01, 02, 03, …) đã đặt tên ở Bước 3, không đánh số lại từ 1.
+  // Giữ cả ảnh đã xong trong danh sách: người dùng vẫn thấy đủ 01, 02, 03… và trạng thái “đã xong”.
   return scenes.map((s, i) => ({ s, i, lr: s.logoRemoval || {}, no: +(s.order || i + 1) }))
-    .filter((x) => !['approved', 'skipped'].includes(x.lr.status))
     .sort((a, b) => a.no - b.no);
 }
 // MỘT nguồn trạng thái cho cả khung trái (hàng chờ Firefly) lẫn từng cảnh ở khung phải.
 // Đúng trạng thái thực tế của từng cảnh, không gộp “đang chạy” vào “chờ / làm lại”.
 const LOGO_STATUS = {
   retrying: { text: 'đang làm lại', cls: 'warn' },
-  queued: { text: 'chờ hàng đợi', cls: '' },
-  preparing: { text: 'đang chạy', cls: 'warn' },
-  downloading: { text: 'đang chạy', cls: 'warn' },
-  waiting_ok: { text: 'đã xóa xong · chờ Chọn', cls: 'warn' },
-  approved: { text: 'đã xóa xong logo', cls: 'ok' },
+  queued: { text: 'xếp hàng', cls: '' },
+  preparing: { text: 'đang làm', cls: 'warn' },
+  downloading: { text: 'đang làm', cls: 'warn' },
+  waiting_ok: { text: 'xong · chờ Chọn', cls: 'warn' },
+  approved: { text: 'đã xong', cls: 'ok' },
   skipped: { text: 'đã bỏ qua', cls: '' },
   quota_blocked: { text: 'hết lượt', cls: 'err' },
   stopped: { text: 'đã dừng', cls: '' },
@@ -829,7 +819,7 @@ function patchLogoQueue() {
 function logoQueueHtml(p) {
   const rows = logoQueueRows(p);
   if (!rows.length) return '';
-  return `<div class="hint" style="margin-top:10px"><b>Hàng chờ xóa logo</b> — tool mở từng ảnh một, ảnh trước xong mới sang ảnh sau.</div>
+  return `<div class="hint" style="margin-top:10px"><b>Danh sách ảnh Bước 4</b> — tool mở từng ảnh một, ảnh trước xong mới sang ảnh sau; ảnh đã xong vẫn nằm trong danh sách.</div>
     <div class="logoqueue">${rows.map((x) => {
       const q = logoQueueState(x.lr);
       return `<div class="logoqueue-row"><span class="qno">${x.no}</span><span class="grow">${esc(x.s.label || `Cảnh ${x.i + 1}`)}</span><span class="badge ${q.cls}">${q.text}</span></div>`;
@@ -1492,12 +1482,20 @@ async function act(b) {
   }
   if (a === 'gmailchange') {
     markGmailChanged(b.dataset.sid);
-    await connectFirefly('reveal', false); // đang đổi Gmail: khỏi nhắc lại lượt free của mail cũ
-    return refresh(); // nút đổi thành “Tiếp tục”
+    // Đổi nút sang “Tiếp tục” NGAY, không đợi Firefly đăng nhập xong.
+    refresh();
+    connectFirefly('reveal', false).catch(() => {}); // mở Firefly để đăng nhập ở nền
+    return;
   }
   if (a === 'logoresume') {
     clearGmailChanged(b.dataset.sid);
-    return api('POST', `/api/projects/${p.id}/logo-remove/resume`);
+    // Bấm “Tiếp tục”: tắt ngay thông báo hết lượt và chạy lại đúng ảnh đang chờ.
+    S.flow.fireflyQuotaPaused = null;
+    S.fireflyQuota = null;
+    const r = await api('POST', `/api/projects/${p.id}/logo-remove/resume`);
+    await refreshFlow();
+    toast('Đã tiếp tục bằng Gmail mới — tool tạo lại ảnh đang chờ ngay.', 'ok');
+    return r;
   }
   if (a === 'fireflyopen') return connectFirefly('open');
   if (a === 'fireflyreveal') return connectFirefly('reveal');
@@ -1772,13 +1770,22 @@ $('#btnSettings').onclick = async () => {
         : '<b>Chưa chọn thư mục lưu ảnh.</b> Bấm “Chọn thư mục…” rồi Lưu để ảnh 2K đi đúng chỗ.')}</div>
     <label class="lbl" for="cPar">Số lượt Flow chạy cùng lúc</label><input id="cPar" type="number" min="1" max="8" value="${c.maxParallelRuns}">
     <div class="hint">Khuyên dùng 3–4. Chạy nhiều quá dễ bị Flow cảnh báo hoạt động bất thường; nếu gặp lỗi hãy giảm xuống.</div>
-    <label class="lbl" for="c2k">Số ảnh 2K tải cùng lúc (các cảnh chạy song song)</label><input id="c2k" type="number" min="1" max="16" value="${c.concurrent2k ?? 8}">
-    <div class="hint">Cho phép nhiều cảnh tải bản 2K cùng lúc nên xem nét nhanh hơn. Khuyên dùng 8; cao quá (12–16) dễ bị Flow cảnh báo và tốn RAM.</div>
+    <label class="lbl" for="c2k">Số ảnh 2K tải cùng lúc (các cảnh chạy song song)</label><input id="c2k" type="number" min="1" max="16" value="${c.concurrent2k ?? 3}">
+    <div class="hint">Khuyên dùng 2–3. Cao quá (8+) dễ bị Flow cảnh báo, treo hoặc fail ảnh 2K; máy yếu càng nên để thấp.</div>
     <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="cFast" type="checkbox" ${c.fastMode ? 'checked' : ''} style="margin-top:3px"><span><b>Chế độ nhanh</b>: giảm delay giữa thao tác và bỏ bước kiểm tra thứ tự ảnh trong Flow. Nhanh hơn ~10–20 s/lượt nhưng <b>tăng nguy cơ Flow cảnh báo spam</b>. Chỉ bật khi đã ổn định.</span></label>
     <label class="lbl" for="cTabs">Giới hạn tab Chrome đang mở cùng lúc</label><input id="cTabs" type="number" min="4" max="32" value="${c.maxChromeTabs ?? 12}">
     <div class="hint">Tránh hết RAM khi chạy nhiều cảnh + tải 2K song song. Khuyên dùng 12.</div>
     <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="cHq" type="checkbox" ${c.hqIntermediate !== false ? 'checked' : ''} style="margin-top:3px"><span>Lấy <b>bản 2K nét</b> cho ảnh đã chọn ở bước 1 và 2 trước khi dùng cho bước sau (ảnh đầu vào nét hơn, kết quả cuối nét hơn). Mỗi ảnh đã chọn tốn thêm vài giây.</span></label>
     <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="cAutoClean" type="checkbox" ${c.autoCleanOldInstallers !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự dọn file cài đặt cũ</b>: sau khi bản mới mở lại, xóa file installer vừa tải và các installer cũ trong thư mục <code>dist</code> (chỉ giữ bản mới nhất). Không đụng vào dự án/ảnh của bạn.</span></label>
+    <fieldset style="margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px">
+      <legend style="padding:0 6px;font-weight:600">Telegram — gửi ảnh sau khi xóa logo</legend>
+      <label class="lbl" for="cTgToken">Bot Token</label>
+      <input id="cTgToken" style="width:100%" value="${esc(c.telegramBotToken || '')}" spellcheck="false" autocomplete="off" placeholder="123456789:AA... (lấy từ @BotFather)">
+      <label class="lbl" for="cTgChatId">Chat ID</label>
+      <input id="cTgChatId" style="width:100%" value="${esc(c.telegramChatId || '')}" spellcheck="false" autocomplete="off" placeholder="Ví dụ 123456789 hoặc -1001234567890">
+      <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAuto" type="checkbox" ${c.telegramAutoSend !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự gửi khi dự án xong</b>: gửi toàn bộ ảnh trong <code>anhdaxoalogo</code> dạng tệp (giữ nguyên 2K) với chú thích <code>dự án &lt;số&gt; - ngày/tháng/năm</code>. Mỗi dự án chỉ gửi 1 lần/ngày; gửi xong tool xóa thư mục ảnh của ngày.</span></label>
+      <div class="hint" style="margin-top:6px">Để trống Bot Token/Chat ID nếu chưa muốn gửi. Ảnh gửi dạng Document nên không bị Telegram nén.</div>
+    </fieldset>
     <div style="display:flex;gap:8px;margin-top:8px">
       <button class="btn ghost sm" id="cBackup" type="button" data-tip="Sao lưu toàn bộ dữ liệu (dự án + ảnh) vào thư mục backups trong data/">Sao lưu dữ liệu</button>
       <span class="hint" style="margin:0;align-self:center">${c.lastBackupAt ? 'Lần sao lưu gần nhất: ' + new Date(c.lastBackupAt).toLocaleString('vi-VN') : 'Chưa sao lưu lần nào.'}</span>
@@ -1799,7 +1806,7 @@ $('#btnSettings').onclick = async () => {
     };
   }
   $('#sOk').onclick = async () => {
-    const payload = { hqIntermediate: $('#cHq').checked, fastMode: $('#cFast').checked, autoCleanOldInstallers: $('#cAutoClean').checked, maxParallelRuns: +$('#cPar').value, concurrent2k: +$('#c2k').value, maxChromeTabs: +$('#cTabs').value, chromePath: $('#cChrome').value };
+    const payload = { hqIntermediate: $('#cHq').checked, fastMode: $('#cFast').checked, autoCleanOldInstallers: $('#cAutoClean').checked, maxParallelRuns: +$('#cPar').value, concurrent2k: +$('#c2k').value, maxChromeTabs: +$('#cTabs').value, chromePath: $('#cChrome').value, telegramBotToken: $('#cTgToken').value, telegramChatId: $('#cTgChatId').value, telegramAutoSend: $('#cTgAuto').checked };
     if (!fixed) payload.outputRoot = $('#cOut').value;
     try { await api('POST', '/api/config', payload); m.close(); S.cfg = await api('GET', '/api/config').catch(() => S.cfg); syncLogoToggle(); toast('Đã lưu cài đặt.', 'ok'); } catch (er) { fail(er); }
   };

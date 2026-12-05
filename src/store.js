@@ -79,7 +79,9 @@ function isValidProjectId(id) {
 }
 const pfile = (id) => path.join(pdir(id), 'project.json');
 
-function hasActiveWork(proj) {
+// Việc Flow/2K thật sự đang chạy. Tách khỏi xóa logo để một dự án đang chờ Chọn ảnh Bước 4
+// không chặn dự án khác bấm “Tải hết ảnh về & Dọn dẹp”.
+function hasFlowWork(proj) {
   const states = [proj?.s1, proj?.s2, ...(proj?.s3?.scenes || [])].filter(Boolean);
   return states.some((state) =>
     state.hq?.status === 'loading' ||
@@ -88,9 +90,14 @@ function hasActiveWork(proj) {
       run.status === 'running' ||
       run.upgrading === true
     ) ||
-    state.chosen?.status === 'saving' ||
-    logoRemovalPending(state)
+    state.chosen?.status === 'saving'
   );
+}
+
+function hasActiveWork(proj) {
+  return hasFlowWork(proj) || [proj?.s1, proj?.s2, ...(proj?.s3?.scenes || [])]
+    .filter(Boolean)
+    .some((state) => logoRemovalPending(state));
 }
 
 function legacyOutputFolder(proj, projects) {
@@ -323,6 +330,6 @@ module.exports = {
   uid, safeName, templates, saveTemplates,
   createProject, nameExists, save, load, list, remove, assetPath, saveAsset, migrateProjects,
   listKoc, saveKoc, kocPath, removeKoc, outputDirFor, pdir,
-  outputFolderFor, hasActiveWork, sceneOrder, normalizeProject, isValidProjectId, cleanOldLogoWordingIn,
+  outputFolderFor, hasActiveWork, hasFlowWork, sceneOrder, normalizeProject, isValidProjectId, cleanOldLogoWordingIn,
   _test: { legacyOutputFolder, suffixedFolder },
 };
