@@ -1,5 +1,5 @@
 {
-  "version": "1.6.3",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.6.3/Flow.Lookbook.Setup.1.6.3.exe",
-  "notes": "- Bước 0: lưu lại link đã dán theo từng dự án; thoát ra vào lại vẫn còn link.\n- Bước 0: khi hoàn tất (đã thêm ảnh sang Bước 1) sẽ tự nhảy sang Bước 1 và xóa thư mục tạm `_tamanhgoc`; bấm “Lấy ảnh” để lấy lại từ đầu.\n- Bước 0: khi chưa hoàn tất thì Bước 1 bị khóa; có nút “Tôi có ảnh sẵn → Bước 1” để bỏ qua."
+  "version": "1.6.4",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.6.4/Flow.Lookbook.Setup.1.6.4.exe",
+  "notes": "- Đồng bộ ghi chú khóa Bước 1 theo kiểu “Chưa mở: …” giống các bước 2, 3, 4."
 }

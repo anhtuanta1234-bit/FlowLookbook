@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.6.4 - 2026-12-05
+- Đồng bộ ghi chú khóa Bước 1 theo kiểu “Chưa mở: …” giống các bước 2, 3, 4.
+
 ## v1.6.3 - 2026-12-05
 - Bước 0: lưu lại link đã dán theo từng dự án; thoát ra vào lại vẫn còn link.
 - Bước 0: khi hoàn tất (đã thêm ảnh sang Bước 1) sẽ tự nhảy sang Bước 1 và xóa thư mục tạm `_tamanhgoc`; bấm “Lấy ảnh” để lấy lại từ đầu.

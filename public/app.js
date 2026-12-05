@@ -651,7 +651,7 @@ function refresh() {
     const done = stageDone(s.n);
     const active = isSocial ? !!S.socialTab : (!S.socialTab && S.stage === s.n);
     const tip = locked
-      ? (s.n === 1 ? 'Hoàn tất Bước 0 (lấy ảnh từ link) rồi mới sang Bước 1.' : `Chưa mở: hoàn tất bước ${s.n - 1} rồi bấm “Sang bước ${s.n}” để mở bước này`)
+      ? (s.n === 1 ? 'Chưa mở: hoàn tất Bước 0 rồi mới sang Bước 1.' : `Chưa mở: hoàn tất bước ${s.n - 1} rồi bấm “Sang bước ${s.n}” để mở bước này`)
       : s.tip;
     const cls = ['step', active ? 'active' : '', done ? 'done' : '', locked ? 'locked' : '',
       s.n === 4 ? 'logo-step' : '', s.n === 4 && S.cfg?.removeLogoEnabled ? 'logo-on' : ''].join(' ');
@@ -1442,7 +1442,7 @@ async function act(b) {
     const to = +b.dataset.stage;
     if (to === 0) { clearSaveTimer(true); S.socialTab = true; return renderMain(); }
     if (to === 4 && !S.cfg?.removeLogoEnabled) return; // tab Bước 4 đang ẩn
-    if (to === 1 && !step0Done(S.p)) { toast('Hoàn tất Bước 0 (lấy ảnh từ link) rồi mới sang Bước 1.', 'warn'); return; }
+    if (to === 1 && !step0Done(S.p)) { toast('Chưa mở: hoàn tất Bước 0 rồi mới sang Bước 1.', 'warn'); return; }
     clearSaveTimer(true);
     // Chuyển sang Bước 1 (hoặc bước khác) => dọn thư mục tạm _tamanhgoc.
     if (to >= 1) { api('POST', `/api/projects/${p.id}/social/cleanup`).catch(() => {}); }
