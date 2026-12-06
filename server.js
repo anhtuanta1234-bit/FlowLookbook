@@ -240,10 +240,26 @@ function broadcast(type, data) {
     try { c.write(msg); } catch (_) { clients.delete(c); }
   }
 }
+// Gộp thông báo thay đổi của MỘT dự án trong ~100ms: đang chạy nhiều dự án thì giao diện
+// chỉ phải vẽ lại vài chục lần/giây thay vì mỗi lần đổi tiến trình.
+const pendingProjectBroadcasts = new Map();
+let projectBroadcastTimer = 0;
+function broadcastProjectSoon(p) {
+  if (!p?.id) return;
+  pendingProjectBroadcasts.set(p.id, p);
+  if (projectBroadcastTimer) return;
+  projectBroadcastTimer = setTimeout(() => {
+    projectBroadcastTimer = 0;
+    const items = [...pendingProjectBroadcasts.values()];
+    pendingProjectBroadcasts.clear();
+    for (const proj of items) broadcast('project', proj);
+  }, 100);
+  projectBroadcastTimer.unref?.();
+}
 // Dự án đã bị xóa thì không được ghi lại (job nền có thể còn cầm bản cũ trong RAM).
 function pushProject(p) {
   if (!p || canceledProjects.has(p.id)) return;
-  store.save(p); broadcast('project', p);
+  store.save(p); broadcastProjectSoon(p);
 }
 
 // ---------- cấu hình ----------
@@ -276,6 +292,7 @@ app.post('/api/config', (req, res) => {
   if (typeof req.body.telegramBotToken === 'string') patch.telegramBotToken = req.body.telegramBotToken.trim();
   if (typeof req.body.telegramChatId === 'string') patch.telegramChatId = req.body.telegramChatId.trim();
   if (typeof req.body.telegramAutoSend === 'boolean') patch.telegramAutoSend = req.body.telegramAutoSend;
+  if (typeof req.body.autoDeleteSentProjects === 'boolean') patch.autoDeleteSentProjects = req.body.autoDeleteSentProjects;
   if (req.body.logoRemoveMask && typeof req.body.logoRemoveMask === 'object') {
     const m = req.body.logoRemoveMask;
     const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
@@ -446,6 +463,8 @@ async function backupEntryStats(target) {
 
 async function doBackup() {
   const fsp = fs.promises;
+  // Chốt các project.json đang chờ ghi (bộ đệm 120ms) để bản sao lưu là mới nhất.
+  try { store.flushAll(); } catch (_) {}
   const backupRoot = path.join(cfg.dataDir, 'backups');
   await fsp.mkdir(backupRoot, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
@@ -603,6 +622,7 @@ async function removeProjectOutputWithRetry(p, attempts = 6) {
 }
 // Hủy mọi việc + đóng mọi tab Chrome của dự án trước khi xóa, để không còn ai ghi vào output.
 async function prepareProjectDeletion(projectId) {
+  pendingProjectBroadcasts.delete(projectId);
   cancelProjectWork(projectId);
   await Promise.allSettled([
     flow.closeProjectTabs(projectId),
@@ -639,7 +659,7 @@ app.post('/api/projects/clean-all', async (req, res) => {
         p.autoGo = { to: 4, at: Date.now() };
         if (ensureLogoRemovalState(p)) startLogo.push(p.id);
         store.save(p);
-        broadcast('project', p);
+        broadcastProjectSoon(p);
         // Dự án đã sẵn sàng Bước 4 dù không có thư mục _tam để xóa — phải đếm để giao diện
         // báo đúng “đã dọn dẹp N dự án” thay vì “0 dự án”.
         removed.push(meta.id);
@@ -1750,6 +1770,8 @@ async function maybeAutoSendTelegram(projectId) {
   if (!files.length) return;
   telegramSending.add(projectId);
   try {
+    // Gửi TOÀN BỘ ảnh cùng lúc: gom thành các album 10 ảnh (như Ctrl+A rồi gửi),
+    // chú thích "dự án N - ngày/tháng/năm" nằm ở ảnh đầu tiên.
     await telegram.sendProjectImages({
       token: c.telegramBotToken,
       chatId: c.telegramChatId,
@@ -1764,9 +1786,8 @@ async function maybeAutoSendTelegram(projectId) {
       delete latest.telegramError;
       pushProject(latest);
     });
-    // Gửi xong mới xóa thư mục ảnh của ngày; nếu xóa lỗi thì để lần sau dọn tiếp.
-    try { fs.rmSync(dir, { recursive: true, force: true }); }
-    catch (e) { appendLog(`telegram: không xóa được thư mục ảnh "${dir}": ${e.message}`); }
+    // KHÔNG xóa ảnh ngay: giữ nguyên dự án + thư mục output tới khi hết ngày,
+    // sang ngày mới autoDeleteSentProjects() mới xóa cả hai (đúng yêu cầu).
     appendLog(`telegram: đã gửi ${files.length} ảnh của dự án "${project.name}" (${today}).`);
   } catch (e) {
     await writeLock.run(() => {
@@ -1779,6 +1800,58 @@ async function maybeAutoSendTelegram(projectId) {
   } finally {
     telegramSending.delete(projectId);
   }
+}
+
+// ---------- Sang ngày mới: tự xóa dự án + thư mục output đã gửi Telegram hôm trước ----------
+// Ví dụ dự án xong và gửi Telegram ngày 6/12 → sang 7/12 tự xóa khỏi tool và xóa
+// output/<dự án>. Chỉ đụng dự án ĐÃ gửi Telegram, đã xong Bước 4 và không còn việc đang chạy.
+const autoDeleteInFlight = new Set();
+async function autoDeleteSentProjects() {
+  const c = cfg.get();
+  if (c.autoDeleteSentProjects === false) return;
+  const today = cfg.todayKey();
+  let candidates;
+  try {
+    candidates = store.list().filter((p) => !!p.telegramSentDay
+      && p.telegramSentDay < today
+      && !telegramSending.has(p.id)
+      && !autoDeleteInFlight.has(p.id)
+      && allLogoRemovalDone(p)
+      && !projectHasActiveWork(p));
+  } catch (e) {
+    appendLog('tự xóa dự án đã gửi lỗi khi đọc danh sách: ' + e.message);
+    return;
+  }
+  for (const p of candidates) {
+    autoDeleteInFlight.add(p.id);
+    try {
+      // Không còn việc đang chạy (đã lọc ở trên) nên chỉ cần đóng tab để nhả file,
+      // chưa đánh dấu hủy dự án — nếu xóa thư mục còn bận thì lần sau thử lại, dự án vẫn dùng được.
+      pendingProjectBroadcasts.delete(p.id);
+      await Promise.allSettled([flow.closeProjectTabs(p.id), firefly.closeProjectTabs(p.id)]);
+      const outDir = await removeProjectOutputWithRetry(p);
+      const left = projectOutputDir(p);
+      if (left && fs.existsSync(left)) throw new Error(`thư mục output còn bận: ${left}`);
+      await writeLock.run(() => {
+        cancelProjectWork(p.id);
+        pendingProjectBroadcasts.delete(p.id);
+        store.remove(p.id);
+      });
+      broadcast('project-delete', { id: p.id, name: p.name });
+      autoDeleteInFlight.delete(p.id);
+      appendLog(`tự xóa: dự án "${p.name}" (đã gửi Telegram ${p.telegramSentDay})${outDir ? ` — đã xóa thư mục output "${path.basename(outDir)}"` : ' — thư mục output đã trống/không còn'}.`);
+    } catch (e) {
+      autoDeleteInFlight.delete(p.id);
+      appendLog(`tự xóa dự án "${p.name}" lỗi: ${e.message}`);
+    }
+  }
+}
+function startAutoDeleteSentProjects() {
+  // Chờ app ổn định rồi kiểm tra (mở app sau nửa đêm là dọn ngay dự án của hôm trước).
+  const first = setTimeout(() => { autoDeleteSentProjects().catch(() => {}); }, 5000);
+  first.unref?.();
+  const timer = setInterval(() => { autoDeleteSentProjects().catch(() => {}); }, 60 * 1000);
+  timer.unref?.();
 }
 function ensureLogoRemovalState(p) {
   if (!shouldStartLogoRemoval(p)) return false;
@@ -2898,6 +2971,8 @@ function recoverInterruptedRuns() {
   }
 }
 recoverInterruptedRuns();
+// Sang ngày mới: tự xóa dự án + thư mục output của dự án đã gửi Telegram ngày hôm trước.
+startAutoDeleteSentProjects();
 // Dọn backup cũ hơn 2 ngày khi khởi động.
 try {
   const backupRoot = path.join(cfg.dataDir, 'backups');

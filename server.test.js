@@ -330,3 +330,30 @@ test('nút Tiếp tục chạy Bước 4: chỉ đưa ảnh đã dừng về hà
   assert.match(resume, /queueLogoRemoval\(req\.params\.id\)/, 'xếp lại hàng đợi xóa logo');
   assert.ok(!/quota_blocked|waiting_ok/.test(resume), 'không đụng ảnh hết lượt hoặc đang chờ Chọn');
 });
+
+test('Telegram: gửi cả loạt ảnh một lần, giữ thư mục tới khi sang ngày mới', () => {
+  const tg = slice('async function maybeAutoSendTelegram(', 'async function autoDeleteSentProjects()');
+  assert.match(tg, /telegram\.sendProjectImages\(\{/, 'gửi cả thư mục trong một lượt');
+  assert.match(tg, /files,/, 'truyền đủ danh sách ảnh (album), không gửi lẻ');
+  assert.ok(!/fs\.rmSync\(dir,/.test(tg), 'không xóa anhdaxoalogo ngay sau khi gửi');
+  assert.match(tg, /latest\.telegramSentDay = today/, 'ghi mốc ngày đã gửi để sang ngày mới tự xóa');
+  assert.match(tg, /telegramSending\.add\(projectId\)/, 'chặn gửi trùng khi nhiều cảnh xong cùng lúc');
+});
+
+test('sang ngày mới tự xóa dự án + thư mục output của dự án đã gửi Telegram hôm trước', () => {
+  const block = slice('async function autoDeleteSentProjects()', 'function startAutoDeleteSentProjects');
+  assert.match(block, /p\.telegramSentDay < today/, 'chỉ xóa dự án đã gửi từ ngày trước');
+  assert.match(block, /allLogoRemovalDone\(p\)/, 'chỉ xóa dự án đã xong Bước 4');
+  assert.match(block, /!projectHasActiveWork\(p\)/, 'không xóa dự án còn việc đang chạy');
+  assert.match(block, /flow\.closeProjectTabs\(p\.id\), firefly\.closeProjectTabs\(p\.id\)/, 'đóng tab trước khi xóa thư mục');
+  assert.match(block, /removeProjectOutputWithRetry\(p\)/, 'xóa cả thư mục output của dự án');
+  assert.match(block, /if \(left && fs\.existsSync\(left\)\) throw/, 'thư mục còn bận thì để lần sau thử lại, không mất dự án');
+  assert.match(block, /store\.remove\(p\.id\)/, 'xóa dự án khỏi tool');
+  assert.match(block, /broadcast\('project-delete'/, 'báo giao diện bỏ dự án vừa xóa');
+  assert.match(src, /startAutoDeleteSentProjects\(\);/, 'chạy kiểm tra lúc khởi động và định kỳ');
+});
+
+test('đổi sang ngày mới không xóa dự án đã gửi nếu người dùng tắt tự xóa', () => {
+  const block = slice('async function autoDeleteSentProjects()', 'function startAutoDeleteSentProjects');
+  assert.match(block, /c\.autoDeleteSentProjects === false\) return/, 'tôn trọng công tắc trong Cài đặt');
+});

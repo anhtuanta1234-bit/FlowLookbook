@@ -603,3 +603,14 @@ test('nut Dung doi thanh "Tiep tuc chay" sau khi dung va doi lai thanh "Dung" kh
   assert.match(src, /Nút đã chuyển thành "Tiếp tục chạy" để làm tiếp/, 'toast dung xong noi ro nut da doi');
   assert.match(src, /đã dừng lưu 2K/, 'anh 2K dang luu do thi hien nhan trung tinh, khong phai loi do');
 });
+
+test('giao diện nhận dự án bị tự xóa khi sang ngày mới và không vẽ lại liên tục', () => {
+  assert.match(src, /msg\.type === 'project-delete'/, 'nghe sự kiện server tự xóa dự án');
+  assert.match(src, /function applyProjectDelete\(id\)/, 'bỏ dự án khỏi danh sách và chuyển sang dự án khác');
+  assert.match(src, /S\.projects = S\.projects\.filter\(\(p\) => p\.id !== id\)/, 'xóa đúng dự án khỏi sidebar');
+  assert.match(src, /function scheduleProjectUi\(selected\)/, 'gộp nhiều sự kiện SSE vào một lần vẽ');
+  assert.match(src, /if \(S\.stage === 4\) refreshFlow\(\)/, 'Bước 4 vẫn cập nhật lượt Firefly');
+  assert.ok(!/es\.onmessage = \(e\) => \{\s*const \{ type, data \} = JSON\.parse/.test(src), 'không còn vẽ ngay mỗi sự kiện');
+  assert.match(src, /id="cTgAutoDelete"/, 'Cài đặt có công tắc tự xóa dự án đã gửi khi sang ngày mới');
+  assert.match(src, /autoDeleteSentProjects: \$\('#cTgAutoDelete'\)\.checked/, 'lưu công tắc vào cấu hình');
+});

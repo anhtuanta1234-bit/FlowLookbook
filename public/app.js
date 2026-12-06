@@ -179,6 +179,39 @@ function promptOutputFolder() {
   toast('Chưa chọn thư mục lưu ảnh 2K. Bấm “Chọn thư mục…” để tool lưu ảnh đúng chỗ (hoặc vào Cài đặt).', 'warn', { duration: 60000, action });
 }
 
+// Gộp nhiều sự kiện SSE trong ~80ms thành một lần vẽ: chạy nhiều dự án cùng lúc
+// (nhiều lượt Flow/Firefly cập nhật liên tục) giao diện vẫn mượt, không nhấp nháy.
+let uiFlushTimer = 0;
+let uiFlushSelected = false;
+function scheduleProjectUi(selected) {
+  if (selected) uiFlushSelected = true;
+  if (uiFlushTimer) return;
+  uiFlushTimer = setTimeout(() => {
+    uiFlushTimer = 0;
+    const doSelected = uiFlushSelected;
+    uiFlushSelected = false;
+    try { renderSidebar(); } catch (_) {}
+    if (!doSelected || !S.p) return;
+    try { refresh(); } catch (_) {}
+    if (S.stage === 4) refreshFlow();
+  }, 80);
+}
+// Server tự xóa dự án đã gửi Telegram khi sang ngày mới → bỏ khỏi giao diện ngay.
+function applyProjectDelete(id) {
+  const gone = S.projects.find((p) => p.id === id);
+  S.projects = S.projects.filter((p) => p.id !== id);
+  S.selectedProjectIds.delete(id);
+  let switching = null;
+  if (S.id === id) {
+    S.id = null; S.p = null;
+    if (S.projects.length) switching = selectProject(sortedProjects()[0].id);
+    else showWelcome();
+  }
+  renderSidebar();
+  if (gone) toast(`Dự án "${gone.name}" đã được tự xóa khi sang ngày mới.`, '', { duration: 12000 });
+  return switching;
+}
+
 // ---------- khởi động ----------
 async function init() {
   S.cfg = await api('GET', '/api/config');
@@ -239,17 +272,21 @@ async function init() {
     } catch (_) {}
   };
   es.onmessage = (e) => {
-    const { type, data } = JSON.parse(e.data);
-    if (type !== 'project') return;
+    let msg;
+    try { msg = JSON.parse(e.data); } catch (_) { return; }
+    if (msg.type === 'project-delete') {
+      Promise.resolve(applyProjectDelete(msg.data?.id)).catch(() => {});
+      return;
+    }
+    if (msg.type !== 'project') return;
+    const data = msg.data;
     const i = S.projects.findIndex((p) => p.id === data.id);
     if (i >= 0) {
       announceProjectCompletions(S.projects[i], data);
       S.projects[i] = data;
     } else S.projects.unshift(data);
     if (data.id === S.id) {
-      S.p = data; refresh();
-      // Ảnh Firefly vừa xong: hỏi lại /api/flow/status ngay để chip Free nhảy 0/3 → 1/3 → 2/3.
-      if (S.stage === 4) refreshFlow();
+      S.p = data;
       const g = data.autoGo;
       if (g && g.at !== S.lastGo && Date.now() - g.at < 30000) {
         S.lastGo = g.at;
@@ -259,10 +296,12 @@ async function init() {
           S.socialTab = false;
           renderMain();
           toast(`${data.name}: đã tự động chuyển sang Bước ${to}.`, 'ok');
+          scheduleProjectUi(false);
+          return;
         }
       }
-    }
-    renderSidebar();
+      scheduleProjectUi(true);
+    } else scheduleProjectUi(false);
   };
   promptOutputFolder();
 }
@@ -475,9 +514,20 @@ function shortProjectName(name = '') {
     .map((w) => w[0]).join('').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase();
   return (initials || '?').slice(0, 4);
 }
+let sidebarRenderSig = null;
 function renderSidebar() {
   const projectIds = new Set(S.projects.map((p) => p.id));
   for (const id of S.selectedProjectIds) if (!projectIds.has(id)) S.selectedProjectIds.delete(id);
+  const sorted = sortedProjects();
+  // Chữ trong danh sách chỉ đổi khi tên/bước/số cảnh đã lưu/đang chạy/đang chọn đổi.
+  // SSE nhiều dự án cập nhật liên tục nhưng phần này giữ nguyên → không vẽ lại DOM.
+  const sig = sorted.map((p) => {
+    const saved = (p.s3?.scenes || []).filter((s) => s.chosen?.status === 'saved').length;
+    return [p.id, p.name, p.stage, (p.s3?.scenes || []).length, saved,
+      projectHasActiveWork(p) ? 1 : 0, S.selectedProjectIds.has(p.id) ? 1 : 0, p.id === S.id ? 1 : 0].join('\u0001');
+  }).join('\u0002');
+  if (sig === sidebarRenderSig) { renderProjectActions(); return; }
+  sidebarRenderSig = sig;
   morph($('#projectList'), sortedProjects().map((p) => {
     const checked = S.selectedProjectIds.has(p.id);
     return `<div class="pitem ${p.id === S.id ? 'active' : ''}" data-pid="${p.id}" role="button" tabindex="0" aria-label="Mở dự án: ${esc(p.name)}" data-tip="${esc(p.name)}">
@@ -2020,8 +2070,9 @@ $('#btnSettings').onclick = async () => {
       <input id="cTgToken" style="width:100%" value="${esc(c.telegramBotToken || '')}" spellcheck="false" autocomplete="off" placeholder="123456789:AA... (lấy từ @BotFather)">
       <label class="lbl" for="cTgChatId">Chat ID</label>
       <input id="cTgChatId" style="width:100%" value="${esc(c.telegramChatId || '')}" spellcheck="false" autocomplete="off" placeholder="Ví dụ 123456789 hoặc -1001234567890">
-      <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAuto" type="checkbox" ${c.telegramAutoSend !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự gửi khi dự án xong</b>: gửi toàn bộ ảnh trong <code>anhdaxoalogo</code> dạng tệp (giữ nguyên 2K) với chú thích <code>dự án &lt;số&gt; - ngày/tháng/năm</code>. Mỗi dự án chỉ gửi 1 lần/ngày; gửi xong tool xóa thư mục ảnh của ngày.</span></label>
-      <div class="hint" style="margin-top:6px">Để trống Bot Token/Chat ID nếu chưa muốn gửi. Ảnh gửi dạng Document nên không bị Telegram nén.</div>
+      <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAuto" type="checkbox" ${c.telegramAutoSend !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự gửi khi dự án xong</b>: gửi <b>toàn bộ ảnh trong <code>anhdaxoalogo</code> cùng lúc</b> dưới dạng album/danh sách (tệp giữ nguyên 2K) với chú thích <code>dự án &lt;số&gt; - ngày/tháng/năm</code>. Mỗi dự án chỉ gửi 1 lần/ngày.</span></label>
+      <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAutoDelete" type="checkbox" ${c.autoDeleteSentProjects !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Sang ngày mới tự xóa dự án đã gửi</b>: ví dụ dự án gửi xong ngày 6/12 thì sang 7/12 tool tự xóa dự án khỏi tool và xóa thư mục ảnh trong <code>output</code>. Chỉ áp dụng cho dự án đã gửi Telegram và đã xong Bước 4.</span></label>
+      <div class="hint" style="margin-top:6px">Để trống Bot Token/Chat ID nếu chưa muốn gửi. Ảnh gửi dạng Document nên không bị Telegram nén; mỗi album tối đa 10 ảnh.</div>
     </fieldset>
     <div style="display:flex;gap:8px;margin-top:8px">
       <button class="btn ghost sm" id="cBackup" type="button" data-tip="Sao lưu toàn bộ dữ liệu (dự án + ảnh) vào thư mục backups trong data/">Sao lưu dữ liệu</button>
@@ -2043,7 +2094,7 @@ $('#btnSettings').onclick = async () => {
     };
   }
   $('#sOk').onclick = async () => {
-    const payload = { hqIntermediate: $('#cHq').checked, fastMode: $('#cFast').checked, autoCleanOldInstallers: $('#cAutoClean').checked, maxParallelRuns: +$('#cPar').value, concurrent2k: +$('#c2k').value, maxChromeTabs: +$('#cTabs').value, chromePath: $('#cChrome').value, telegramBotToken: $('#cTgToken').value, telegramChatId: $('#cTgChatId').value, telegramAutoSend: $('#cTgAuto').checked };
+    const payload = { hqIntermediate: $('#cHq').checked, fastMode: $('#cFast').checked, autoCleanOldInstallers: $('#cAutoClean').checked, maxParallelRuns: +$('#cPar').value, concurrent2k: +$('#c2k').value, maxChromeTabs: +$('#cTabs').value, chromePath: $('#cChrome').value, telegramBotToken: $('#cTgToken').value, telegramChatId: $('#cTgChatId').value, telegramAutoSend: $('#cTgAuto').checked, autoDeleteSentProjects: $('#cTgAutoDelete').checked };
     if (!fixed) payload.outputRoot = $('#cOut').value;
     try { await api('POST', '/api/config', payload); m.close(); S.cfg = await api('GET', '/api/config').catch(() => S.cfg); syncLogoToggle(); toast('Đã lưu cài đặt.', 'ok'); } catch (er) { fail(er); }
   };

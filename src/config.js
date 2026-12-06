@@ -54,6 +54,8 @@ const defaults = {
   telegramBotToken: '',
   telegramChatId: '',
   telegramAutoSend: true,
+  // Sang ngày mới: tự xóa dự án + thư mục output của dự án đã gửi Telegram ngày hôm trước.
+  autoDeleteSentProjects: true,
 };
 
 let cache = null;

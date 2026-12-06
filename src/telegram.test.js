@@ -31,5 +31,74 @@ test('telegram: chưa nhập Bot Token / Chat ID thì báo lỗi rõ, không g�
     /Bot Token \/ Chat ID/,
   );
   // Không có file thì không gọi mạng, trả về 0.
-  assert.deepEqual(await telegram.sendProjectImages({ token: 'x', chatId: '1', files: [] }), { sent: 0 });
+  assert.deepEqual(await telegram.sendProjectImages({ token: 'x', chatId: '1', files: [] }), { sent: 0, groups: 0 });
+});
+
+test('telegram: gửi cả thư mục thành album 10 ảnh một lần (không gửi lẻ từng ảnh)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-tg-group-'));
+  const realFetch = globalThis.fetch;
+  try {
+    for (let i = 1; i <= 12; i++) fs.writeFileSync(path.join(dir, `${String(i).padStart(2, '0')}.png`), 'x');
+    const calls = [];
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), body: opts.body });
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: [] }) };
+    };
+    const out = await telegram.sendProjectImages({
+      token: 'x', chatId: '1', files: telegram.imageFilesIn(dir), caption: 'dự án 1 - 06/12/2026',
+    });
+    assert.deepEqual(out, { sent: 12, groups: 2 });
+    assert.equal(calls.length, 2, '12 ảnh → 2 album (10 + 2), không gửi 12 lần');
+    assert.match(calls[0].url, /sendMediaGroup/);
+    const firstMedia = JSON.parse(calls[0].body.get('media'));
+    const secondMedia = JSON.parse(calls[1].body.get('media'));
+    assert.equal(firstMedia.length, 10);
+    assert.equal(secondMedia.length, 2);
+    assert.equal(firstMedia[0].type, 'document');
+    assert.equal(firstMedia[0].caption, 'dự án 1 - 06/12/2026', 'chú thích nằm ở ảnh đầu album đầu');
+    assert.ok(!secondMedia[0].caption, 'album sau không lặp chú thích');
+  } finally {
+    globalThis.fetch = realFetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('telegram: album bị từ chối thì tự gửi từng ảnh để không mất ảnh', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-tg-fallback-'));
+  const realFetch = globalThis.fetch;
+  try {
+    for (let i = 1; i <= 3; i++) fs.writeFileSync(path.join(dir, `${i}.png`), 'x');
+    const calls = [];
+    globalThis.fetch = async (url, opts) => {
+      calls.push({ url: String(url), body: opts.body });
+      if (String(url).includes('/sendMediaGroup')) {
+        return { ok: false, status: 400, json: async () => ({ ok: false, description: 'Bad Request: wrong file type' }) };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, result: {} }) };
+    };
+    const out = await telegram.sendProjectImages({
+      token: 'x', chatId: '1', files: telegram.imageFilesIn(dir), caption: 'dự án 2 - 06/12/2026',
+    });
+    assert.deepEqual(out, { sent: 3, groups: 1 });
+    assert.equal(calls.filter((c) => c.url.includes('/sendDocument')).length, 3, 'gửi bù đủ 3 ảnh');
+    const docs = calls.filter((c) => c.url.includes('/sendDocument'));
+    assert.equal(docs[0].body.get('caption'), 'dự án 2 - 06/12/2026', 'chú thích chỉ gắn 1 lần');
+    assert.ok(!docs[1].body.get('caption'));
+  } finally {
+    globalThis.fetch = realFetch;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('telegram: ảnh lấy theo thứ tự tự nhiên 1, 2, …, 10 để album đúng thứ tự cảnh', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-tg-order-'));
+  try {
+    for (const name of ['10.png', '2.png', '1.png']) fs.writeFileSync(path.join(dir, name), 'x');
+    assert.deepEqual(
+      telegram.imageFilesIn(dir).map((f) => path.basename(f)),
+      ['1.png', '2.png', '10.png'],
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

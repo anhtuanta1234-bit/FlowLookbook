@@ -1,6 +1,16 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { templates, cleanOldLogoWordingIn } = require('./store');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+// Dùng thư mục dữ liệu tạm để test được bộ đệm project.json mà không đụng data/ thật.
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-store-'));
+process.env.FLOW_DATA_DIR = dataDir;
+process.env.FLOW_OUTPUT_ROOT = path.join(dataDir, 'output');
+process.env.FLOW_DISABLE_FIXED_OUTPUT = '1';
+const store = require('./store');
+const { templates, cleanOldLogoWordingIn } = store;
 
 // Câu phong cách chụp 35mm/film grain và danh sách "Tránh: da nhựa..." đã bị bỏ
 // ở v1.1.18 nhưng chỉ ở bước 1 → user vẫn thấy ở bước 2, 3. Khoá lại ở đây cho mọi bước.
@@ -49,4 +59,43 @@ test('dự án cũ còn nhật ký “Bạn đã bấm Ổn” tự đổi thàn
   assert.equal(lr.error, 'Chờ bấm Chọn để tải ảnh.');
   assert.equal(lr.phases[0].note, 'Đã xóa logo, bấm Chọn để lưu ảnh sạch.');
   assert.equal(cleanOldLogoWordingIn(null), undefined, 'không crash khi dự án chưa có s3');
+});
+
+// Nhiều dự án chạy cùng lúc: ghi/đọc project.json quá nhiều làm giao diện giật.
+// Bộ đệm phải trả ngay bản mới nhất cho load() và chỉ ghi đĩa khi tới lượt.
+test('bộ đệm dự án: load thấy ngay thay đổi vừa save, flushAll mới ghi xuống đĩa', () => {
+  const p = store.createProject('Áo thun nam');
+  p.telegramSentDay = '2026-12-06';
+  p.s3.scenes.push({ id: 'scene1', order: 1, runs: [], extras: [], chosen: null });
+  store.save(p);
+
+  const fromRam = store.load(p.id);
+  assert.equal(fromRam.s3.scenes.length, 1, 'load phải thấy dữ liệu vừa save (chưa cần chờ ghi đĩa)');
+  assert.equal(fromRam.telegramSentDay, '2026-12-06', 'mốc ngày gửi Telegram phải được giữ nguyên');
+
+  store.flushAll();
+  const raw = JSON.parse(fs.readFileSync(path.join(dataDir, 'projects', p.id, 'project.json'), 'utf8'));
+  assert.equal(raw.s3.scenes.length, 1, 'flushAll ghi đúng bản mới nhất xuống đĩa');
+  assert.equal(raw.telegramSentDay, '2026-12-06');
+
+  // Sửa bản đang giữ trong RAM không được làm bẩn bộ đệm khi chưa save lại.
+  fromRam.s3.scenes.push({ id: 'khong-luu', order: 2, runs: [], extras: [], chosen: null });
+  assert.equal(store.load(p.id).s3.scenes.length, 1, 'load trả bản độc lập, không lộ thay đổi chưa save');
+});
+
+test('xóa dự án là bỏ luôn bộ đệm: không còn ảnh cũ hiện lại sau khi xóa', () => {
+  const p = store.createProject('Quần jean');
+  store.save(p);
+  assert.ok(store.load(p.id));
+  store.remove(p.id);
+  assert.equal(store.load(p.id), null, 'load sau khi xóa phải là null');
+  assert.equal(fs.existsSync(path.join(dataDir, 'projects', p.id)), false, 'thư mục dự án cũng bị xóa');
+});
+
+test('dự án cũ thiếu trường vẫn được chuẩn hóa và giữ mốc ngày gửi Telegram', () => {
+  const p = store.normalizeProject({
+    id: 'abcdef1234', name: 'DA1', createdAt: 1, stage: 4, telegramSentDay: '2026-12-06', s3: {},
+  });
+  assert.equal(p.telegramSentDay, '2026-12-06', 'mốc ngày gửi phải còn để sang ngày mới tự xóa');
+  assert.deepEqual(p.s3.scenes, [], 'dự án thiếu s3 vẫn có mảng cảnh rỗng, không crash');
 });

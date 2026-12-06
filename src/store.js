@@ -158,7 +158,7 @@ function createProject(name) {
     social: { platform: 'instagram', url: '', done: false },
   };
   fs.mkdirSync(path.join(pdir(id), 'assets'), { recursive: true });
-  save(proj);
+  save(proj, { immediate: true });
   return proj;
 }
 
@@ -251,7 +251,12 @@ function migrateProjects(log = () => {}) {
     cleanPromptsIn(raw);
     cleanOldLogoWordingIn(raw);
     if (JSON.stringify(raw) !== before) {
-      try { save(raw); changed++; }
+      try {
+        // Ghi ngay (không gộp) để lần đọc kế tiếp trên đĩa đã là bản mới.
+        save(raw, { immediate: true });
+        projectCache.delete(path.basename(String(raw.id || id)));
+        changed++;
+      }
       catch (er) { log('prompt migrate failed ' + id + ': ' + er.message); }
     }
   }
@@ -272,7 +277,20 @@ function sceneOrder(proj, sceneId) {
   return sc.order;
 }
 
-function save(proj) {
+// ---------- Bộ đệm dự án ----------
+// Khi nhiều dự án chạy cùng lúc, mỗi bước tiến trình lại ghi/đọc project.json.
+// Giữ bản mới nhất trong RAM và gộp ghi đĩa (~120ms/lần) để giao diện không bị giật;
+// load() luôn trả bản mới nhất nên dữ liệu vẫn nhất quán trong suốt phiên chạy.
+const PROJECT_FLUSH_MS = 120;
+const projectCache = new Map(); // id -> bản dự án mới nhất (đóng băng)
+const flushTimers = new Map(); // id -> timer ghi đĩa
+
+function cloneProject(p) {
+  try { return structuredClone(p); }
+  catch (_) { return JSON.parse(JSON.stringify(p)); }
+}
+
+function writeProjectFile(proj) {
   fs.mkdirSync(pdir(proj.id), { recursive: true });
   const json = JSON.stringify(proj, null, 2);
   const tmp = pfile(proj.id) + '.tmp';
@@ -286,8 +304,54 @@ function save(proj) {
   }
 }
 
+function flushProject(id) {
+  const key = path.basename(String(id || ''));
+  const t = flushTimers.get(key);
+  if (t) { clearTimeout(t); flushTimers.delete(key); }
+  const proj = projectCache.get(key);
+  if (!proj) return;
+  try { writeProjectFile(proj); }
+  catch (e) {
+    // Không làm sập server vì một lần ghi lỗi; lần save kế tiếp sẽ thử lại.
+    console.error('Không ghi được project.json:', e.message);
+  }
+}
+
+function scheduleFlush(id) {
+  const key = path.basename(String(id || ''));
+  if (flushTimers.has(key)) return;
+  const t = setTimeout(() => { flushTimers.delete(key); flushProject(key); }, PROJECT_FLUSH_MS);
+  t.unref?.();
+  flushTimers.set(key, t);
+}
+
+function flushAll() {
+  for (const key of [...flushTimers.keys()]) flushProject(key);
+}
+// Chốt dữ liệu xuống đĩa trước khi sao lưu / thoát app.
+process.on('exit', () => { try { flushAll(); } catch (_) {} });
+
+function save(proj, opts = {}) {
+  const key = path.basename(String(proj.id || ''));
+  const snapshot = cloneProject(proj);
+  projectCache.set(key, snapshot);
+  if (opts.immediate) {
+    const t = flushTimers.get(key);
+    if (t) { clearTimeout(t); flushTimers.delete(key); }
+    writeProjectFile(snapshot);
+    return;
+  }
+  scheduleFlush(key);
+}
+
 function load(id) {
-  try { return normalizeProject(JSON.parse(fs.readFileSync(pfile(id), 'utf8').replace(/^\uFEFF/, ''))); } catch (_) { return null; }
+  const key = path.basename(String(id || ''));
+  if (projectCache.has(key)) return cloneProject(projectCache.get(key));
+  let p;
+  try { p = normalizeProject(JSON.parse(fs.readFileSync(pfile(id), 'utf8').replace(/^\uFEFF/, ''))); }
+  catch (_) { return null; }
+  if (p) projectCache.set(key, cloneProject(p));
+  return p;
 }
 
 function list() {
@@ -299,6 +363,10 @@ function list() {
 }
 
 function remove(id) {
+  const key = path.basename(String(id || ''));
+  const t = flushTimers.get(key);
+  if (t) { clearTimeout(t); flushTimers.delete(key); }
+  projectCache.delete(key);
   fs.rmSync(pdir(id), { recursive: true, force: true });
 }
 
@@ -342,5 +410,6 @@ module.exports = {
   createProject, nameExists, save, load, list, remove, assetPath, saveAsset, migrateProjects,
   listKoc, saveKoc, kocPath, removeKoc, outputDirFor, pdir,
   outputFolderFor, hasActiveWork, hasFlowWork, sceneOrder, normalizeProject, isValidProjectId, cleanOldLogoWordingIn,
+  flushAll,
   _test: { legacyOutputFolder, suffixedFolder },
 };
