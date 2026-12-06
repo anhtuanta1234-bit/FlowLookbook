@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.7.5 - 2026-12-06
+- Sửa lỗi Bước 1/2/3 không lấy được ảnh 2K khi Flow đổi chữ nút tải: tool nhận diện nút tải/menu 2K linh hoạt hơn và báo rõ khi dự án Flow đã mất.
+
 ## v1.7.4 - 2026-12-06
 - Tăng tốc lấy ảnh 2K Bước 3: cho thời gian chờ đủ lâu cho Flow nâng ảnh, dùng lại tab Flow đã nạp sẵn và ghi file trực tiếp thay vì chuyển qua trung gian.
 - Khi Flow báo **không tăng được độ phân giải**, tool hiện đúng câu Flow báo kèm nút “Thử lại 2K” (chỉ tải lại ảnh còn thiếu), không âm thầm thử lại nhiều lần.
