@@ -128,10 +128,10 @@ test('Flow báo không nâng được độ phân giải bằng tiếng Anh', ()
   assert.equal(upscaleNotice('Bạn muốn tạo gì?'), '');
 });
 
-test('tải 2K dùng lại tab Flow và bỏ qua thử lại khi Flow báo rõ lỗi', () => {
+test('tải 2K đóng tab ngay khi xong và bỏ qua thử lại khi Flow báo rõ lỗi', () => {
   const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
-  assert.match(src, /function takeDlPage\(\)/, 'phải tái sử dụng tab 2K đã nạp sẵn Flow');
-  assert.match(src, /keepDlPage\(page, args\.projectId\)/, 'tab tải xong được giữ lại cho ảnh kế');
+  assert.match(src, /function keepDlPage\(page\)/, 'phải có điểm đóng tab 2K sau khi dùng');
+  assert.match(src, /page\.close\(\)\.catch/, 'tab 2K phải được đóng để tiết kiệm RAM/CPU');
   assert.match(src, /if \(isFatalDlError\(e\)\) throw e;/, 'Flow báo không tăng được độ phân giải thì không thử lại');
   assert.match(src, /download\.saveAs\(tmp\)/, 'ưu tiên ghi file trực tiếp thay vì chuyển base64 qua CDP');
 });

@@ -1,5 +1,5 @@
 {
-  "version": "1.7.5",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.7.5/Flow.Lookbook.Setup.1.7.5.exe",
-  "notes": "- Sửa lỗi Bước 1/2/3 không lấy được ảnh 2K khi Flow đổi chữ nút tải: tool nhận diện nút tải/menu 2K linh hoạt hơn và báo rõ khi dự án Flow đã mất."
+  "version": "1.7.6",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.7.6/Flow.Lookbook.Setup.1.7.6.exe",
+  "notes": "- Tự đóng tab Chrome/Firefly ngay khi xong việc (tải 2K, xóa logo) để giảm RAM/CPU."
 }

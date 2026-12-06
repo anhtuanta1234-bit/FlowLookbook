@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.7.6 - 2026-12-06
+- Tự đóng tab Chrome/Firefly ngay khi xong việc (tải 2K, xóa logo) để giảm RAM/CPU.
+
 ## v1.7.5 - 2026-12-06
 - Sửa lỗi Bước 1/2/3 không lấy được ảnh 2K khi Flow đổi chữ nút tải: tool nhận diện nút tải/menu 2K linh hoạt hơn và báo rõ khi dự án Flow đã mất.
 

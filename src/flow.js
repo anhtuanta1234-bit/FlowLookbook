@@ -980,11 +980,8 @@ const DL_ATTEMPTS = 2;
 const FATAL_DL_CODES = new Set(['FLOW_NO_UPSCALE', 'FLOW_NO_2K', 'FLOW_PROJECT_GONE']);
 const isFatalDlError = (e) => !!e && FATAL_DL_CODES.has(e.code);
 
-// Tái sử dụng tab 2K: mở tab mới + nạp lại Flow cho từng ảnh là phần chậm nhất.
-// Tab dùng xong được giữ lại (tối đa bằng số ảnh tải song song) và tự đóng sau 5 phút rảnh.
-const DL_PAGE_IDLE_MS = 5 * 60 * 1000;
+// Tab 2K: đóng ngay khi xong để tiết kiệm RAM/CPU (không giữ tab rảnh).
 const dlIdlePages = [];
-const dlPoolLimit = () => Math.max(1, Math.min(8, cfg.get().concurrent2k || 3));
 function closeIdleDlPage(entry) {
   const i = dlIdlePages.indexOf(entry);
   if (i >= 0) dlIdlePages.splice(i, 1);
@@ -999,13 +996,9 @@ function takeDlPage() {
   }
   return null;
 }
-function keepDlPage(page, projectId) {
-  if (!page || page.isClosed()) return;
-  if (dlIdlePages.length >= dlPoolLimit()) { page.close().catch(() => {}); return; }
-  const entry = { page, projectId: projectId || null, timer: null };
-  entry.timer = setTimeout(() => closeIdleDlPage(entry), DL_PAGE_IDLE_MS);
-  entry.timer.unref?.();
-  dlIdlePages.push(entry);
+function keepDlPage(page) {
+  // Người dùng ưu tiên tiết kiệm RAM/CPU: đóng tab 2K ngay khi dùng xong.
+  if (page && !page.isClosed()) page.close().catch(() => {});
 }
 
 // Tải 2K theo lô: cùng lúc tối đa `concurrent2k` ảnh (mặc định 3) để nhiều cảnh chạy song song mà không mở quá nhiều tab.
@@ -1044,7 +1037,7 @@ async function download2k(args) {
         if (isFatalDlError(e)) throw e;
       } finally {
         dlPages.delete(entry);
-        if (keep && !canceled() && !page.isClosed()) keepDlPage(page, args.projectId);
+        if (keep && !canceled() && !page.isClosed()) keepDlPage(page);
         else if (page && !page.isClosed()) await Promise.race([page.close(), sleep(5000)]).catch(() => {});
       }
       // Tab cũ đã nạp sẵn Flow nên lần sau thử lại ngay; tab mới thì giãn để Flow ổn định.

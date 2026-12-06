@@ -127,7 +127,7 @@ test('banner hết lượt không làm mất ảnh đã tạo: có nút Tải xu
 test('lỗi / hết lượt / tạm dừng thì đóng ngay tab Firefly để nhẹ RAM', () => {
   assert.match(src, /require\('\.\/chrome-firefly'\)/, 'Firefly phải dùng Chrome riêng, không chung profile với Flow');
   assert.ok(!src.includes('keepTabOnQuota'), 'không còn giữ tab khi Firefly chặn tải');
-  assert.match(src, /async function closeIfIdle\(\)[\s\S]*?if \(tabs\.size \|\| loginKeepAlive\) return;[\s\S]*?setTimeout\(\(\) => \{ idleCloseTimer = null; chrome\.close\(\)\.catch\(\(\) => \{\}\); \}, 300000\)/, 'giữa 2 ảnh giữ Chrome ấm 5 phút, không tắt rồi bật lại');
+  assert.match(src, /async function closeIfIdle\(\)[\s\S]*?if \(tabs\.size \|\| loginKeepAlive\) return;[\s\S]*?setTimeout\(\(\) => \{ idleCloseTimer = null; chrome\.close\(\)\.catch\(\(\) => \{\}\); \}, 30000\)/, 'không còn tab nào thì đóng Chrome Firefly sau 30 giây để tiết kiệm RAM/CPU');
   assert.match(src, /function cancelIdleClose\(\)[\s\S]*?clearTimeout\(idleCloseTimer\)/, 'có tab mới thì hủy hẹn tắt Chrome');
   assert.match(src, /async function getTab\(key\)[\s\S]*?cancelIdleClose\(\)/, 'ảnh kế tiếp dùng lại Chrome đang ấm');
   assert.match(src, /async function closeIdleNow\(\)[\s\S]*?await chrome\.close\(\)/, 'lỗi/quota đóng ngay khi cần');

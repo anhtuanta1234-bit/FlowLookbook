@@ -416,7 +416,8 @@ function cancelIdleClose() {
 async function closeIfIdle() {
   if (tabs.size || loginKeepAlive) return;
   cancelIdleClose();
-  idleCloseTimer = setTimeout(() => { idleCloseTimer = null; chrome.close().catch(() => {}); }, 300000);
+  // Đóng Chrome Firefly sớm khi không còn tab nào để tiết kiệm RAM/CPU.
+  idleCloseTimer = setTimeout(() => { idleCloseTimer = null; chrome.close().catch(() => {}); }, 30000);
 }
 // Lỗi / hết lượt / tạm dừng / tắt tool thì đóng ngay, không chờ hẹn.
 async function closeIdleNow() {
