@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.7.4 - 2026-12-06
+- Tăng tốc lấy ảnh 2K Bước 3: cho thời gian chờ đủ lâu cho Flow nâng ảnh, dùng lại tab Flow đã nạp sẵn và ghi file trực tiếp thay vì chuyển qua trung gian.
+- Khi Flow báo **không tăng được độ phân giải**, tool hiện đúng câu Flow báo kèm nút “Thử lại 2K” (chỉ tải lại ảnh còn thiếu), không âm thầm thử lại nhiều lần.
+- Sửa lỗi khi lưu ảnh 2K thất bại bị kẹt ở trạng thái “đang lưu”; giờ báo rõ lý do và có nút “Lưu lại”.
+- Ảnh 2K lỗi dứt điểm sẽ không tự chạy lại khi mở app; ảnh gốc vẫn được giữ nguyên.
+
 ## v1.7.3 - 2026-12-06
 - Bước 4: khi ảnh xóa logo xong, tool gửi **toàn bộ ảnh trong `anhdaxoalogo` cùng lúc** lên Telegram dưới dạng album/danh sách (tối đa 10 ảnh mỗi album, tự nối tiếp), không gửi lẻ từng ảnh nữa.
 - Telegram: gửi xong **không xóa thư mục ảnh ngay**; dự án được giữ tới hết ngày.

@@ -5,7 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const cfg = require('./src/config');
 const store = require('./src/store');
-const { completeHqStage, finishHqBatch, dropQueuedRuns, MAX_FLOW_REOPEN, shouldReopenFlow, flowReopenDelayMs, flowBlockedMessage, LOGO_PENDING_STATUSES, LOGO_DONE_STATUSES, allLogoRemovalDone, logoCleanupTargets, normalizeLogoRemoval, appendLogoPhase, step3ReadyForLogo, logoResumeStatus } = require('./src/workflow');
+const { completeHqStage, finishHqBatch, dropQueuedRuns, MAX_FLOW_REOPEN, shouldReopenFlow, flowReopenDelayMs, flowBlockedMessage, LOGO_PENDING_STATUSES, LOGO_DONE_STATUSES, allLogoRemovalDone, logoCleanupTargets, normalizeLogoRemoval, appendLogoPhase, step3ReadyForLogo, logoResumeStatus, isFatalHqError } = require('./src/workflow');
 const { imageDimensions, imageDimensionsFromBuffer, imageExtFromBuffer, is2kDimensions, is2kForReference } = require('./src/image');
 const { viToEn } = require('./src/translate');
 const flow = require('./src/flow');
@@ -1535,6 +1535,7 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
       run.preview2kPending = images.map((im) => im.flowRef).filter(Boolean);
       run.upgradeProgress = { done: 0, total: images.length };
       delete run.upgradeError;
+      delete run.upgradeErrorCode;
     });
     return { outputDir: store.outputDirFor(p0), flowUrl: sourceUrl, images, missingWithoutRef };
   });
@@ -1608,7 +1609,12 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
   });
   // 4) Chốt trạng thái và hẹn tự thử lại nếu còn ảnh lỗi.
   await writeLock.run(() => withRun(projectId, stage, sceneId, runId, (run) => {
-    retryJob = finishHqBatch(run, { failedRefs, failedWithoutRef: missingWithoutRef, paused, retryRound });
+    const errors = results
+      .filter((r) => r.error)
+      .map((r) => ({ ref: r.im?.flowRef || '', code: r.error?.code || '', message: r.error?.message || String(r.error) }));
+    const fatal = errors.find((e) => isFatalHqError(e.code));
+    if (fatal) appendLog(`2K ${projectId}: ${fatal.message}`);
+    retryJob = finishHqBatch(run, { failedRefs, failedWithoutRef: missingWithoutRef, paused, retryRound, errors });
   }));
   if (retryJob) {
     const timer = setTimeout(() => sharpUpgrade(projectId, stage, runId, sceneId, retryJob.refs, retryJob.round), 15000 * retryJob.round);
@@ -1647,6 +1653,7 @@ function resumePendingSharpUpgrades(includeLegacy = false) {
             }
             else {
               delete run.upgradeError;
+              delete run.upgradeErrorCode;
               run.preview2kDoneAt ||= Date.now();
             }
             if (hadState) pushProject(p);
@@ -1655,6 +1662,8 @@ function resumePendingSharpUpgrades(includeLegacy = false) {
 
           const upgradeKey = `${p.id}:${stage}:${sceneId || ''}:${run.id}`;
           if (activeSharpUpgrades.has(upgradeKey)) continue;
+          // Flow đã báo rõ không tăng được độ phân giải / dự án mất: không tự thử lại khi mở app.
+          if (isFatalHqError(run.upgradeErrorCode)) continue;
           run.preview2kPending = refs;
           run.upgrading = true;
           run.upgradeProgress = { done: 0, total: refs.length };
@@ -2081,11 +2090,21 @@ async function upgradeHq(projectId, stage, img) {
 // Lý do lỗi lấy 2K nói bằng lời dễ hiểu (chi tiết kỹ thuật vẫn lưu ở "detail").
 function friendlyHqError(e) {
   const m = String(e?.message || e);
+  if (isFatalHqError(e?.code)) return m;
   if (/ENOENT|saveAs|artifact/i.test(m)) return 'Chrome của tool bị gián đoạn khi nhận file (thường do có chương trình khác cùng điều khiển Chrome). Bấm “Thử lại”.';
   if (/Timeout|timeout/.test(m)) return 'Flow xử lý quá lâu hoặc mạng chậm. Bấm “Thử lại”.';
   if (/tạm dừng/.test(m)) return m;
   if (/đăng nhập|login/i.test(m)) return 'Chưa đăng nhập Flow. Bấm “Đăng nhập Flow” rồi thử lại.';
   return 'Không lấy được file 2K từ Flow (' + m.slice(0, 80) + '). Bấm “Thử lại”.';
+}
+// Lý do lưu ảnh 2K lỗi: Flow báo rõ (không tăng được độ phân giải / dự án mất) thì giữ đúng câu của Flow.
+function friendlySave2kError(e) {
+  const m = String(e?.message || e);
+  if (isFatalHqError(e?.code)) return m;
+  if (/ENOENT|saveAs|artifact/i.test(m)) return 'Chrome của tool bị gián đoạn khi nhận file (thường do có chương trình khác cùng điều khiển Chrome). Bấm “Lưu lại”.';
+  if (/Timeout|timeout|quá lâu/.test(m)) return 'Flow xử lý quá lâu hoặc mạng chậm. Bấm “Lưu lại”.';
+  if (/đăng nhập|login/i.test(m)) return 'Chưa đăng nhập Flow. Bấm “Đăng nhập Flow” rồi lưu lại.';
+  return 'Không lưu được ảnh 2K (' + m.slice(0, 90) + '). Bấm “Lưu lại”.';
 }
 app.post('/api/projects/:id/retry-hq', async (req, res) => {
   try {
@@ -2591,7 +2610,7 @@ async function save2k(projectId, sceneId, img, targetOverride = null, runIdOverr
         delete current.log;
       } else {
         current.status = 'error';
-        current.code = 'SAVE_2K';
+        current.code = isFatalHqError(e?.code) ? e.code : 'SAVE_2K';
         current.error = friendlySave2kError(e);
         current.log = e.log || null;
       }
@@ -2874,10 +2893,14 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
       if (paused) return { code: 400, error: 'Tool đang tạm dừng vì Flow cảnh báo.' };
       // Bấm hai lần (hoặc bấm trong lúc đang tự lấy 2K) không được mở hai luồng ghi cùng file.
       if (run.upgrading) return { code: 409, error: 'Lượt này đang lấy bản 2K. Đợi xong rồi thử lại.' };
-      const imagesToUpgrade = selectedIds ? run.images.filter((im) => selectedIds.has(im.id)) : run.images;
+      const imagesToUpgrade = selectedIds
+        ? run.images.filter((im) => selectedIds.has(im.id))
+        : (run.preview2kPending?.length
+          ? run.images.filter((im) => im.flowRef && run.preview2kPending.includes(im.flowRef))
+          : run.images);
       if (!imagesToUpgrade.length) return { code: 400, error: 'Không tìm thấy ảnh cần lấy bản nét trong lượt này.' };
       run.upgrading = true; run.upgradeProgress = { done: 0, total: imagesToUpgrade.length };
-      delete run.upgradeError; pushProject(p);
+      delete run.upgradeError; delete run.upgradeErrorCode; delete run.preview2kDoneAt; pushProject(p);
       return { projectId: p.id, stage, runId, sceneId, flowUrl: run.flowUrl || st.flowUrl, imagesToUpgrade, outputDir: store.outputDirFor(p) };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
@@ -2895,6 +2918,8 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
     try {
       let okCount = 0;
       let failedCount = 0;
+      const errors = [];
+      const failedRefs = [];
       for (const im of imagesToUpgrade) {
         if (paused) break;
         if (!im.flowRef) continue;
@@ -2908,17 +2933,42 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
             const img = run2.images.find((x) => x.id === im.id); if (!img) return;
             const old = img.file; img.file = nf;
             if (st2.approved === old) { st2.approved = nf; if (st2.hq?.for === old) st2.hq = { status: 'done', for: old }; }
+            run2.preview2kPending = (run2.preview2kPending || []).filter((r) => r !== im.flowRef);
             okCount++;
           });
           fs.rmSync(final, { force: true });
-        } catch (_) { failedCount++; /* ảnh lỗi thì giữ nguyên */ }
+        } catch (e) {
+          failedCount++;
+          errors.push(e);
+          if (im.flowRef) failedRefs.push(im.flowRef);
+          /* ảnh lỗi thì giữ nguyên ảnh cũ */
+        }
       }
       await finish((run2) => {
         run2.upgrading = false;
         delete run2.upgradeProgress;
-        if (!okCount) run2.upgradeError = 'Không lấy được bản 2K (có thể ảnh đã bị xóa khỏi Flow).';
-        else if (failedCount) run2.upgradeError = `Đã lấy nét ${okCount}/${imagesToUpgrade.length} ảnh; còn ${failedCount} ảnh chưa lên 2K. Bạn có thể thử lại.`;
-        else delete run2.upgradeError;
+        run2.preview2kPending = [...new Set(failedRefs)];
+        // Giữ câu Flow báo (không tăng được độ phân giải / dự án mất) để giao diện hiện đúng lý do.
+        const fatal = errors.find((e) => isFatalHqError(e.code));
+        const detail = fatal?.message || errors.find((e) => e?.message)?.message || '';
+        if (fatal) {
+          run2.upgradeErrorCode = fatal.code;
+          run2.upgradeError = fatal.message;
+          delete run2.preview2kDoneAt;
+        } else if (!okCount) {
+          delete run2.upgradeErrorCode;
+          run2.upgradeError = detail || 'Không lấy được bản 2K (có thể ảnh đã bị xóa khỏi Flow).';
+          delete run2.preview2kDoneAt;
+        } else if (failedCount) {
+          delete run2.upgradeErrorCode;
+          run2.upgradeError = `Đã lấy nét ${okCount}/${imagesToUpgrade.length} ảnh; còn ${failedCount} ảnh chưa lên 2K.${detail ? ` Lỗi: ${detail}` : ''} Bạn có thể thử lại.`;
+          delete run2.preview2kDoneAt;
+        } else {
+          delete run2.upgradeError;
+          delete run2.upgradeErrorCode;
+          run2.preview2kPending = [];
+          run2.preview2kDoneAt ||= Date.now();
+        }
       });
     } catch (e) {
       await finish((run2) => { run2.upgrading = false; delete run2.upgradeProgress; run2.upgradeError = e.message; });

@@ -126,6 +126,30 @@ test('an image without its Flow reference is reported instead of counted as comp
   assert.match(run.upgradeError, /thiếu liên kết Flow/);
 });
 
+test('Flow báo không tăng được độ phân giải: dừng tự thử và giữ đúng câu của Flow', () => {
+  const run = { upgrading: true, preview2kDoneAt: 123 };
+
+  const out = finishHqBatch(run, {
+    failedRefs: ['a'],
+    retryRound: 0,
+    errors: [{ ref: 'a', code: 'FLOW_NO_UPSCALE', message: 'Flow báo: “không thể tăng độ phân giải”.' }],
+  });
+
+  assert.equal(out, null, 'lỗi Flow báo rõ thì không hẹn tự thử lại');
+  assert.equal(run.upgrading, false);
+  assert.equal(run.upgradeErrorCode, 'FLOW_NO_UPSCALE');
+  assert.match(run.upgradeError, /không thể tăng độ phân giải/);
+  assert.deepEqual(run.preview2kPending, ['a'], 'vẫn giữ ảnh lỗi để người dùng bấm thử lại');
+  assert.equal(run.preview2kDoneAt, undefined);
+});
+
+test('hết đợt tự thử vẫn giữ câu lỗi Flow trong thông báo cuối', () => {
+  const run = {};
+
+  assert.equal(finishHqBatch(run, { failedRefs: ['a'], retryRound: 2, errors: [{ code: 'OTHER', message: 'mất kết nối Flow' }] }), null);
+  assert.match(run.upgradeError, /mất kết nối Flow/);
+});
+
 test('Flow báo bất thường ở bước 3 thì mở lại Flow, tối đa 5 lần', () => {
   assert.equal(MAX_FLOW_REOPEN, 5);
   const blocked = (reopens) => shouldReopenFlow({ code: 'FLOW_BLOCKED', stage: 3, sceneId: 'sc1', reopens });

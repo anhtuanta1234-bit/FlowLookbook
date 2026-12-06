@@ -340,6 +340,18 @@ function announceProjectCompletions(previous, current) {
           toast(`${label}: lượt chạy ${step} bị lỗi. ${run.error || 'Hãy mở dự án để kiểm tra.'}`, 'err');
         }
       }
+      // 2K lỗi dứt điểm (Flow báo không tăng được độ phân giải…) nhưng lượt vẫn tạo ảnh xong:
+      // báo rõ ngay khi trạng thái đổi, kèm nút thử lại chỉ các ảnh còn thiếu 2K.
+      if (run.status === 'done' && run.upgradeError && !run.upgrading && run.upgradeError !== oldRun?.upgradeError && !/tạm hoãn/.test(run.upgradeError)) {
+        toast(`${label}: ${step} — ${run.upgradeError}`, 'err', {
+          duration: 25000,
+          action: {
+            label: 'Thử lại 2K',
+            title: 'Chỉ tải lại những ảnh còn thiếu bản 2K của lượt này',
+            onClick: () => api('POST', `/api/projects/${current.id}/upgrade-run`, { stage: item.stage, runId: run.id, sceneId: item.scene?.id }).then(() => toast('Đang thử lại 2K…', 'ok')).catch(fail),
+          },
+        });
+      }
     }
     if (item.stage < 3 && item.state?.hq?.status === 'done' && old?.state?.hq?.status !== 'done') {
       toast(`${label}: đã hoàn tất Bước ${item.stage}, ảnh 2K đã sẵn sàng.`, 'ok');
@@ -1133,16 +1145,19 @@ function runsHtml(runs, ctx) {
     let cells = '';
     if (active) for (let k = 0; k < N; k++) { const im = r.images.find((x) => x.slot === k); cells += im ? tile(r, im, k) : ph(r, k); }
     else cells = r.images.map((im, ix) => tile(r, im, ix)).join('');
+    const sharpFailed = !active && !!r.upgradeError && !r.upgrading;
     const sharpStatus = !active && r.images.length
       ? (r.upgrading ? `<span class="badge warn">đang lấy bản 2K${r.upgradeProgress ? ` · ${r.upgradeProgress.done}/${r.upgradeProgress.total}` : '…'}</span>`
-        : r.upgradeError ? `<span class="badge err" data-tip="${esc(r.upgradeError)}">chưa lấy đủ bản 2K</span>` : '')
+        : sharpFailed ? '<span class="badge err">chưa lấy đủ bản 2K</span>' : '')
       : '';
+    const sharpRetry = sharpFailed ? `<div class="err-text"><span>${esc(r.upgradeError)}</span><span class="errbtns"><button class="btn sm primary" data-act="retry2k" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" ${S.flow.paused ? 'disabled title="Hãy kiểm tra Flow và bấm Tiếp tục chạy trước"' : 'data-tip="Chỉ tải lại những ảnh còn thiếu bản 2K của lượt này; ảnh đã nét được giữ nguyên"'}>Thử lại 2K</button><button class="btn sm" data-act="revealflow" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-tip="Mở Flow ở đúng dự án này để xem ảnh">Mở Flow</button></span></div>` : '';
     return `
     <div class="run" data-run="${r.id}">
       <div class="head"><b>${i === 0 ? 'Mới nhất' : 'Trước đó'}</b>${r.rerunOf ? '<span class="badge acc">chạy lại từ 1 ảnh</span>' : ''}${r.retryOf ? '<span class="badge acc">thử lại lượt lỗi</span>' : ''}${r.inputNote ? '<span class="badge warn" data-tip="Chưa lấy được bản 2K của ảnh đã chọn nên lượt này dùng bản 1K (kém nét hơn)">ảnh vào: 1K</span>' : ''}
         ${active ? `<span class="badge acc" data-prog>${esc(r.note || (r.status === 'queued' ? 'đang xếp hàng…' : 'đang tạo · ' + (r.progress || 0) + '%'))}</span>` : ''}
         ${r.status === 'done' ? `<span class="badge ok">xong · ${Math.round(((r.finishedAt || 0) - (r.startedAt || 0)) / 1000)} giây</span>` : ''}
         ${r.status === 'error' ? '<span class="badge err">lỗi</span>' : ''}${r.status === 'stopped' ? '<span class="badge">đã dừng</span>' : ''}${sharpStatus}</div>
+      ${sharpRetry}
       ${r.status === 'stopped' ? `<div class="err-text stopped"><span>Đã dừng theo yêu cầu.</span><span class="errbtns"><button class="btn sm" data-act="retryrun" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" ${S.flow.paused ? 'disabled title="Hãy kiểm tra Flow và bấm Tiếp tục chạy trước"' : 'data-tip="Chạy lại đúng lượt đã dừng này"'}>Chạy lại lượt</button></span></div>` : ''}
       ${r.status === 'error' && !S.dismissed.has(r.id) ? `<div class="err-text${r.errorCode === 'FLOW_BLOCKED_GIVE_UP' ? ' flow-giveup' : ''}"><span>${esc(r.error)}</span><span class="errbtns"><button class="btn sm primary" data-act="retryrun" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-run="${r.id}" ${S.flow.paused ? 'disabled title="Hãy kiểm tra Flow và bấm Tiếp tục chạy trước"' : 'data-tip="Tạo lượt mới cho bước/cảnh này; lượt lỗi cũ vẫn được giữ lại"'}>Thử lại lượt</button><button class="btn sm" data-act="revealflow" data-stage="${ctx.stage}" ${ctx.sceneId ? `data-sid="${ctx.sceneId}"` : ''} data-tip="Mở Flow ở đúng dự án này để xem lỗi">Mở Flow</button><button class="tclose" data-act="dismisserr" data-run="${r.id}" aria-label="Tắt thông báo lỗi" data-tip="Tắt">×</button></span></div>` : ''}
       ${cells ? `<div class="grid4">${cells}</div>` : ''}
@@ -1172,6 +1187,7 @@ function sceneHtml(s, i) {
         <div class="meta"><b>${esc(s.label)}</b>${badge}<span class="grow"></span>
           ${busy || sceneStopped ? stopBtnHtml({ size: 'sm', stage: 3, sceneId: s.id, state: sceneStopped && !busy ? 'resume' : 'stop' }) : ''}
           <button class="btn sm" data-act="runscene" data-sid="${s.id}" data-tip="${s.runs.length ? 'Tạo lại 4 ảnh mới cho riêng cảnh này' : 'Tạo 4 ảnh cho riêng cảnh này'}" ${busy ? 'disabled' : ''}>${I.play} ${s.runs.length ? 'Làm lại cả cảnh' : 'Chạy cảnh này'}</button></div>
+        ${c && c.status === 'error' && !saveStopped ? `<div class="err-text"><span>${esc(c.error || 'Lưu ảnh 2K lỗi.')}</span></div>` : ''}
         ${runsHtml(s.runs, { stage: 3, sceneId: s.id })}
       </div>
     </div>`;
@@ -1481,6 +1497,10 @@ async function act(b) {
   if (a === 'revealflow') { const st = +b.dataset.stage || null; return void await api('POST', '/api/flow/reveal', p && st ? { projectId: p.id, stage: st, sceneId: b.dataset.sid } : {}); }
   if (a === 'resume') { await api('POST', '/api/flow/resume'); return refreshFlow(); }
   if (a === 'clearqueue') { const r = await api('POST', '/api/flow/clear-queue'); toast(`Đã hủy ${r.cleared} lượt đang chờ.`, 'ok'); return refreshFlow(); }
+  if (a === 'retry2k') {
+    await api('POST', `/api/projects/${p.id}/upgrade-run`, { stage: +b.dataset.stage, runId: b.dataset.run, sceneId: b.dataset.sid });
+    return toast('Đang thử lấy lại bản 2K cho các ảnh còn thiếu…', 'ok');
+  }
   if (a === 'retryrun') {
     const r = await api('POST', `/api/projects/${p.id}/retry-run`, { stage: +b.dataset.stage, runId: b.dataset.run, sceneId: b.dataset.sid });
     $('#resPane')?.scrollTo({ top: 0, behavior: 'smooth' });

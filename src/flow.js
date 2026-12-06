@@ -249,6 +249,11 @@ async function closeProjectTabs(projectId) {
     dlPages.delete(entry);
     closing.push(entry.page.close().catch(() => {}));
   }
+  // Tab 2K đang chờ tái sử dụng cũng thuộc dự án này: đóng để không giữ tab của dự án đã xóa.
+  for (const entry of [...dlIdlePages]) {
+    if (entry.projectId && entry.projectId !== projectId) continue;
+    closeIdleDlPage(entry);
+  }
   await Promise.all(closing);
   return closing.length;
 }
@@ -907,6 +912,90 @@ async function readBlob(page, url) {
   return Buffer.from(b64, 'base64');
 }
 
+// Flow báo không nâng được ảnh lên 2K (tiếng Việt hoặc tiếng Anh). Giữ nguyên câu của Flow
+// để người dùng biết chính xác vì sao ảnh không có bản 2K.
+const UPSCALE_NOTICE_RE = new RegExp([
+  String.raw`(?:không|chưa|ko|k)\s*(?:thể\s*)?(?:tăng|nâng)[^.!?\n]{0,50}(?:độ\s*phân\s*giải|phân\s*giải|độ\s*nét|chất\s*lượng)`,
+  String.raw`(?:tăng|nâng)[^.!?\n]{0,40}(?:độ\s*phân\s*giải|phân\s*giải)[^.!?\n]{0,40}(?:không|thất\s*bại)`,
+  String.raw`(?:unable|failed|cannot|can'?t|couldn'?t|not\s+able)\s*(?:to\s*)?(?:upscal\w*|increase\w*|upgrad\w*|enhanc\w*)[^.!?\n]{0,60}(?:resolution|quality|image)?`,
+  String.raw`(?:upscal\w*|resolution|2K)[^.!?\n]{0,50}(?:not\s+available|unavailable|not\s+supported|failed)`,
+].join('|'), 'i');
+
+function upscaleNotice(text) {
+  for (const line of String(text || '').replace(/\r/g, '').split('\n')) {
+    const s = line.replace(/\s+/g, ' ').trim();
+    if (s && UPSCALE_NOTICE_RE.test(s)) return s.slice(0, 220);
+  }
+  return '';
+}
+
+function flowUpscaleError(notice) {
+  const e = new Error(notice
+    ? `Flow báo: “${notice}”. Ảnh gốc vẫn được giữ; hãy bấm “Thử lại 2K” hoặc chạy lại cảnh.`
+    : 'Flow không tăng được độ phân giải cho ảnh này. Ảnh gốc vẫn được giữ; hãy bấm “Thử lại 2K” hoặc chạy lại cảnh.');
+  e.code = 'FLOW_NO_UPSCALE';
+  e.flowNotice = notice || '';
+  return e;
+}
+
+// Chỉ đọc thông báo đang hiện (alert/dialog/snackbar) để không nhận nhầm chữ trong menu.
+function visibleNoticeText(page) {
+  return page.evaluate(() => {
+    const pick = '[role="alert"],[role="status"],[role="dialog"],[role="alertdialog"],[aria-live],.mat-mdc-snack-bar-label,.mat-snack-bar-container,.material-snackbar,.snackbar';
+    const nodes = [...document.querySelectorAll(pick)];
+    const text = nodes.map((n) => n.innerText || '').filter(Boolean).join('\n');
+    return text || (document.body ? document.body.innerText || '' : '');
+  }).catch(() => '');
+}
+
+async function waitForUpscaleNotice(page, timeoutMs, stop) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    if (stop && stop()) return '';
+    const notice = upscaleNotice(await visibleNoticeText(page));
+    if (notice) return notice;
+    await sleep(700);
+  }
+  return '';
+}
+
+// Mỗi lần thử tải 2K: Flow cần thời gian nâng ảnh nên chờ file tối đa 3 phút.
+const DL_DOWNLOAD_TIMEOUT_MS = 180000;
+const DL_PAGE_READY_TIMEOUT_MS = 40000;
+// Lớn hơn tổng thời gian mở trang + chờ Flow nâng ảnh + ghi/kiểm tra file, để không cắt ngang lúc file đang về.
+const DL_ATTEMPT_TIMEOUT_MS = 300000;
+const DL_ATTEMPTS = 2;
+const FATAL_DL_CODES = new Set(['FLOW_NO_UPSCALE', 'FLOW_NO_2K', 'FLOW_PROJECT_GONE']);
+const isFatalDlError = (e) => !!e && FATAL_DL_CODES.has(e.code);
+
+// Tái sử dụng tab 2K: mở tab mới + nạp lại Flow cho từng ảnh là phần chậm nhất.
+// Tab dùng xong được giữ lại (tối đa bằng số ảnh tải song song) và tự đóng sau 5 phút rảnh.
+const DL_PAGE_IDLE_MS = 5 * 60 * 1000;
+const dlIdlePages = [];
+const dlPoolLimit = () => Math.max(1, Math.min(8, cfg.get().concurrent2k || 3));
+function closeIdleDlPage(entry) {
+  const i = dlIdlePages.indexOf(entry);
+  if (i >= 0) dlIdlePages.splice(i, 1);
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.page.close().catch(() => {});
+}
+function takeDlPage() {
+  while (dlIdlePages.length) {
+    const entry = dlIdlePages.pop();
+    if (entry.timer) clearTimeout(entry.timer);
+    if (!entry.page.isClosed()) return entry.page;
+  }
+  return null;
+}
+function keepDlPage(page, projectId) {
+  if (!page || page.isClosed()) return;
+  if (dlIdlePages.length >= dlPoolLimit()) { page.close().catch(() => {}); return; }
+  const entry = { page, projectId: projectId || null, timer: null };
+  entry.timer = setTimeout(() => closeIdleDlPage(entry), DL_PAGE_IDLE_MS);
+  entry.timer.unref?.();
+  dlIdlePages.push(entry);
+}
+
 // Tải 2K theo lô: cùng lúc tối đa `concurrent2k` ảnh (mặc định 3) để nhiều cảnh chạy song song mà không mở quá nhiều tab.
 const dlLock = new Semaphore(cfg.get().concurrent2k || 3);
 const dlPages = new Set(); // các tab đang tải 2K: { page, projectId } — để đóng được khi dự án bị xóa
@@ -914,54 +1003,55 @@ async function download2k(args) {
   dlLock.setLimit(cfg.get().concurrent2k || 3); // đọc lại để đổi cài đặt có hiệu lực ngay
   const canceled = () => !!(args.isCanceled && args.isCanceled());
   if (canceled()) throw canceledError(); // dự án đã bị xóa: không chiếm suất chờ của dự án khác
-  // xếp hàng: mỗi lần chỉ tải 1 ảnh 2K; lỗi thì thử lại tối đa 2 lần
   return dlLock.run(async () => {
     let lastErr;
-    for (let i = 0; i < 3; i++) {
-      if (canceled()) throw canceledError(); // dự án đã bị xóa: không mở thêm tab, không thử lại
+    for (let i = 0; i < DL_ATTEMPTS; i++) {
+      if (canceled()) throw canceledError();
       // Dọn file tạm còn sót của lần trước để lần đọc sau không nhầm file dở dang.
       try { fs.rmSync(args.target + '.part', { force: true }); } catch (_) {}
-      let page = null;
+      let page = takeDlPage();
+      const reused = !!page;
+      if (!page) page = await chrome.newBackgroundPage();
+      const entry = { page, projectId: args.projectId || null };
+      dlPages.add(entry);
+      let keep = false;
       try {
-        // Tab do CHÍNH vòng lặp này quản lý: quá hạn là đóng ngay, không để tab mồ côi
-        // tiếp tục tải ngầm rồi ghi đè/giữ file khi lần thử sau đã chạy.
-        page = await chrome.newBackgroundPage();
-        const entry = { page, projectId: args.projectId || null };
-        dlPages.add(entry);
-        try {
-          const result = await Promise.race([
-            download2kOnce({ ...args, page }),
-            new Promise((_, reject) => {
-              const t = setTimeout(() => reject(new Error('Tải 2K quá lâu (vượt 120 giây).')), 120000);
-              t.unref?.();
-            }),
-          ]);
-          return result;
-        } finally { dlPages.delete(entry); }
+        const result = await Promise.race([
+          download2kOnce({ ...args, page }),
+          new Promise((_, reject) => {
+            const t = setTimeout(() => reject(new Error('Tải bản 2K quá lâu (quá 5 phút). Flow có thể đang bận; tool sẽ thử lại.')), DL_ATTEMPT_TIMEOUT_MS);
+            t.unref?.();
+          }),
+        ]);
+        keep = true;
+        return result;
       } catch (e) {
         lastErr = e;
         if (canceled()) throw canceledError();
-        if (e.code === 'FLOW_PROJECT_GONE') throw e;
+        // Flow đã báo rõ (không tăng được độ phân giải / dự án mất): thử lại chỉ tốn thời gian.
+        if (isFatalDlError(e)) throw e;
       } finally {
-        // Đóng tab kể cả khi quá hạn: giải phóng Flow và dừng mọi ghi file ngầm.
-        if (page) await Promise.race([page.close(), sleep(5000)]).catch(() => {});
+        dlPages.delete(entry);
+        if (keep && !canceled() && !page.isClosed()) keepDlPage(page, args.projectId);
+        else if (page && !page.isClosed()) await Promise.race([page.close(), sleep(5000)]).catch(() => {});
       }
-      await sleep(1500 * (i + 1)); // giãn dần giữa các lần thử để Flow kịp ổn định
+      // Tab cũ đã nạp sẵn Flow nên lần sau thử lại ngay; tab mới thì giãn để Flow ổn định.
+      await sleep(reused ? 800 : 1500 * (i + 1));
     }
     throw lastErr;
   });
 }
 
-async function download2kOnce({ url, flowRef, target, projectId, page: givenPage }) {
+async function download2kOnce({ url, flowRef, target, projectId, page: givenPage, isCanceled }) {
   const base = (url || '').replace(/\/$/, '');
   if (!base) throw new Error('Chưa có liên kết dự án Flow của ảnh này.');
   const page = givenPage || await chrome.newBackgroundPage();
   const ownPage = !givenPage;
   try {
     // Không đợi trang tải xong hẳn, bấm ngay khi nút xuất hiện (bỏ các chờ thừa). Phần còn lại là thời gian Flow tự nâng ảnh lên 2K.
-    await page.goto(`${base}/edit/${flowRef}`, { waitUntil: 'commit', timeout: 30000 });
+    await page.goto(`${base}/edit/${flowRef}`, { waitUntil: 'commit', timeout: 20000 });
     const dl = page.getByRole('button', { name: /Tải nội dung nghe nhìn xuống/ }).first();
-    const state = await waitProjectLocator(page, dl);
+    const state = await waitProjectLocator(page, dl, DL_PAGE_READY_TIMEOUT_MS);
     if (state === 'gone') {
       // Dự án đã bị xóa/hết hạn: Flow trả trang "Không tìm thấy dự án", không có nút tải bản 2K.
       // Bấm "Quay lại dự án" để tab không kẹt ở trang lỗi rồi báo rõ để chạy lại cảnh.
@@ -970,24 +1060,70 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
       e.code = 'FLOW_PROJECT_GONE';
       throw e;
     }
-    if (state !== 'ready') throw new Error('Không thấy nút tải bản 2K trên Flow.');
+    if (state !== 'ready') {
+      const notice = upscaleNotice(await visibleNoticeText(page));
+      if (notice) throw flowUpscaleError(notice);
+      throw new Error('Không mở được nút tải bản 2K trên Flow (trang tải quá lâu). Tool sẽ thử lại.');
+    }
     await dl.click({ force: true });
     const item = page.getByRole('menuitem', { name: /^\s*2K/ }).first();
-    await item.waitFor({ timeout: 15000 });
-    const [download] = await Promise.all([
-      page.waitForEvent('download', { timeout: 180000 }),
-      item.click({ force: true }), // bấm bình thường: đợi menu hiện xong, tránh trượt
-    ]);
+    try {
+      await item.waitFor({ timeout: 15000 });
+    } catch (_) {
+      const notice = upscaleNotice(await visibleNoticeText(page));
+      if (notice) throw flowUpscaleError(notice);
+      const e = new Error('Flow không hiện lựa chọn tải bản 2K cho ảnh này (có thể Flow không tăng được độ phân giải). Ảnh gốc vẫn được giữ; hãy thử lại hoặc chạy lại cảnh.');
+      e.code = 'FLOW_NO_2K';
+      throw e;
+    }
+    // Theo dõi thông báo "không tăng được độ phân giải" song song lúc chờ file tải về.
+    let settled = false;
+    const noticeCheck = waitForUpscaleNotice(page, DL_DOWNLOAD_TIMEOUT_MS + 2000, () => settled || !!(isCanceled && isCanceled()));
+    let download;
+    try {
+      const first = await Promise.race([
+        page.waitForEvent('download', { timeout: DL_DOWNLOAD_TIMEOUT_MS })
+          .then((d) => ({ download: d }), (error) => ({ error })),
+        noticeCheck.then((notice) => (notice ? { notice } : { noNotice: true })),
+      ]);
+      settled = true;
+      if (first.notice) throw flowUpscaleError(first.notice);
+      if (!first.download) {
+        const notice = upscaleNotice(await visibleNoticeText(page));
+        if (notice) throw flowUpscaleError(notice);
+        throw first.error || new Error('Flow không trả file 2K.');
+      }
+      download = first.download;
+    } finally {
+      settled = true;
+    }
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const tmp = target + '.part';
-    // Đọc thẳng nội dung file 2K từ bên trong trang Flow (địa chỉ dạng blob:), không đi qua thư mục tải xuống của Chrome
-    // => không bị lỗi mất file tạm khi có chương trình khác cùng điều khiển Chrome.
-    let got = null;
-    try { const u = download.url(); if (/^blob:/.test(u)) got = await readBlob(page, u); } catch (_) { /* dùng cách dự phòng */ }
+    let saved = false;
+    // Playwright ghi trực tiếp ra đĩa: nhanh hơn chuyển cả file qua CDP dưới dạng base64.
     try {
-      if (got && got.length > 1000) { fs.writeFileSync(tmp, got); download.cancel().catch(() => {}); }
-      else await download.saveAs(tmp);
-      validate2kFile(tmp);
+      await download.saveAs(tmp);
+      saved = fs.existsSync(tmp) && fs.statSync(tmp).size > 1000;
+    } catch (_) { /* thử đọc blob bên dưới */ }
+    if (!saved) {
+      // Dự phòng: đọc thẳng blob trong trang (một số máy chặn thư mục tải của Chrome).
+      try {
+        const u = download.url();
+        if (/^blob:/.test(u)) {
+          const got = await readBlob(page, u);
+          if (got && got.length > 1000) { fs.writeFileSync(tmp, got); saved = true; }
+        }
+      } catch (_) { /* báo lỗi bên dưới */ }
+    }
+    try {
+      if (!saved) throw new Error('Flow không trả về file 2K hoàn chỉnh. Hãy bấm “Thử lại 2K”.');
+      try {
+        validate2kFile(tmp);
+      } catch (e) {
+        const err = new Error(`Flow trả file chưa đạt 2K: ${e.message}. Có thể Flow không tăng được độ phân giải cho ảnh này.`);
+        err.code = 'FLOW_NO_2K';
+        throw err;
+      }
       // đặt đuôi file đúng theo nội dung thật (Flow có thể trả JPEG, PNG hoặc WebP)
       const head = fs.readFileSync(tmp).subarray(0, 12);
       const ext = head[0] === 0xff && head[1] === 0xd8 ? '.jpg' : head.subarray(1, 4).toString() === 'PNG' ? '.png' : head.subarray(8, 12).toString() === 'WEBP' ? '.webp' : path.extname(target) || '.png';
@@ -1006,4 +1142,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError } };

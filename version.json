@@ -1,5 +1,5 @@
 {
-  "version": "1.7.3",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.7.3/Flow.Lookbook.Setup.1.7.3.exe",
-  "notes": "- Bước 4: khi ảnh xóa logo xong, tool gửi **toàn bộ ảnh trong `anhdaxoalogo` cùng lúc** lên Telegram dưới dạng album/danh sách (tối đa 10 ảnh mỗi album, tự nối tiếp), không gửi lẻ từng ảnh nữa.\n- Telegram: gửi xong **không xóa thư mục ảnh ngay**; dự án được giữ tới hết ngày.\n- Thêm tự xóa khi sang ngày mới: dự án nào đã gửi Telegram hôm trước thì tự xóa cả dự án trong tool lẫn thư mục trong `output` (chỉ dự án đã xong Bước 4 và không còn việc đang chạy; có công tắc trong Cài đặt).\n- Giảm giật khi chạy nhiều dự án cùng lúc: gộp ghi `project.json`, gộp thông báo và gộp vẽ lại giao diện thay vì cập nhật liên tục từng sự kiện."
+  "version": "1.7.4",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.7.4/Flow.Lookbook.Setup.1.7.4.exe",
+  "notes": "- Tăng tốc lấy ảnh 2K Bước 3: cho thời gian chờ đủ lâu cho Flow nâng ảnh, dùng lại tab Flow đã nạp sẵn và ghi file trực tiếp thay vì chuyển qua trung gian.\n- Khi Flow báo **không tăng được độ phân giải**, tool hiện đúng câu Flow báo kèm nút “Thử lại 2K” (chỉ tải lại ảnh còn thiếu), không âm thầm thử lại nhiều lần.\n- Sửa lỗi khi lưu ảnh 2K thất bại bị kẹt ở trạng thái “đang lưu”; giờ báo rõ lý do và có nút “Lưu lại”.\n- Ảnh 2K lỗi dứt điểm sẽ không tự chạy lại khi mở app; ảnh gốc vẫn được giữ nguyên."
 }

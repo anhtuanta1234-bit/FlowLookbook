@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916 } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -111,6 +111,29 @@ test('waitProjectLocator: báo "ready" khi dự án mở được bình thườn
 test('waitProjectLocator: "timeout" khi không thấy cả hai', async () => {
   const page = { getByText: () => ({ first: () => ({ waitFor: rejectSoon }) }) };
   assert.equal(await waitProjectLocator(page, { waitFor: rejectSoon }, 5), 'timeout');
+});
+
+test('Flow báo không tăng được độ phân giải: giữ đúng câu của Flow', () => {
+  const notice = upscaleNotice('Rất tiếc, không thể tăng độ phân giải cho ảnh này.\nThử ảnh khác.');
+  assert.equal(notice, 'Rất tiếc, không thể tăng độ phân giải cho ảnh này.');
+  const e = flowUpscaleError(notice);
+  assert.equal(e.code, 'FLOW_NO_UPSCALE');
+  assert.match(e.message, /không thể tăng độ phân giải/);
+  assert.match(e.message, /Thử lại 2K/);
+});
+
+test('Flow báo không nâng được độ phân giải bằng tiếng Anh', () => {
+  assert.match(upscaleNotice('Unable to upscale this image to 2K.'), /Unable to upscale/);
+  assert.equal(upscaleNotice('Upscale complete'), '');
+  assert.equal(upscaleNotice('Bạn muốn tạo gì?'), '');
+});
+
+test('tải 2K dùng lại tab Flow và bỏ qua thử lại khi Flow báo rõ lỗi', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  assert.match(src, /function takeDlPage\(\)/, 'phải tái sử dụng tab 2K đã nạp sẵn Flow');
+  assert.match(src, /keepDlPage\(page, args\.projectId\)/, 'tab tải xong được giữ lại cho ảnh kế');
+  assert.match(src, /if \(isFatalDlError\(e\)\) throw e;/, 'Flow báo không tăng được độ phân giải thì không thử lại');
+  assert.match(src, /download\.saveAs\(tmp\)/, 'ưu tiên ghi file trực tiếp thay vì chuyển base64 qua CDP');
 });
 
 // Tab giả cho giao diện cài đặt Flow mới: tỉ lệ là nút xổ xuống, 9:16 nằm trong menu.

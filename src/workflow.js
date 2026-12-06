@@ -16,9 +16,25 @@ function dropQueuedRuns(runs) {
   return (runs || []).filter((run) => !(run.status === 'queued' && !(run.images || []).length));
 }
 
-function finishHqBatch(run, { failedRefs = [], failedWithoutRef = 0, paused = false, retryRound = 0, at = Date.now() } = {}) {
+// Lỗi Flow báo rõ, thử lại ngay cũng không khác: không tăng được độ phân giải,
+// không có lựa chọn 2K, hoặc dự án Flow đã bị xóa. Giữ lỗi để người dùng xử lý.
+const FATAL_HQ_CODES = new Set(['FLOW_NO_UPSCALE', 'FLOW_NO_2K', 'FLOW_PROJECT_GONE']);
+const isFatalHqError = (code) => FATAL_HQ_CODES.has(String(code || ''));
+
+function finishHqBatch(run, { failedRefs = [], failedWithoutRef = 0, paused = false, retryRound = 0, at = Date.now(), errors = [] } = {}) {
   const refs = [...new Set(failedRefs.filter(Boolean))];
   run.preview2kPending = refs;
+  const fatal = (errors || []).find((e) => e && isFatalHqError(e.code));
+
+  if (fatal) {
+    run.upgrading = false;
+    delete run.upgradeProgress;
+    delete run.preview2kDoneAt;
+    run.upgradeErrorCode = fatal.code;
+    run.upgradeError = fatal.message || 'Flow báo không tăng được độ phân giải cho ảnh này.';
+    return null;
+  }
+  delete run.upgradeErrorCode;
 
   if (refs.length && paused) {
     run.upgrading = false;
@@ -35,9 +51,10 @@ function finishHqBatch(run, { failedRefs = [], failedWithoutRef = 0, paused = fa
 
   run.upgrading = false;
   if (refs.length || failedWithoutRef) {
+    const detail = (errors || []).find((e) => e?.message)?.message;
     run.upgradeError = failedWithoutRef && !refs.length
       ? `${failedWithoutRef} ảnh thiếu liên kết Flow nên không thể tự lấy bản 2K.`
-      : `Một số ảnh chưa lấy được bản 2K sau ${retryRound + 1} đợt tự thử. Ảnh gốc vẫn được giữ nguyên.`;
+      : `Một số ảnh chưa lấy được bản 2K sau ${retryRound + 1} đợt tự thử${detail ? ` (${detail})` : ''}. Ảnh gốc vẫn được giữ nguyên.`;
     return null;
   }
 
@@ -126,4 +143,4 @@ function logoResumeStatus(lr) {
   return 'retrying';
 }
 
-module.exports = { completeHqStage, finishHqBatch, dropQueuedRuns, MAX_FLOW_REOPEN, shouldReopenFlow, flowReopenDelayMs, flowBlockedMessage, LOGO_PENDING_STATUSES, LOGO_DONE_STATUSES, LOGO_STATUSES, LOGO_PHASE_LIMIT, normalizeLogoRemoval, appendLogoPhase, logoRemovalPending, step3ReadyForLogo, logoResumeStatus, allLogoRemovalDone, logoCleanupTargets };
+module.exports = { completeHqStage, finishHqBatch, dropQueuedRuns, MAX_FLOW_REOPEN, shouldReopenFlow, flowReopenDelayMs, flowBlockedMessage, LOGO_PENDING_STATUSES, LOGO_DONE_STATUSES, LOGO_STATUSES, LOGO_PHASE_LIMIT, normalizeLogoRemoval, appendLogoPhase, logoRemovalPending, step3ReadyForLogo, logoResumeStatus, allLogoRemovalDone, logoCleanupTargets, FATAL_HQ_CODES, isFatalHqError };

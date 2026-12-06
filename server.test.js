@@ -357,3 +357,17 @@ test('đổi sang ngày mới không xóa dự án đã gửi nếu người dù
   const block = slice('async function autoDeleteSentProjects()', 'function startAutoDeleteSentProjects');
   assert.match(block, /c\.autoDeleteSentProjects === false\) return/, 'tôn trọng công tắc trong Cài đặt');
 });
+
+test('Flow báo không tăng được độ phân giải: giữ lỗi rõ, không tự thử lại khi mở app', () => {
+  assert.match(src, /isFatalHqError\(run\.upgradeErrorCode\)/, 'lỗi Flow báo rõ không được tự chạy lại khi khởi động');
+  assert.match(src, /function friendlySave2kError\(e\)/, 'lưu 2K lỗi phải có hàm báo lỗi (trước đây bị thiếu nên kẹt trạng thái)');
+  assert.match(src, /current\.code = isFatalHqError\(e\?\.code\)/, 'giữ mã lỗi Flow khi lưu 2K lỗi');
+  const up = slice("app.post('/api/projects/:id/upgrade-run'", '// mở thư mục kết quả trong Explorer');
+  assert.match(up, /run\.preview2kPending\?\.length/, 'bấm Thử lại 2K chỉ tải lại các ảnh còn thiếu');
+  assert.match(up, /run2\.upgradeErrorCode = fatal\.code/, 'giữ mã lỗi Flow để giao diện hiện đúng lý do');
+  assert.match(up, /Bạn có thể thử lại/, 'thông báo lỗi 2K phải chỉ cách thử lại');
+  const app = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  assert.match(app, /data-act="retry2k"/, 'thẻ lượt phải có nút Thử lại 2K');
+  assert.match(app, /\/upgrade-run/, 'nút Thử lại 2K gọi đúng API upgrade-run');
+  assert.match(app, /\$\{esc\(r\.upgradeError\)\}/, 'câu lỗi 2K phải hiện thành chữ, không chỉ tooltip');
+});
