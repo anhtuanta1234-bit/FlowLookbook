@@ -959,6 +959,18 @@ async function waitForUpscaleNotice(page, timeoutMs, stop) {
   return '';
 }
 
+// Chờ nút "Tải" của Flow xuất hiện. Có hai lớp locator: tên đầy đủ ("Tải nội dung nghe nhìn xuống")
+// và tên rộng hơn ("tải") để không vấp khi Flow đổi chữ nút; song song vẫn nhận diện trang "Không tìm thấy dự án".
+async function waitDownloadButton(page, timeout = DL_PAGE_READY_TIMEOUT_MS) {
+  const strict = page.getByRole('button', { name: /Tải nội dung nghe nhìn xuống/ }).first();
+  const loose = page.getByRole('button', { name: /tải/i }).first();
+  const strictP = strict.waitFor({ timeout }).then(() => 'ready', () => null);
+  const looseP = loose.waitFor({ timeout }).then(() => 'ready', () => null);
+  const goneP = page.getByText(PROJECT_NOT_FOUND).first().waitFor({ timeout }).then(() => 'gone', () => null);
+  const first = await Promise.race([strictP, looseP, goneP]);
+  return first;
+}
+
 // Mỗi lần thử tải 2K: Flow cần thời gian nâng ảnh nên chờ file tối đa 3 phút.
 const DL_DOWNLOAD_TIMEOUT_MS = 180000;
 const DL_PAGE_READY_TIMEOUT_MS = 40000;
@@ -1051,7 +1063,7 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
     // Không đợi trang tải xong hẳn, bấm ngay khi nút xuất hiện (bỏ các chờ thừa). Phần còn lại là thời gian Flow tự nâng ảnh lên 2K.
     await page.goto(`${base}/edit/${flowRef}`, { waitUntil: 'commit', timeout: 20000 });
     const dl = page.getByRole('button', { name: /Tải nội dung nghe nhìn xuống/ }).first();
-    const state = await waitProjectLocator(page, dl, DL_PAGE_READY_TIMEOUT_MS);
+    const state = await waitDownloadButton(page, DL_PAGE_READY_TIMEOUT_MS);
     if (state === 'gone') {
       // Dự án đã bị xóa/hết hạn: Flow trả trang "Không tìm thấy dự án", không có nút tải bản 2K.
       // Bấm "Quay lại dự án" để tab không kẹt ở trang lỗi rồi báo rõ để chạy lại cảnh.
@@ -1066,16 +1078,20 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
       throw new Error('Không mở được nút tải bản 2K trên Flow (trang tải quá lâu). Tool sẽ thử lại.');
     }
     await dl.click({ force: true });
+    // Lựa chọn "2K" của Flow: chấp nhận cả tên đầy đủ lẫn tên ngắn, không vấp khi chữ đụng.
     const item = page.getByRole('menuitem', { name: /^\s*2K/ }).first();
-    try {
-      await item.waitFor({ timeout: 15000 });
-    } catch (_) {
+    const looseItem = page.getByRole('menuitem', { name: /2K/ }).first();
+    const itemP = item.waitFor({ timeout: 15000 }).then(() => item, () => null);
+    const itemL = looseItem.waitFor({ timeout: 15000 }).then(() => looseItem, () => null);
+    const foundItem = await Promise.race([itemP, itemL]);
+    if (!foundItem) {
       const notice = upscaleNotice(await visibleNoticeText(page));
       if (notice) throw flowUpscaleError(notice);
       const e = new Error('Flow không hiện lựa chọn tải bản 2K cho ảnh này (có thể Flow không tăng được độ phân giải). Ảnh gốc vẫn được giữ; hãy thử lại hoặc chạy lại cảnh.');
       e.code = 'FLOW_NO_2K';
       throw e;
     }
+    await foundItem.click({ force: true }); // bấm bình thường: đợi menu hiện xong, tránh trượt
     // Theo dõi thông báo "không tăng được độ phân giải" song song lúc chờ file tải về.
     let settled = false;
     const noticeCheck = waitForUpscaleNotice(page, DL_DOWNLOAD_TIMEOUT_MS + 2000, () => settled || !!(isCanceled && isCanceled()));
@@ -1142,4 +1158,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton } };
