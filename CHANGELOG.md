@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.7.7 - 2026-12-07
+- Telegram: gửi ảnh dạng nhóm tài liệu (document media group) để hiển thị dọc liền nhau; nếu Telegram từ chối nhóm sẽ tự tách nhóm nhỏ để vẫn giữ dạng nhóm, không gửi lẻ từng ảnh.
+
 ## v1.7.6 - 2026-12-06
 - Tự đóng tab Chrome/Firefly ngay khi xong việc (tải 2K, xóa logo) để giảm RAM/CPU.
 

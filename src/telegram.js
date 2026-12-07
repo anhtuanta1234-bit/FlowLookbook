@@ -91,7 +91,7 @@ async function sendMediaGroup({ token, chatId, files, caption, withCaption }) {
   await withRateLimitRetry(() => callApi(token, 'sendMediaGroup', form));
 }
 
-// Gửi lần lượt từng ảnh (dự phòng khi Telegram từ chối album, ví dụ file lạ).
+// Gửi lần lượt từng ảnh (dự phòng cuối cùng khi Telegram từ chối cả album nhỏ).
 async function sendDocumentsOneByOne({ token, chatId, files, caption, withCaption }) {
   for (let i = 0; i < files.length; i++) {
     const form = new FormData();
@@ -102,8 +102,29 @@ async function sendDocumentsOneByOne({ token, chatId, files, caption, withCaptio
   }
 }
 
-// Gửi TOÀN BỘ ảnh của thư mục trong một lượt: gom thành các album 10 ảnh (Ctrl+A rồi gửi),
-// album đầu mang chú thích "dự án N - ngày/tháng/năm". Trả về số ảnh đã gửi.
+// Gửi 1 nhóm dạng media group (documents) để Telegram hiện thành một cụm dọc liền nhau.
+// Nếu Telegram từ chối nhóm, tách đôi để giữ dạng nhóm; chỉ gửi lẻ khi còn 1 ảnh.
+async function sendDocumentGroup({ token, chatId, files, caption, withCaption }) {
+  if (!files.length) return;
+  if (files.length === 1) {
+    await sendDocumentsOneByOne({ token, chatId, files, caption, withCaption });
+    return;
+  }
+  try {
+    await sendMediaGroup({ token, chatId, files, caption, withCaption });
+  } catch (e) {
+    if (e?.code === 'TELEGRAM_TIMEOUT') throw e;
+    const mid = Math.ceil(files.length / 2);
+    const left = files.slice(0, mid);
+    const right = files.slice(mid);
+    await sendDocumentGroup({ token, chatId, files: left, caption, withCaption });
+    if (right.length) await sendDocumentGroup({ token, chatId, files: right, caption, withCaption: false });
+  }
+}
+
+// Gửi TOÀN BỘ ảnh của thư mục trong một lượt: gom thành các nhóm 10 ảnh (documents)
+// để Telegram hiển thị thành từng cụm dọc liền nhau. Chú thích nằm ở ảnh đầu nhóm đầu.
+// Nếu một nhóm bị từ chối, tự tách nhỏ nhóm đó để vẫn giữ dạng nhóm (không gửi lẻ ngay).
 async function sendProjectImages({ token, chatId, files, caption, onProgress }) {
   if (!token || !chatId) throw new Error('Chưa nhập Bot Token / Chat ID Telegram trong Cài đặt.');
   if (!files.length) return { sent: 0, groups: 0 };
@@ -115,13 +136,7 @@ async function sendProjectImages({ token, chatId, files, caption, onProgress }) 
   for (let gi = 0; gi < groups.length; gi++) {
     const group = groups[gi];
     const withCaption = gi === 0;
-    try {
-      await sendMediaGroup({ token, chatId, files: group, caption, withCaption });
-    } catch (e) {
-      // Album bị từ chối vì lý do khác (không phải giới hạn tốc độ): gửi từng ảnh để không mất ảnh.
-      if (e?.code === 'TELEGRAM_TIMEOUT') throw e;
-      await sendDocumentsOneByOne({ token, chatId, files: group, caption, withCaption });
-    }
+    await sendDocumentGroup({ token, chatId, files: group, caption, withCaption });
     sent += group.length;
     progress();
   }
