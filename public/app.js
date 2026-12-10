@@ -1097,21 +1097,17 @@ function buildSocialCtl() {
             <div class="hint">Tua bằng thanh phát hoặc nút 0,1 giây. Ảnh chụp giữ nguyên màu gốc, chỉ lấy rõ nét như khung hình video.</div>
           </div>
           <div class="video-pane">
-            <div class="video-pane-title">Ảnh chụp xem trước</div>
-            <div class="capture-frame" id="captureFrame">
-              <div class="cap-empty" id="captureEmpty">Chưa có ảnh chụp.<br>Tua video rồi bấm <b>Chụp cảnh này</b>.</div>
-              <img id="capturePreview" alt="Ảnh chụp xem trước" class="hidden" data-zoom="">
+            <div class="video-pane-title">Ảnh đã chụp</div>
+            <div class="hint" id="videoCapsHint">Chưa có ảnh chụp. Tua video rồi bấm <b>Chụp cảnh này</b>.</div>
+            <div class="social-toolbar hidden" id="videoCapsToolbar">
+              <span class="badge acc" id="videoCapCount"></span>
+              <span class="grow"></span>
+              <button class="btn ghost sm" id="videoClearCaps" type="button" data-tip="Xoá các ảnh chụp chưa chọn, giữ nguyên video đang xem">Xoá hết ảnh chụp</button>
             </div>
-            <div class="video-caps hidden" id="videoCapsWrap">
-              <div class="social-toolbar">
-                <span class="badge acc" id="videoCapCount"></span>
-                <span class="grow"></span>
-                <button class="btn ghost sm" id="videoClearCaps" type="button" data-tip="Xoá các ảnh chụp chưa chọn, giữ nguyên video đang xem">Xoá hết ảnh chụp</button>
-              </div>
-              <div class="social-grid" id="videoCapsGrid"></div>
-              <div class="social-acts" id="videoCapsActs">
-                <button class="btn primary" id="videoPickAll" type="button">Chọn tất cả</button>
-              </div>
+            <div class="social-grid" id="videoCapsGrid"></div>
+            <div class="social-acts hidden" id="videoCapsActs">
+              <button class="btn primary" id="videoPickAll" type="button">Chọn tất cả</button>
+              <button class="btn outline" id="videoTo3" type="button">Đưa sang Bước 3</button>
             </div>
           </div>
         </div>
@@ -2145,14 +2141,12 @@ function socialCtl() {
   const player = () => document.getElementById('socialVideo');
   const applyVideoFrameRatio = () => {
     const frame = document.getElementById('videoFrame');
-    const capFrame = document.getElementById('captureFrame');
     const v = player();
     let ratio = '9 / 16';
     if (state.videoPlatform !== 'tiktok' && v && v.videoWidth && v.videoHeight) {
       ratio = `${v.videoWidth} / ${v.videoHeight}`;
     }
     if (frame) { frame.style.aspectRatio = ratio; frame.classList.toggle('ig', state.videoPlatform !== 'tiktok'); }
-    if (capFrame) { capFrame.style.aspectRatio = ratio; }
   };
   const updateVideoTime = () => {
     const v = player();
@@ -2196,55 +2190,32 @@ function socialCtl() {
     if (stage) stage.classList.add('hidden');
     updateVideoTime();
   };
-  const setCapturePreview = (url) => {
-    const img = document.getElementById('capturePreview');
-    const empty = document.getElementById('captureEmpty');
-    if (!img) return;
-    if (url) {
-      img.src = url;
-      img.dataset.zoom = url;
-      img.classList.remove('hidden');
-      if (empty) empty.classList.add('hidden');
-    } else {
-      img.removeAttribute('src');
-      img.dataset.zoom = '';
-      img.classList.add('hidden');
-      if (empty) empty.classList.remove('hidden');
-    }
-  };
-
   const renderCaps = () => {
-    const wrap = document.getElementById('videoCapsWrap');
     const grid = document.getElementById('videoCapsGrid');
     const count = document.getElementById('videoCapCount');
-    if (!wrap || !grid) return;
+    const hint = document.getElementById('videoCapsHint');
+    const toolbar = document.getElementById('videoCapsToolbar');
+    const acts = document.getElementById('videoCapsActs');
+    if (!grid) return;
     const n = state.captures.length;
-    wrap.classList.toggle('hidden', n === 0);
+    if (hint) hint.classList.toggle('hidden', n > 0);
+    if (toolbar) toolbar.classList.toggle('hidden', n === 0);
+    if (acts) acts.classList.toggle('hidden', n === 0);
     if (count) count.textContent = `${n} cảnh đã chụp`;
-    if (!n) { grid.innerHTML = ''; setCapturePreview(null); return; }
+    if (!n) { grid.innerHTML = ''; return; }
     grid.innerHTML = state.captures.map((cap, i) => {
       const dim = cap.width && cap.height ? `<span class="social-dim">${cap.width}×${cap.height} · ${fmtVideoTime(cap.time || 0)}</span>` : '';
       return `<div class="social-card${cap.imported ? ' imported' : ''}">
-        <div class="social-shot"><img src="${esc(cap.url)}" data-zoom="${esc(cap.url)}" data-cap-preview="${esc(cap.name)}" loading="lazy" decoding="async" alt="Cảnh chụp ${i + 1}"><span class="social-no">${i + 1}</span></div>
+        <div class="social-shot"><img src="${esc(cap.url)}" data-zoom="${esc(cap.url)}" loading="lazy" decoding="async" alt="Cảnh chụp ${i + 1}"><span class="social-no">${i + 1}</span></div>
         ${dim}
         <button class="btn sm ${cap.imported ? '' : 'primary'}" type="button" data-cap-pick="${esc(cap.name)}" ${cap.imported || cap.busy ? 'disabled' : ''}>${cap.imported ? `${I.check} Đã thêm` : cap.busy ? 'Đang thêm…' : 'Chọn cảnh này'}</button>
       </div>`;
     }).join('');
     grid.querySelectorAll('[data-cap-pick]').forEach((b) => {
-      b.onclick = () => importCaptures([b.dataset.capPick]);
+      b.onclick = () => importCaptures([b.dataset.capPick], 's1');
     });
-    grid.querySelectorAll('[data-cap-preview]').forEach((img) => {
-      img.addEventListener('click', (e) => {
-        // click ảnh để xem preview bên phải; phóng to vẫn dùng data-zoom (lightbox xử lý riêng)
-        const cap = state.captures.find((x) => x.name === img.dataset.capPreview);
-        if (cap) setCapturePreview(cap.url);
-      });
-    });
-    // Hiện cảnh mới nhất ở khung xem trước.
-    const last = state.captures[state.captures.length - 1];
-    if (last) setCapturePreview(last.url);
   };
-  const importCaptures = async (names) => {
+  const importCaptures = async (names, target = 's1') => {
     const todo = [...new Set(names)].filter((n) => {
       const c = state.captures.find((x) => x.name === n);
       return c && !c.imported && !c.busy;
@@ -2252,9 +2223,10 @@ function socialCtl() {
     if (!todo.length) return;
     todo.forEach((n) => { const c = state.captures.find((x) => x.name === n); if (c) c.busy = true; });
     renderCaps();
-    videoSetStatus(`Đang thêm ${todo.length} cảnh vào Bước 1…`);
+    const stepLabel = target === 's3' ? 'Bước 3' : 'Bước 1';
+    videoSetStatus(`Đang thêm ${todo.length} cảnh vào ${stepLabel}…`);
     try {
-      const r = await api('POST', `/api/projects/${S.p.id}/social/captures/import`, { names: todo });
+      const r = await api('POST', `/api/projects/${S.p.id}/social/captures/import`, { names: todo, target });
       const ok = new Set(r.names || []);
       for (const c of state.captures) {
         if (ok.has(c.name)) { c.imported = true; c.busy = false; }
@@ -2262,18 +2234,19 @@ function socialCtl() {
       }
       if (r.project) S.p = r.project;
       await api('POST', `/api/projects/${S.p.id}/social/cleanup`).catch(() => {});
+      const nextStage = target === 's3' ? 3 : 1;
       S.p = await api('PATCH', `/api/projects/${S.p.id}`, {
         social: {
           url: state.url || '', platform: state.platform,
           videoMode: true, videoUrl: state.videoUrl || '', videoPlatform: state.videoPlatform, done: true,
         },
-        stage: 1,
+        stage: nextStage,
       });
       // Ảnh đã nằm trong dự án; thư mục tạm video/captures đã xoá nên bỏ lưới cũ.
       state.captures = []; state.video = null; state.videoSessionId = '';
-      S.stage = 1; S.socialTab = false;
+      S.stage = nextStage; S.socialTab = false;
       renderMain();
-      toast(`Đã thêm ${r.added?.length || 0} cảnh chụp vào Bước 1.`, 'ok');
+      toast(`Đã thêm ${r.added?.length || 0} cảnh chụp vào ${stepLabel}.`, 'ok');
     } catch (er) {
       todo.forEach((n) => { const c = state.captures.find((x) => x.name === n); if (c) c.busy = false; });
       renderCaps();
@@ -2399,7 +2372,6 @@ function socialCtl() {
       const r = await api('POST', `/api/projects/${S.p.id}/social/capture`, { dataUrl });
       state.captures.push({ name: r.name, url: r.url, width: r.width, height: r.height, time: at, imported: false, busy: false });
       renderCaps();
-      setCapturePreview(r.url);
       videoSetStatus(`Đã chụp cảnh ${state.captures.length} tại ${fmtVideoTime(at)}. Bấm “Chọn cảnh này” để đưa sang Bước 1.`, 'ok');
     } catch (er) {
       videoSetStatus(er.message, 'err');
@@ -2423,7 +2395,13 @@ function socialCtl() {
     } catch (er) { videoSetStatus(er.message, 'err'); }
   };
   const pickAllCaps = document.getElementById('videoPickAll');
-  if (pickAllCaps) pickAllCaps.onclick = () => importCaptures(state.captures.filter((c) => !c.imported).map((c) => c.name));
+  if (pickAllCaps) pickAllCaps.onclick = () => importCaptures(state.captures.filter((c) => !c.imported).map((c) => c.name), 's1');
+  const videoTo3Btn = document.getElementById('videoTo3');
+  if (videoTo3Btn) videoTo3Btn.onclick = () => {
+    const todo = state.captures.filter((c) => !c.imported).map((c) => c.name);
+    if (!todo.length) { toast('Chưa có cảnh chụp nào để đưa sang Bước 3.', 'ok'); return; }
+    importCaptures(todo, 's3');
+  };
 
   // Khôi phục trạng thái đã có (nếu vừa refresh xong) để không mất lưới ảnh đã đọc.
   setPlatform(state.platform, false);

@@ -369,19 +369,15 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 #videoStatus.ok{color:var(--ok)}
 #socialVideoWrap .step0row{margin-top:12px}
 .video-stage{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);padding:10px}
-.video-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:start}
+.video-split{display:grid;grid-template-columns:minmax(260px,420px) minmax(0,1fr);gap:14px;align-items:start}
 .video-pane{min-width:0;display:flex;flex-direction:column;gap:10px}
 .video-pane-title{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
-.video-frame{width:100%;max-width:420px;margin:0 auto;border-radius:12px;background:#000;overflow:hidden;border:1px solid var(--line);aspect-ratio:9/16;display:flex;align-items:center;justify-content:center}
+.video-frame{width:100%;max-width:320px;margin:0 auto;border-radius:12px;background:#000;overflow:hidden;border:1px solid var(--line);aspect-ratio:9/16;display:flex;align-items:center;justify-content:center}
 .video-frame video{width:100%;height:100%;object-fit:contain;background:#000;display:block}
-.video-frame.ig{max-width:520px}
-.capture-frame{width:100%;max-width:420px;margin:0 auto;border-radius:12px;background:#111;overflow:hidden;border:1px solid var(--line);aspect-ratio:9/16;display:flex;align-items:center;justify-content:center;position:relative}
-.capture-frame img{width:100%;height:100%;object-fit:contain;background:#111;display:block;cursor:zoom-in}
-.capture-frame .cap-empty{color:#d1d5db;font-size:13px;padding:18px;text-align:center;line-height:1.5}
+.video-frame.ig{max-width:380px}
 .video-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .video-bar #videoTime{margin-left:auto;font-variant-numeric:tabular-nums}
-.video-caps{margin-top:4px}
-@media(max-width:980px){.video-split{grid-template-columns:1fr}.video-frame,.capture-frame{max-width:100%;}}
+@media(max-width:980px){.video-split{grid-template-columns:1fr}.video-frame,.video-frame.ig{max-width:min(100%,360px);}}
 @media(max-width:700px){.social-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));}}
 details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}
 details.adv summary{cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600}

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.7.10 - 2026-12-10
+- Bước 0 (video): thu nhỏ khung video nguồn; bên phải hiển thị lưới ảnh chụp cùng cỡ với phần lấy ảnh.
+- Bước 0 (video): ảnh chụp có nút chọn từng ảnh, **Chọn tất cả** và **Đưa sang Bước 3** giống luồng lấy ảnh.
+
 ## v1.7.9 - 2026-12-10
 - Bước 0 (video): chia đôi màn hình — bên trái là video nguồn, bên phải là khung xem trước ảnh chụp.
 - Bước 0 (video): khung video TikTok cố định tỉ lệ 9:16; video Instagram/reel hiển thị đúng tỉ lệ video gốc.

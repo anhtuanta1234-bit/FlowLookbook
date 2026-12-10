@@ -351,12 +351,13 @@ app.post('/api/projects/:id/social/captures/clear', (req, res) => {
   catch (e) { res.status(400).json({ error: e.message || 'Không xoá được ảnh chụp.' }); }
 });
 
-// Thêm ảnh chụp đã chọn vào ảnh đầu vào Bước 1 (giống hệt luồng lấy ảnh từ link).
+// Thêm ảnh chụp đã chọn vào Bước 1 (đầu vào) hoặc Bước 3 (ảnh cảnh), giống luồng lấy ảnh từ link.
 app.post('/api/projects/:id/social/captures/import', async (req, res) => {
   if (rejectInvalidProjectId(req, res)) return;
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
   const names = Array.isArray(req.body?.names) ? req.body.names.map(String) : [];
+  const target = req.body?.target === 's3' ? 's3' : 's1';
   try {
     const prepared = await social.prepareCaptures(p, names);
     const out = await writeLock.run(() => {
@@ -365,7 +366,16 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
       const added = [];
       for (const it of prepared.items) {
         const file = store.saveAsset(fresh.id, it.buffer, it.ext);
-        fresh.s1.inputs.push(file);
+        if (target === 's3') {
+          fresh.s3 = fresh.s3 || {};
+          if (!Array.isArray(fresh.s3.scenes)) fresh.s3.scenes = [];
+          const maxOrder = fresh.s3.scenes.reduce((m, s) => Math.max(m, Number.isInteger(s?.order) ? s.order : 0), 0);
+          const order = Number.isInteger(fresh.s3.nextOrder) && fresh.s3.nextOrder > maxOrder ? fresh.s3.nextOrder : maxOrder + 1;
+          fresh.s3.nextOrder = order + 1;
+          fresh.s3.scenes.push({ id: store.uid(4), order, file, label: `Cảnh ${order}`, runs: [], chosen: null, flowUrl: null });
+        } else {
+          fresh.s1.inputs.push(file);
+        }
         added.push(file);
       }
       delete fresh.cleaned;
@@ -381,9 +391,10 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
       names: prepared.items.map((it) => it.name),
       failed: prepared.errors,
       folder: social.VIDEO_DIRNAME,
+      target,
     });
   } catch (e) {
-    res.status(e.code || 400).json({ error: e.message || 'Không thêm được ảnh chụp vào Bước 1.' });
+    res.status(e.code || 400).json({ error: e.message || 'Không thêm được ảnh chụp vào dự án.' });
   }
 });
 
