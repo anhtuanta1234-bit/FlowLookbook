@@ -1,5 +1,5 @@
 {
-  "version": "1.7.8",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.7.8/Flow.Lookbook.Setup.1.7.8.exe",
-  "notes": "- Bước 0: thêm **chế độ video** cho TikTok / Instagram — dán link video hoặc reel để tải video về máy, phát và tua ngay trong tool.\n- Bước 0: thêm nút **Chụp cảnh này** để lấy đúng khung hình đang xem; ảnh chụp được tự tăng sáng, tăng tương phản và làm nét.\n- Bước 0: ảnh chụp hiện thành lưới bên dưới video; bấm **Chọn cảnh này** (hoặc Chọn tất cả) để thêm vào Bước 1 và tự chuyển sang Bước 1 như luồng lấy ảnh từ link.\n- Ảnh chụp được lưu tạm trong thư mục `_tamvideo` và tự dọn sau khi đã thêm vào dự án.\n- Bước 0: sửa lỗi TikTok chặn tải video (HTTP 403) — tool tự lấy đúng link video đang phát kèm cookie trình duyệt để tải ổn định."
+  "version": "1.7.9",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.7.9/Flow.Lookbook.Setup.1.7.9.exe",
+  "notes": "- Bước 0 (video): chia đôi màn hình — bên trái là video nguồn, bên phải là khung xem trước ảnh chụp.\n- Bước 0 (video): khung video TikTok cố định tỉ lệ 9:16; video Instagram/reel hiển thị đúng tỉ lệ video gốc.\n- Bước 0 (video): khi chụp cảnh chỉ giữ nguyên màu gốc và lấy nét theo khung hình video (không tự tăng sáng/tương phản/làm nét)."
 }

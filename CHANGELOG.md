@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## v1.7.9 - 2026-12-10
+- Bước 0 (video): chia đôi màn hình — bên trái là video nguồn, bên phải là khung xem trước ảnh chụp.
+- Bước 0 (video): khung video TikTok cố định tỉ lệ 9:16; video Instagram/reel hiển thị đúng tỉ lệ video gốc.
+- Bước 0 (video): khi chụp cảnh chỉ giữ nguyên màu gốc và lấy nét theo khung hình video (không tự tăng sáng/tương phản/làm nét).
+
 ## v1.7.8 - 2026-12-10
 - Bước 0: thêm **chế độ video** cho TikTok / Instagram — dán link video hoặc reel để tải video về máy, phát và tua ngay trong tool.
 - Bước 0: thêm nút **Chụp cảnh này** để lấy đúng khung hình đang xem; ảnh chụp được tự tăng sáng, tăng tương phản và làm nét.

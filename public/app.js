@@ -1082,24 +1082,38 @@ function buildSocialCtl() {
       </div>
       <div class="hint" id="videoStatus" role="status" aria-live="polite">Dán link video rồi bấm “Lấy video”. Quá trình tải có thể mất 10–60 giây.</div>
       <div class="video-stage hidden" id="videoStage">
-        <video id="socialVideo" playsinline controls preload="metadata"></video>
-        <div class="video-bar">
-          <button class="btn sm" id="videoBack" type="button" data-tip="Lùi lại 0,1 giây">◀ 0,1 giây</button>
-          <button class="btn primary" id="videoCapture" type="button" data-tip="Chụp đúng khung hình đang xem, tự tăng sáng và làm nét">Chụp cảnh này</button>
-          <button class="btn sm" id="videoFwd" type="button" data-tip="Tiến tới 0,1 giây">0,1 giây ▶</button>
-          <span class="hint" id="videoTime">0:00,0</span>
-        </div>
-        <div class="hint">Tua bằng thanh phát hoặc nút 0,1 giây. Ảnh chụp được tự tăng sáng, tăng nét trước khi thêm vào Bước 1.</div>
-      </div>
-      <div class="video-caps hidden" id="videoCapsWrap">
-        <div class="social-toolbar">
-          <span class="badge acc" id="videoCapCount"></span>
-          <span class="grow"></span>
-          <button class="btn ghost sm" id="videoClearCaps" type="button" data-tip="Xoá các ảnh chụp chưa chọn, giữ nguyên video đang xem">Xoá hết ảnh chụp</button>
-        </div>
-        <div class="social-grid" id="videoCapsGrid"></div>
-        <div class="social-acts" id="videoCapsActs">
-          <button class="btn primary" id="videoPickAll" type="button">Chọn tất cả</button>
+        <div class="video-split">
+          <div class="video-pane">
+            <div class="video-pane-title">Video nguồn</div>
+            <div class="video-frame" id="videoFrame">
+              <video id="socialVideo" playsinline controls preload="metadata"></video>
+            </div>
+            <div class="video-bar">
+              <button class="btn sm" id="videoBack" type="button" data-tip="Lùi lại 0,1 giây">◀ 0,1 giây</button>
+              <button class="btn primary" id="videoCapture" type="button" data-tip="Chụp đúng khung hình đang xem, giữ nét như ảnh gốc">Chụp cảnh này</button>
+              <button class="btn sm" id="videoFwd" type="button" data-tip="Tiến tới 0,1 giây">0,1 giây ▶</button>
+              <span class="hint" id="videoTime">0:00,0</span>
+            </div>
+            <div class="hint">Tua bằng thanh phát hoặc nút 0,1 giây. Ảnh chụp giữ nguyên màu gốc, chỉ lấy rõ nét như khung hình video.</div>
+          </div>
+          <div class="video-pane">
+            <div class="video-pane-title">Ảnh chụp xem trước</div>
+            <div class="capture-frame" id="captureFrame">
+              <div class="cap-empty" id="captureEmpty">Chưa có ảnh chụp.<br>Tua video rồi bấm <b>Chụp cảnh này</b>.</div>
+              <img id="capturePreview" alt="Ảnh chụp xem trước" class="hidden" data-zoom="">
+            </div>
+            <div class="video-caps hidden" id="videoCapsWrap">
+              <div class="social-toolbar">
+                <span class="badge acc" id="videoCapCount"></span>
+                <span class="grow"></span>
+                <button class="btn ghost sm" id="videoClearCaps" type="button" data-tip="Xoá các ảnh chụp chưa chọn, giữ nguyên video đang xem">Xoá hết ảnh chụp</button>
+              </div>
+              <div class="social-grid" id="videoCapsGrid"></div>
+              <div class="social-acts" id="videoCapsActs">
+                <button class="btn primary" id="videoPickAll" type="button">Chọn tất cả</button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1952,69 +1966,23 @@ function waitForVideoFrame(video) {
   });
 }
 
-// Làm nét nhẹ bằng mặt nạ unsharp 3×3 (chỉ tác động vùng sáng, không đổi màu nền).
-function sharpenCanvasInPlace(ctx, w, h) {
-  if (w * h > 6_500_000) return;
-  const img = ctx.getImageData(0, 0, w, h);
-  const src = img.data;
-  const out = new Uint8ClampedArray(src.length);
-  const a = 0.12;
-  const center = 1 + 4 * a;
-  const nb = -a;
-  for (let y = 0; y < h; y++) {
-    const row = y * w;
-    for (let x = 0; x < w; x++) {
-      const p = (row + x) * 4;
-      const up = y > 0 ? p - w * 4 : p;
-      const down = y < h - 1 ? p + w * 4 : p;
-      const left = x > 0 ? p - 4 : p;
-      const right = x < w - 1 ? p + 4 : p;
-      out[p] = center * src[p] + nb * (src[up] + src[down] + src[left] + src[right]);
-      out[p + 1] = center * src[p + 1] + nb * (src[up + 1] + src[down + 1] + src[left + 1] + src[right + 1]);
-      out[p + 2] = center * src[p + 2] + nb * (src[up + 2] + src[down + 2] + src[left + 2] + src[right + 2]);
-      out[p + 3] = src[p + 3];
-    }
-  }
-  img.data.set(out);
-  ctx.putImageData(img, 0, 0);
-}
-
-// Chụp khung hình hiện tại + tự tăng sáng/tương phản và làm nét. Giới hạn cạnh dài 2048px.
-async function captureEnhancedFrame(video) {
+// Chụp đúng khung hình hiện tại, giữ nguyên màu gốc (không tăng sáng/tương phản).
+// Lấy ở độ phân giải gốc của video để ảnh rõ, không mờ; chỉ giới hạn cạnh dài 2048px.
+async function captureVideoFrame(video) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) throw new Error('Video chưa có khung hình để chụp. Đợi video tải xong rồi thử lại.');
   const scale = Math.min(1, 2048 / Math.max(vw, vh));
   const w = Math.max(1, Math.round(vw * scale));
   const h = Math.max(1, Math.round(vh * scale));
 
-  // Ước lượng độ sáng trung bình trên ảnh thu nhỏ để bù sáng vừa đủ (không làm cháy ảnh sáng).
-  let avg = 112;
-  try {
-    const probe = document.createElement('canvas');
-    probe.width = 64;
-    probe.height = Math.max(1, Math.round((64 * h) / w));
-    const pctx = probe.getContext('2d', { willReadFrequently: true });
-    pctx.drawImage(video, 0, 0, probe.width, probe.height);
-    const d = pctx.getImageData(0, 0, probe.width, probe.height).data;
-    let sum = 0, n = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
-      n++;
-    }
-    if (n) avg = sum / n;
-  } catch (_) {}
-  const bright = Math.min(1.55, Math.max(1.0, 1 + (Math.max(0, 132 - avg) / 255) * 1.5));
-  const contrast = avg < 90 ? 1.12 : 1.05;
-
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  ctx.filter = `brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(1.05)`;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(video, 0, 0, w, h);
-  ctx.filter = 'none';
-  try { sharpenCanvasInPlace(ctx, w, h); } catch (_) {}
-  return canvas.toDataURL('image/jpeg', 0.94);
+  return canvas.toDataURL('image/jpeg', 0.96);
 }
 
 function socialCtl() {
@@ -2162,6 +2130,7 @@ function socialCtl() {
     document.querySelectorAll('#videoPlatform button').forEach((b) => b.classList.toggle('on', b.dataset.platform === state.videoPlatform));
     const input = document.getElementById('videoUrl');
     if (input) input.placeholder = state.videoPlatform === 'instagram' ? 'https://www.instagram.com/reel/…' : 'https://www.tiktok.com/@…/video/…';
+    applyVideoFrameRatio();
     if (persist) saveSocialLink();
   };
   const applyMode = () => {
@@ -2174,6 +2143,17 @@ function socialCtl() {
     if (!state.videoMode) { const v = document.getElementById('socialVideo'); if (v) v.pause(); }
   };
   const player = () => document.getElementById('socialVideo');
+  const applyVideoFrameRatio = () => {
+    const frame = document.getElementById('videoFrame');
+    const capFrame = document.getElementById('captureFrame');
+    const v = player();
+    let ratio = '9 / 16';
+    if (state.videoPlatform !== 'tiktok' && v && v.videoWidth && v.videoHeight) {
+      ratio = `${v.videoWidth} / ${v.videoHeight}`;
+    }
+    if (frame) { frame.style.aspectRatio = ratio; frame.classList.toggle('ig', state.videoPlatform !== 'tiktok'); }
+    if (capFrame) { capFrame.style.aspectRatio = ratio; }
+  };
   const updateVideoTime = () => {
     const v = player();
     const el = document.getElementById('videoTime');
@@ -2192,6 +2172,7 @@ function socialCtl() {
       }
       const stage = document.getElementById('videoStage');
       if (stage) stage.classList.remove('hidden');
+      applyVideoFrameRatio();
       updateVideoTime();
     });
     v.addEventListener('error', () => {
@@ -2215,6 +2196,23 @@ function socialCtl() {
     if (stage) stage.classList.add('hidden');
     updateVideoTime();
   };
+  const setCapturePreview = (url) => {
+    const img = document.getElementById('capturePreview');
+    const empty = document.getElementById('captureEmpty');
+    if (!img) return;
+    if (url) {
+      img.src = url;
+      img.dataset.zoom = url;
+      img.classList.remove('hidden');
+      if (empty) empty.classList.add('hidden');
+    } else {
+      img.removeAttribute('src');
+      img.dataset.zoom = '';
+      img.classList.add('hidden');
+      if (empty) empty.classList.remove('hidden');
+    }
+  };
+
   const renderCaps = () => {
     const wrap = document.getElementById('videoCapsWrap');
     const grid = document.getElementById('videoCapsGrid');
@@ -2223,11 +2221,11 @@ function socialCtl() {
     const n = state.captures.length;
     wrap.classList.toggle('hidden', n === 0);
     if (count) count.textContent = `${n} cảnh đã chụp`;
-    if (!n) { grid.innerHTML = ''; return; }
+    if (!n) { grid.innerHTML = ''; setCapturePreview(null); return; }
     grid.innerHTML = state.captures.map((cap, i) => {
       const dim = cap.width && cap.height ? `<span class="social-dim">${cap.width}×${cap.height} · ${fmtVideoTime(cap.time || 0)}</span>` : '';
       return `<div class="social-card${cap.imported ? ' imported' : ''}">
-        <div class="social-shot"><img src="${esc(cap.url)}" data-zoom="${esc(cap.url)}" loading="lazy" decoding="async" alt="Cảnh chụp ${i + 1}"><span class="social-no">${i + 1}</span></div>
+        <div class="social-shot"><img src="${esc(cap.url)}" data-zoom="${esc(cap.url)}" data-cap-preview="${esc(cap.name)}" loading="lazy" decoding="async" alt="Cảnh chụp ${i + 1}"><span class="social-no">${i + 1}</span></div>
         ${dim}
         <button class="btn sm ${cap.imported ? '' : 'primary'}" type="button" data-cap-pick="${esc(cap.name)}" ${cap.imported || cap.busy ? 'disabled' : ''}>${cap.imported ? `${I.check} Đã thêm` : cap.busy ? 'Đang thêm…' : 'Chọn cảnh này'}</button>
       </div>`;
@@ -2235,6 +2233,16 @@ function socialCtl() {
     grid.querySelectorAll('[data-cap-pick]').forEach((b) => {
       b.onclick = () => importCaptures([b.dataset.capPick]);
     });
+    grid.querySelectorAll('[data-cap-preview]').forEach((img) => {
+      img.addEventListener('click', (e) => {
+        // click ảnh để xem preview bên phải; phóng to vẫn dùng data-zoom (lightbox xử lý riêng)
+        const cap = state.captures.find((x) => x.name === img.dataset.capPreview);
+        if (cap) setCapturePreview(cap.url);
+      });
+    });
+    // Hiện cảnh mới nhất ở khung xem trước.
+    const last = state.captures[state.captures.length - 1];
+    if (last) setCapturePreview(last.url);
   };
   const importCaptures = async (names) => {
     const todo = [...new Set(names)].filter((n) => {
@@ -2386,11 +2394,12 @@ function socialCtl() {
     const at = v.currentTime || 0;
     try {
       await waitForVideoFrame(v);
-      const dataUrl = await captureEnhancedFrame(v);
+      const dataUrl = await captureVideoFrame(v);
       videoSetStatus('Đang lưu cảnh chụp…');
       const r = await api('POST', `/api/projects/${S.p.id}/social/capture`, { dataUrl });
       state.captures.push({ name: r.name, url: r.url, width: r.width, height: r.height, time: at, imported: false, busy: false });
       renderCaps();
+      setCapturePreview(r.url);
       videoSetStatus(`Đã chụp cảnh ${state.captures.length} tại ${fmtVideoTime(at)}. Bấm “Chọn cảnh này” để đưa sang Bước 1.`, 'ok');
     } catch (er) {
       videoSetStatus(er.message, 'err');
@@ -2427,6 +2436,7 @@ function socialCtl() {
   renderGrid();
   renderCaps();
   if (state.video?.url) setPlayer(state.video.url);
+  applyVideoFrameRatio();
   applyMode();
   if (state.items.length) setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” dưới từng ảnh, hoặc “Chọn tất cả”.`, 'ok');
   if (state.captures.length) videoSetStatus(`Đang có ${state.captures.length} cảnh chụp. Bấm “Chọn cảnh này” để đưa sang Bước 1.`, 'ok');
