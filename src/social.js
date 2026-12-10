@@ -7,14 +7,20 @@
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const { Readable } = require('stream');
+const { pipeline } = require('stream/promises');
 const chrome = require('./chrome');
 const store = require('./store');
 const { imageExtFromBuffer, imageDimensionsFromBuffer } = require('./image');
 
 const TAM_DIRNAME = '_tamanhgoc';
+const VIDEO_DIRNAME = '_tamvideo';
+const CAPTURE_DIRNAME = 'captures';
 const SESSION_TTL = 30 * 60 * 1000; // 30 phút: đủ để xem và chọn ảnh
 const MAX_IMAGES = 60;
+const MAX_CAPTURES = 40;
 const MAX_SESSIONS = 8;
+const MAX_VIDEO_BYTES = 400 * 1024 * 1024; // 400 MB: chặn file lạ quá lớn
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
 // TikTok trả HTML có sẵn dữ liệu ảnh cho user-agent điện thoại; bản desktop thường bị captcha.
 const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
@@ -26,6 +32,8 @@ const IMAGE_HOSTS = [
   'ibyteimg.com', 'byteoversea.com', 'tiktokv.com',
   'cdninstagram.com', 'fbcdn.net',
 ];
+// Video TikTok/Instagram nằm trên CDN riêng (v16-webapp.tiktok.com, video.xx.fbcdn.net…).
+const VIDEO_HOSTS = [...IMAGE_HOSTS, 'tiktok.com', 'instagram.com'];
 
 function platformFromUrl(raw) {
   let u;
@@ -42,6 +50,14 @@ function isAllowedImageUrl(raw) {
   if (u.protocol !== 'https:') return false;
   const h = u.hostname.toLowerCase();
   return IMAGE_HOSTS.some((d) => h === d || h.endsWith('.' + d));
+}
+
+function isAllowedVideoUrl(raw) {
+  let u;
+  try { u = new URL(String(raw || '')); } catch (_) { return false; }
+  if (u.protocol !== 'https:') return false;
+  const h = u.hostname.toLowerCase();
+  return VIDEO_HOSTS.some((d) => h === d || h.endsWith('.' + d));
 }
 
 // Ảnh giao diện (avatar, icon, sticker…) không phải ảnh của bài đăng.
@@ -104,6 +120,72 @@ function normalizeImages(list, platform) {
   return out;
 }
 
+// ---------- video: gom link tải, lọc CDN hợp lệ, bỏ trùng ----------
+function urlListOf(x) {
+  if (!x) return [];
+  if (typeof x === 'string') return [x];
+  if (Array.isArray(x)) return x.filter((u) => typeof u === 'string' && u);
+  const list = x.urlList || x.url_list || x.urls || x.UrlList;
+  if (Array.isArray(list)) return list.filter((u) => typeof u === 'string' && u);
+  if (typeof x.url === 'string') return [x.url];
+  return [];
+}
+
+function tiktokVideoCandidates(item) {
+  const v = item?.video || item?.itemStruct?.video;
+  if (!v || typeof v !== 'object') return [];
+  const out = [];
+  const seen = new Set();
+  const add = (raw, w, h, bitrate = 0) => {
+    if (!isAllowedVideoUrl(raw)) return;
+    let key;
+    try { const u = new URL(raw); key = u.hostname.toLowerCase() + u.pathname; } catch (_) { return; }
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ url: raw, width: Number(w) || 0, height: Number(h) || 0, bitrate: Number(bitrate) || 0 });
+  };
+  // bitrateInfo thường có nhiều độ phân giải: lấy hết rồi tự chọn bản nét nhất.
+  for (const bi of Array.isArray(v.bitrateInfo) ? v.bitrateInfo : []) {
+    const play = bi?.PlayAddr || bi?.playAddr || bi?.play_addr;
+    for (const u of urlListOf(play)) {
+      add(u, bi?.Width ?? bi?.width ?? v.width, bi?.Height ?? bi?.height ?? v.height, bi?.Bitrate ?? bi?.bitrate);
+    }
+  }
+  for (const u of urlListOf(v.playAddr ?? v.play_addr)) add(u, v.width, v.height, 0);
+  for (const u of urlListOf(v.downloadAddr ?? v.download_addr)) add(u, v.width, v.height, 0);
+  return normalizeVideoCandidates(out);
+}
+
+function normalizeVideoCandidates(list) {
+  const byKey = new Map();
+  for (const it of Array.isArray(list) ? list : []) {
+    const raw = typeof it === 'string' ? it : it?.url;
+    if (!isAllowedVideoUrl(raw)) continue;
+    let u;
+    try { u = new URL(raw); } catch (_) { continue; }
+    const key = u.hostname.toLowerCase() + u.pathname;
+    const w = Math.max(0, Number(it?.width) || 0);
+    const h = Math.max(0, Number(it?.height) || 0);
+    const br = Math.max(0, Number(it?.bitrate) || 0);
+    const prev = byKey.get(key);
+    if (!prev) byKey.set(key, { url: raw, width: w, height: h, bitrate: br });
+    else {
+      // Cùng một file có thể xuất hiện nhiều query: giữ link đầu nhưng lấy kích thước/bitrate tốt nhất.
+      prev.width = Math.max(prev.width, w);
+      prev.height = Math.max(prev.height, h);
+      prev.bitrate = Math.max(prev.bitrate, br);
+    }
+  }
+  const out = [...byKey.values()];
+  // Ưu tiên khung hình lớn nhất, sau đó tới bitrate cao nhất.
+  out.sort((a, b) => ((b.width * b.height) - (a.width * a.height)) || (b.bitrate - a.bitrate));
+  return out;
+}
+
+function videoMime(ext) {
+  return ext === 'webm' ? 'video/webm' : 'video/mp4';
+}
+
 // ---------- phiên lấy ảnh (giữ URL ở server, giao diện chỉ cầm id) ----------
 const sessions = new Map();
 
@@ -117,7 +199,7 @@ function createSession(platform, sourceUrl, images) {
   pruneSessions();
   const id = crypto.randomBytes(12).toString('hex');
   sessions.set(id, {
-    id, platform, sourceUrl, images, at: Date.now(), cache: new Map(),
+    id, kind: 'images', platform, sourceUrl, images, at: Date.now(), cache: new Map(),
   });
   return id;
 }
@@ -126,6 +208,33 @@ function getSession(id) {
   const s = sessions.get(String(id || ''));
   if (!s) return null;
   if (Date.now() - s.at > SESSION_TTL) { sessions.delete(s.id); return null; }
+  return s;
+}
+
+function createVideoSession(platform, sourceUrl, saved, meta = {}) {
+  pruneSessions();
+  const id = crypto.randomBytes(12).toString('hex');
+  sessions.set(id, {
+    id,
+    kind: 'video',
+    platform,
+    sourceUrl,
+    file: saved.file,
+    ext: saved.ext || 'mp4',
+    bytes: saved.size || 0,
+    width: Number(meta.width) || 0,
+    height: Number(meta.height) || 0,
+    duration: Number(meta.duration) || 0,
+    at: Date.now(),
+  });
+  return id;
+}
+
+function getVideoSession(id) {
+  const s = getSession(id);
+  if (!s || s.kind !== 'video' || !s.file) return null;
+  try { if (!fs.statSync(s.file).isFile()) return null; } catch (_) { return null; }
+  s.at = Date.now(); // đang xem/tua video thì giữ phiên sống, không hết hạn giữa chừng
   return s;
 }
 
@@ -371,6 +480,149 @@ async function instagramImagesFromPage(page, sourceUrl, captured) {
   return images;
 }
 
+// ---------- đọc link video từ trang ----------
+// TikTok: dữ liệu video (playAddr / bitrateInfo / downloadAddr) nằm trong JSON nhúng.
+async function tiktokVideoFromPage(page) {
+  return page.evaluate(() => {
+    const out = [];
+    const seen = new Set();
+    const hosts = ['tiktokcdn.com', 'tiktokcdn-us.com', 'tiktokcdn-eu.com', 'tiktokcdn-va.com',
+      'ibyteimg.com', 'byteoversea.com', 'tiktokv.com', 'tiktok.com'];
+    const okHost = (h) => hosts.some((d) => h === d || h.endsWith('.' + d));
+    const listOf = (x) => {
+      if (!x) return [];
+      if (typeof x === 'string') return [x];
+      if (Array.isArray(x)) return x.filter((u) => typeof u === 'string' && u);
+      const list = x.urlList || x.url_list || x.urls || x.UrlList;
+      if (Array.isArray(list)) return list.filter((u) => typeof u === 'string' && u);
+      return typeof x.url === 'string' ? [x.url] : [];
+    };
+    const add = (raw, w, h, bitrate) => {
+      if (typeof raw !== 'string' || !/^https:\/\//i.test(raw)) return;
+      let u;
+      try { u = new URL(raw); } catch (_) { return; }
+      if (!okHost(u.hostname.toLowerCase())) return;
+      const key = u.hostname.toLowerCase() + u.pathname;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ url: raw, width: Number(w) || 0, height: Number(h) || 0, bitrate: Number(bitrate) || 0 });
+    };
+    const videos = [];
+    const walk = (node, depth) => {
+      if (!node || typeof node !== 'object' || depth > 14) return;
+      if (Array.isArray(node)) { for (const x of node) walk(x, depth + 1); return; }
+      const v = node.video || node.itemStruct?.video;
+      if (v && typeof v === 'object') videos.push(v);
+      for (const k of Object.keys(node)) {
+        const child = node[k];
+        if (child && typeof child === 'object') walk(child, depth + 1);
+      }
+    };
+    for (const id of ['__UNIVERSAL_DATA_FOR_REHYDRATION__', 'SIGI_STATE', 'api-data']) {
+      const el = document.getElementById(id);
+      if (!el?.textContent) continue;
+      try { walk(JSON.parse(el.textContent), 0); } catch (_) {}
+    }
+    for (const el of document.querySelectorAll('script[type="application/json"]')) {
+      const t = el.textContent || '';
+      if (t.length < 40 || t.length > 8000000 || !/playAddr|play_addr|bitrateInfo|downloadAddr/.test(t)) continue;
+      try { walk(JSON.parse(t), 0); } catch (_) {}
+    }
+    for (const v of videos) {
+      for (const bi of Array.isArray(v.bitrateInfo) ? v.bitrateInfo : []) {
+        const play = bi?.PlayAddr || bi?.playAddr || bi?.play_addr;
+        for (const u of listOf(play)) add(u, bi?.Width ?? bi?.width ?? v.width, bi?.Height ?? bi?.height ?? v.height, bi?.Bitrate ?? bi?.bitrate);
+      }
+      for (const u of listOf(v.playAddr ?? v.play_addr)) add(u, v.width, v.height, 0);
+      for (const u of listOf(v.downloadAddr ?? v.download_addr)) add(u, v.width, v.height, 0);
+    }
+    // DOM: video đang phát (bỏ blob: vì không tải lại được).
+    for (const el of document.querySelectorAll('video')) {
+      const cands = [el.currentSrc, el.src, ...[...el.querySelectorAll('source')].map((s) => s.src)];
+      for (const u of cands) add(u, el.videoWidth, el.videoHeight, 0);
+    }
+    for (const sel of ['meta[property="og:video"]', 'meta[property="og:video:url"]', 'meta[property="og:video:secure_url"]']) {
+      const u = document.querySelector(sel)?.content;
+      if (u) add(u, 0, 0, 0);
+    }
+    out.sort((a, b) => ((b.width * b.height) - (a.width * a.height)) || (b.bitrate - a.bitrate));
+    return out;
+  });
+}
+
+// Instagram: ưu tiên API nội bộ (trả video_versions), sau đó JSON nhúng / DOM / og:video.
+async function instagramVideoFromPage(page, sourceUrl) {
+  const code = shortcodeFromUrl(sourceUrl);
+  const mediaId = shortcodeToMediaId(code);
+  return page.evaluate(async ({ code, mediaId }) => {
+    const out = [];
+    const seen = new Set();
+    const hosts = ['cdninstagram.com', 'fbcdn.net', 'instagram.com'];
+    const okHost = (h) => hosts.some((d) => h === d || h.endsWith('.' + d));
+    const add = (raw, w, h) => {
+      if (typeof raw !== 'string' || !/^https:\/\//i.test(raw)) return;
+      let u;
+      try { u = new URL(raw); } catch (_) { return; }
+      if (!okHost(u.hostname.toLowerCase())) return;
+      const key = u.hostname.toLowerCase() + u.pathname;
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ url: raw, width: Number(w) || 0, height: Number(h) || 0, bitrate: 0 });
+    };
+    function addMedia(m) {
+      if (!m || typeof m !== 'object') return;
+      const versions = m.video_versions || m.videoVersions || m.video_versions2;
+      for (const v of Array.isArray(versions) ? versions : []) add(v?.url || v?.src, v?.width, v?.height);
+      if (m.video_url) add(m.video_url, m.original_width, m.original_height);
+      const sides = m.edge_sidecar_to_children?.edges || m.carousel_media;
+      if (Array.isArray(sides)) for (const edge of sides) addMedia(edge?.node || edge);
+    }
+    const isTarget = (o) => o && (o.shortcode === code || o.code === code);
+    function collect(node, depth, targeted) {
+      if (!node || typeof node !== 'object' || depth > 12) return;
+      if (Array.isArray(node)) { for (const x of node) collect(x, depth + 1, targeted); return; }
+      const target = targeted || isTarget(node);
+      if (target) addMedia(node);
+      if (Array.isArray(node.items)) for (const it of node.items) if (target || isTarget(it)) addMedia(it);
+      for (const k of Object.keys(node)) {
+        const v = node[k];
+        if (v && typeof v === 'object') collect(v, depth + 1, target);
+      }
+    }
+
+    if (mediaId) {
+      try {
+        const r = await fetch('/api/v1/media/' + mediaId + '/info/', {
+          credentials: 'include',
+          headers: { 'x-ig-app-id': '936619743392459', 'x-requested-with': 'XMLHttpRequest' },
+        });
+        if (r.ok) {
+          const j = await r.json();
+          for (const it of j.items || []) addMedia(it);
+        }
+      } catch (_) {}
+    }
+    if (!out.length) {
+      for (const el of document.querySelectorAll('script[type="application/json"]')) {
+        const t = el.textContent || '';
+        if (t.length < 40 || t.length > 800000) continue;
+        if (!/video_versions|video_url|carousel_media|shortcode_media/.test(t)) continue;
+        try { collect(JSON.parse(t), 0, false); } catch (_) {}
+      }
+    }
+    for (const el of document.querySelectorAll('video')) {
+      const cands = [el.currentSrc, el.src, ...[...el.querySelectorAll('source')].map((s) => s.src)];
+      for (const u of cands) add(u, el.videoWidth, el.videoHeight);
+    }
+    for (const sel of ['meta[property="og:video"]', 'meta[property="og:video:url"]', 'meta[property="og:video:secure_url"]']) {
+      const u = document.querySelector(sel)?.content;
+      if (u) add(u, 0, 0);
+    }
+    out.sort((a, b) => (b.width * b.height) - (a.width * a.height));
+    return out;
+  }, { code, mediaId });
+}
+
 // ---------- TikTok: đọc thẳng HTML (nhanh, không cần mở tab) ----------
 // HTML của TikTok chứa các <script type="application/json">; dữ liệu bài đăng nằm ở
 // #api-data (videoDetail.itemInfo.itemStruct.imagePost.images) hoặc __UNIVERSAL_DATA… / SIGI_STATE.
@@ -415,14 +667,28 @@ async function tiktokDirect(url) {
   if (!html || html.length < 1000) throw new Error('Trang TikTok trả về rỗng.');
 
   const posts = [];
+  const videoItems = [];
   let item = null;
   let status = 0;
+  const walkVideo = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 16) return;
+    if (Array.isArray(node)) { for (const x of node) walkVideo(x, depth + 1); return; }
+    const v = node.video;
+    if (v && typeof v === 'object' && (v.playAddr || v.play_addr || v.downloadAddr || v.download_addr || v.bitrateInfo)) {
+      videoItems.push(node);
+    }
+    for (const k of Object.keys(node)) {
+      const child = node[k];
+      if (child && typeof child === 'object') walkVideo(child, depth + 1);
+    }
+  };
   for (const j of jsonScripts(html)) {
     const detail = j?.videoDetail;
     if (detail && Number(detail.statusCode) > 0) status = Number(detail.statusCode);
     const it = detail?.itemInfo?.itemStruct || j?.itemInfo?.itemStruct;
     if (it) item = it;
     collectTikTokPosts(j, posts, 0);
+    walkVideo(j, 0);
   }
 
   const raw = [];
@@ -433,10 +699,16 @@ async function tiktokDirect(url) {
       : (typeof src === 'string' ? src : src?.url);
     if (imgUrl) raw.push({ url: imgUrl, width: im.imageWidth || im.width || src?.width, height: im.imageHeight || im.height || src?.height });
   }
+  // Ưu tiên video của đúng bài đăng; chỉ quét toàn trang khi không đọc được itemStruct.
+  const fromItem = item ? tiktokVideoCandidates(item) : [];
+  const video = normalizeVideoCandidates(
+    fromItem.length ? fromItem : videoItems.flatMap((x) => tiktokVideoCandidates(x)),
+  );
   return {
     images: normalizeImages(raw, 'tiktok'),
-    isVideo: !!(item && item.video && !item.imagePost),
+    isVideo: !!(video.length || (item && item.video && !item.imagePost)),
     status,
+    video,
   };
 }
 
@@ -516,6 +788,318 @@ async function extractRun(platform, url) {
   }
 }
 
+// ---------- Bước 0: lấy link video từ bài đăng / reel ----------
+function extractVideo(platform, url) {
+  const run = () => extractVideoRun(platform, url);
+  const r = extractChain.then(run, run);
+  extractChain = r.catch(() => {});
+  return r;
+}
+
+async function extractVideoRun(platform, url) {
+  // TikTok: thử đọc thẳng HTML trước (nhanh, không mở tab).
+  if (platform === 'tiktok') {
+    try {
+      const direct = await tiktokDirect(url);
+      if (direct.video.length) return { candidates: direct.video, duration: 0 };
+      if (direct.images.length) {
+        throw new Error('Link này là bài đăng ảnh, không phải video. Tắt “Chế độ video” để lấy ảnh.');
+      }
+      if (direct.status) {
+        throw new Error('Không tìm thấy video TikTok này. Bài có thể đã bị xoá hoặc ở chế độ riêng tư.');
+      }
+    } catch (e) {
+      if (/Link này là bài đăng ảnh|Không tìm thấy video/.test(e.message)) throw e;
+      // Lỗi mạng/cấu trúc lạ ⇒ thử đọc bằng tab Chrome.
+    }
+  }
+
+  const page = await chrome.flow.newBackgroundPage();
+  const captured = [];
+  const onResponse = (res) => {
+    try {
+      const u = res.url();
+      if (!isAllowedVideoUrl(u)) return;
+      const ct = String(res.headers()?.['content-type'] || '').toLowerCase();
+      if (ct && !ct.startsWith('video/') && !/\.mp4(\?|$)/i.test(u)) return;
+      captured.push({ url: u, width: 0, height: 0 });
+    } catch (_) {}
+  };
+  page.on('response', onResponse);
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    await sleep(1400); // chờ trang nạp JSON / video element
+    const finalUrl = page.url();
+    if (/\/accounts\/login|\/login\/?\?|\/challenge\//i.test(finalUrl)) {
+      throw new Error('Trang đang yêu cầu đăng nhập. Hãy dùng link video công khai, hoặc đăng nhập Instagram trong cửa sổ Chrome của tool rồi thử lại.');
+    }
+    let list;
+    if (platform === 'tiktok') {
+      list = await tiktokVideoFromPage(page);
+    } else {
+      list = await instagramVideoFromPage(page, finalUrl);
+    }
+    list = normalizeVideoCandidates([...(Array.isArray(list) ? list : []), ...captured]);
+    if (!list.length) {
+      if (platform === 'instagram') {
+        const loginWall = await page.evaluate(() => {
+          const t = (document.body?.innerText || '').toLowerCase();
+          return /đăng nhập|đăng ký|log in|sign up|never miss a post|không bao giờ bỏ lỡ/.test(t)
+            && /instagram/.test((document.title || '').toLowerCase() + ' ' + t.slice(0, 300));
+        }).catch(() => false);
+        if (loginWall) {
+          throw new Error('Instagram đang yêu cầu đăng nhập để xem video này. Hãy đăng nhập Instagram trong cửa sổ Chrome của tool rồi thử lại.');
+        }
+        throw new Error('Không tìm thấy video trong link Instagram này. Bài có thể là ảnh, video riêng tư, hoặc Instagram đang chặn xem. Hãy thử link khác.');
+      }
+      throw new Error('Không tìm thấy video trong link TikTok này. Bài có thể là ảnh, ở chế độ riêng tư, hoặc TikTok vừa đổi cấu trúc trang.');
+    }
+    return { candidates: list, duration: 0 };
+  } finally {
+    page.off('response', onResponse);
+    await page.close().catch(() => {});
+  }
+}
+
+// ---------- tải video gốc ----------
+function isMp4Head(buf) {
+  return buf.length >= 12 && buf.toString('ascii', 4, 8) === 'ftyp';
+}
+function isWebmHead(buf) {
+  return buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
+}
+
+async function downloadVideo(rawUrl, platform, destDir, opts = {}) {
+  let current = String(rawUrl || '');
+  const referer = opts.referer || (platform === 'instagram' ? 'https://www.instagram.com/' : 'https://www.tiktok.com/');
+  let file = '';
+  try {
+    let res = null;
+    for (let hop = 0; hop < 6; hop++) {
+      if (!isAllowedVideoUrl(current)) throw new Error('Link tải video không nằm trên CDN TikTok/Instagram.');
+      res = await fetch(current, {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(180000),
+        headers: {
+          'User-Agent': USER_AGENT,
+          Accept: 'video/mp4,video/webm,video/*;q=0.9,*/*;q=0.5',
+          'Accept-Language': 'en-US,en;q=0.9,vi;q=0.8',
+          Referer: referer,
+          ...(opts.cookie ? { Cookie: opts.cookie } : {}),
+        },
+      });
+      if (![301, 302, 303, 307, 308].includes(res.status)) break;
+      const loc = res.headers.get('location');
+      if (!loc) throw new Error('CDN chuyển hướng nhưng thiếu địa chỉ mới.');
+      current = new URL(loc, current).toString();
+    }
+    if (!res) throw new Error('Không gửi được yêu cầu tải video.');
+    if (!res.ok) throw new Error('CDN trả về HTTP ' + res.status + '.');
+    const ct = String(res.headers.get('content-type') || '').toLowerCase();
+    if (ct && !/^(video\/|application\/octet-stream|binary\/)/.test(ct)) {
+      throw new Error('Link trả về không phải video (' + ct + ').');
+    }
+    const len = Number(res.headers.get('content-length') || 0);
+    if (len > MAX_VIDEO_BYTES) throw new Error('Video quá lớn (>400 MB).');
+
+    fs.mkdirSync(destDir, { recursive: true });
+    const ext = /webm/.test(ct) || /\.webm(\?|$)/i.test(current) ? 'webm' : 'mp4';
+    file = path.join(destDir, `video-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}.${ext}`);
+    await pipeline(Readable.fromWeb(res.body), fs.createWriteStream(file));
+
+    const stat = fs.statSync(file);
+    if (!stat.size || stat.size < 20 * 1024) throw new Error('Video tải về rỗng hoặc quá nhỏ.');
+    if (stat.size > MAX_VIDEO_BYTES) throw new Error('Video quá lớn (>400 MB).');
+    const head = Buffer.alloc(Math.min(16, stat.size));
+    const fd = fs.openSync(file, 'r');
+    try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+    // Nhận diện bằng byte đầu file: CDN có khi trả octet-stream hoặc URL không có đuôi.
+    const sniffed = isWebmHead(head) ? 'webm' : isMp4Head(head) ? 'mp4' : '';
+    if (!sniffed) {
+      throw new Error('File tải về không phải video MP4/WebM hợp lệ.');
+    }
+    return { file, ext: sniffed, size: stat.size };
+  } catch (e) {
+    if (file) { try { fs.rmSync(file, { force: true }); } catch (_) {} }
+    throw e;
+  }
+}
+
+// Lọc các link video bắt được từ tab Chrome: bỏ link trùng, ưu tiên video bài đăng
+// (đường dẫn /video/tos/…) rồi mới tới file lớn hơn.
+function pickCapturedVideos(list) {
+  const byPath = new Map();
+  for (const it of Array.isArray(list) ? list : []) {
+    const url = typeof it === 'string' ? it : it?.url;
+    if (!isAllowedVideoUrl(url)) continue;
+    let u;
+    try { u = new URL(url); } catch (_) { continue; }
+    const key = u.hostname.toLowerCase() + u.pathname;
+    const size = Number(it?.size) || 0;
+    const prev = byPath.get(key);
+    // Cùng đường dẫn mà khác query: giữ bản có content-length lớn hơn (bản đầy đủ).
+    if (!prev || size > prev.size) byPath.set(key, { url, size });
+  }
+  const out = [...byPath.values()];
+  const rank = (x) => (/\/video\/tos\//i.test(x.url) ? 0 : 1);
+  out.sort((a, b) => rank(a) - rank(b) || b.size - a.size);
+  return out;
+}
+
+// TikTok chặn tải trực tiếp (HTTP 403) khi thiếu cookie của phiên trình duyệt.
+// Mở 1 tab nền, chờ trình phát gọi đúng CDN rồi tải link đó kèm cookie của tab.
+async function downloadVideoViaBrowser(platform, url, destDir) {
+  const page = await chrome.flow.newBackgroundPage();
+  const captured = [];
+  const onResponse = (res) => {
+    try {
+      const u = res.url();
+      if (!isAllowedVideoUrl(u)) return;
+      const ct = String(res.headers()?.['content-type'] || '').toLowerCase();
+      if (ct && !ct.startsWith('video/')) return;
+      captured.push({ url: u, size: Number(res.headers()?.['content-length'] || 0) });
+    } catch (_) {}
+  };
+  page.on('response', onResponse);
+  try {
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
+    // Trình phát chỉ gọi CDN sau khi trang nạp xong; chờ tối đa ~12 giây.
+    const deadline = Date.now() + 12000;
+    while (!captured.length && Date.now() < deadline) await sleep(400);
+    if (captured.length) await sleep(700); // bắt thêm link dự phòng
+
+    const candidates = pickCapturedVideos(captured);
+    if (!candidates.length) {
+      const finalUrl = page.url();
+      if (/\/accounts\/login|\/login\/?\?|\/challenge\//i.test(finalUrl)) {
+        throw new Error('Trang đang yêu cầu đăng nhập. Hãy đăng nhập trong cửa sổ Chrome của tool rồi thử lại.');
+      }
+      throw new Error('Trình duyệt không phát được video này. Hãy thử lại hoặc dùng link khác.');
+    }
+
+    const dims = await page.evaluate(() => {
+      const v = [...document.querySelectorAll('video')].sort(
+        (a, b) => (b.videoWidth * b.videoHeight) - (a.videoWidth * a.videoHeight),
+      )[0];
+      return v ? { width: v.videoWidth || 0, height: v.videoHeight || 0 } : { width: 0, height: 0 };
+    }).catch(() => ({ width: 0, height: 0 }));
+
+    let lastErr = null;
+    for (const c of candidates.slice(0, 4)) {
+      let cookie = '';
+      try {
+        cookie = (await page.context().cookies([c.url])).map((x) => `${x.name}=${x.value}`).join('; ');
+      } catch (_) {}
+      try {
+        const saved = await downloadVideo(c.url, platform, destDir, { referer: url, cookie });
+        return { ...saved, width: dims.width, height: dims.height };
+      } catch (e) { lastErr = e; }
+    }
+    throw lastErr || new Error('Không tải được video từ link này.');
+  } finally {
+    page.off('response', onResponse);
+    await page.close().catch(() => {});
+  }
+}
+
+// ---------- ảnh chụp khung hình (client gửi data URL, server lưu tạm) ----------
+function decodeImageDataUrl(dataUrl) {
+  const m = /^data:image\/(png|jpe?g|webp);base64,([A-Za-z0-9+/=\s]+)$/i.exec(String(dataUrl || '').trim());
+  if (!m) {
+    const e = new Error('Dữ liệu ảnh chụp không hợp lệ.');
+    e.code = 400;
+    throw e;
+  }
+  let buffer;
+  try { buffer = Buffer.from(m[2].replace(/\s+/g, ''), 'base64'); } catch (_) { buffer = null; }
+  if (!buffer || !buffer.length) {
+    const e = new Error('Ảnh chụp bị rỗng. Hãy thử chụp lại.');
+    e.code = 400;
+    throw e;
+  }
+  if (buffer.length > 24 * 1024 * 1024) {
+    const e = new Error('Ảnh chụp quá lớn (>24 MB).');
+    e.code = 400;
+    throw e;
+  }
+  const ext = imageExtFromBuffer(buffer);
+  const size = ext ? imageDimensionsFromBuffer(buffer) : null;
+  if (!ext || !size) {
+    const e = new Error('Ảnh chụp không phải JPEG/PNG/WebP hợp lệ.');
+    e.code = 400;
+    throw e;
+  }
+  if (size.width < 16 || size.height < 16 || Math.max(size.width, size.height) > 8192) {
+    const e = new Error('Kích thước ảnh chụp không hợp lệ.');
+    e.code = 400;
+    throw e;
+  }
+  return { buffer, ext, width: size.width, height: size.height };
+}
+
+function captureDirFor(project) {
+  return path.join(store.outputDirFor(project), VIDEO_DIRNAME, CAPTURE_DIRNAME);
+}
+
+function saveCapture(project, dataUrl) {
+  const got = decodeImageDataUrl(dataUrl);
+  const dir = captureDirFor(project);
+  fs.mkdirSync(dir, { recursive: true });
+  const existing = fs.readdirSync(dir).filter((f) => /^cap-/i.test(f)).length;
+  if (existing >= MAX_CAPTURES) {
+    const e = new Error(`Chỉ giữ tối đa ${MAX_CAPTURES} ảnh chụp. Hãy chọn bớt hoặc xoá bớt rồi chụp tiếp.`);
+    e.code = 400;
+    throw e;
+  }
+  const name = `cap-${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}.${got.ext}`;
+  fs.writeFileSync(path.join(dir, name), got.buffer);
+  return { name, width: got.width, height: got.height, ext: got.ext, bytes: got.buffer.length };
+}
+
+const CAPTURE_NAME_RE = /^cap-[a-z0-9]+-[a-f0-9]{8}\.(png|jpg|webp)$/i;
+function capturePath(project, name) {
+  const safe = String(name || '');
+  if (!CAPTURE_NAME_RE.test(safe)) return '';
+  return path.join(captureDirFor(project), safe);
+}
+
+function clearCaptures(project) {
+  fs.rmSync(captureDirFor(project), { recursive: true, force: true });
+}
+
+function prepareCaptures(project, names) {
+  const dir = captureDirFor(project);
+  const list = [...new Set((Array.isArray(names) ? names : []).map((n) => String(n || '')))]
+    .filter((n) => CAPTURE_NAME_RE.test(n))
+    .slice(0, MAX_CAPTURES);
+  if (!list.length) {
+    const e = new Error('Chưa chọn ảnh chụp nào để thêm.');
+    e.code = 400;
+    throw e;
+  }
+  const started = Date.now();
+  const items = [];
+  const errors = [];
+  for (const name of list) {
+    try {
+      const file = path.join(dir, name);
+      const buffer = fs.readFileSync(file);
+      const ext = imageExtFromBuffer(buffer);
+      const size = ext ? imageDimensionsFromBuffer(buffer) : null;
+      if (!ext || !size) throw new Error('Ảnh chụp không hợp lệ.');
+      items.push({ name, buffer, ext, width: size.width, height: size.height });
+    } catch (e) {
+      errors.push({ name, error: e.message || String(e) });
+    }
+  }
+  if (!items.length) {
+    const e = new Error(errors[0]?.error || 'Không đọc được ảnh chụp nào. Hãy chụp lại.');
+    e.code = 400;
+    throw e;
+  }
+  return { items, errors, dir, elapsedMs: Date.now() - started };
+}
+
 // ---------- tải ảnh gốc ----------
 function extToMime(ext) {
   if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
@@ -554,7 +1138,7 @@ async function fetchImage(url, platform) {
 
 async function readImage(sessionId, index) {
   const s = getSession(sessionId);
-  if (!s) throw expiredError();
+  if (!s || s.kind === 'video') throw expiredError();
   const i = Number(index);
   const img = s.images[i];
   if (!Number.isInteger(i) || !img) {
@@ -585,7 +1169,7 @@ async function mapLimit(items, limit, fn) {
 // Tải ảnh đã chọn về output/<dự án>/_tamanhgoc/ rồi trả buffer để server lưu vào assets.
 async function prepareProjectImages(project, sessionId, indexes) {
   const s = getSession(sessionId);
-  if (!s) throw expiredError();
+  if (!s || s.kind === 'video') throw expiredError();
   const list = [...new Set((Array.isArray(indexes) ? indexes : []).map(Number))]
     .filter((i) => Number.isInteger(i) && i >= 0 && i < s.images.length)
     .slice(0, MAX_IMAGES);
@@ -623,9 +1207,12 @@ async function prepareProjectImages(project, sessionId, indexes) {
 }
 
 module.exports = {
-  TAM_DIRNAME, MAX_IMAGES,
-  platformFromUrl, isAllowedImageUrl, looksLikePhoto, shortcodeToMediaId, shortcodeFromUrl,
-  normalizeImages, createSession, getSession, extract, readImage, prepareProjectImages, extToMime,
-  tiktokDirect, jsonScripts, collectTikTokPosts,
-  _test: { pruneSessions, sessions, fetchImage, tiktokDirect },
+  TAM_DIRNAME, VIDEO_DIRNAME, MAX_IMAGES, MAX_CAPTURES,
+  platformFromUrl, isAllowedImageUrl, isAllowedVideoUrl, looksLikePhoto, shortcodeToMediaId, shortcodeFromUrl,
+  normalizeImages, normalizeVideoCandidates, tiktokVideoCandidates,
+  createSession, getSession, createVideoSession, getVideoSession,
+  extract, extractVideo, readImage, prepareProjectImages, extToMime, videoMime,
+  downloadVideo, downloadVideoViaBrowser, pickCapturedVideos, saveCapture, capturePath, clearCaptures, prepareCaptures,
+  tiktokDirect, jsonScripts, collectTikTokPosts, tiktokVideoFromPage, instagramVideoFromPage,
+  _test: { pruneSessions, sessions, fetchImage, tiktokDirect, decodeImageDataUrl },
 };

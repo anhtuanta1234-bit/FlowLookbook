@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.7.8 - 2026-12-10
+- Bước 0: thêm **chế độ video** cho TikTok / Instagram — dán link video hoặc reel để tải video về máy, phát và tua ngay trong tool.
+- Bước 0: thêm nút **Chụp cảnh này** để lấy đúng khung hình đang xem; ảnh chụp được tự tăng sáng, tăng tương phản và làm nét.
+- Bước 0: ảnh chụp hiện thành lưới bên dưới video; bấm **Chọn cảnh này** (hoặc Chọn tất cả) để thêm vào Bước 1 và tự chuyển sang Bước 1 như luồng lấy ảnh từ link.
+- Ảnh chụp được lưu tạm trong thư mục `_tamvideo` và tự dọn sau khi đã thêm vào dự án.
+- Bước 0: sửa lỗi TikTok chặn tải video (HTTP 403) — tool tự lấy đúng link video đang phát kèm cookie trình duyệt để tải ổn định.
+
 ## v1.7.7 - 2026-12-07
 - Telegram: gửi ảnh dạng nhóm tài liệu (document media group) để hiển thị dọc liền nhau; nếu Telegram từ chối nhóm sẽ tự tách nhóm nhỏ để vẫn giữ dạng nhóm, không gửi lẻ từng ảnh.
 

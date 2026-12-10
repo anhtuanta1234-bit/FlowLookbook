@@ -63,7 +63,7 @@ process.on('unhandledRejection', (e) => appendLog('unhandledRejection ' + (e?.st
 process.on('uncaughtException', (e) => appendLog('uncaughtException ' + (e?.stack || e)));
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '12mb' })); // ảnh chụp khung hình video gửi lên dạng data URL
 
 // Chặn trang web khác gửi POST/PATCH/DELETE tới server localhost (CSRF).
 // Yêu cầu không có Origin (curl, Electron, script nội bộ) vẫn được phép.
@@ -159,8 +159,11 @@ app.post('/api/projects/:id/social/cleanup', async (req, res) => {
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
   try {
-    const dir = path.join(store.outputDirFor(p), social.TAM_DIRNAME);
-    await fs.promises.rm(dir, { recursive: true, force: true });
+    const outDir = store.outputDirFor(p);
+    await Promise.all([
+      fs.promises.rm(path.join(outDir, social.TAM_DIRNAME), { recursive: true, force: true }),
+      fs.promises.rm(path.join(outDir, social.VIDEO_DIRNAME), { recursive: true, force: true }),
+    ]);
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: e.message || 'Không xóa được thư mục tạm.' });
@@ -214,6 +217,173 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
     });
   } catch (e) {
     res.status(e.code || 400).json({ error: e.message || `Không thêm được ảnh vào ${target === 's3' ? 'Bước 3' : 'Bước 1'}.` });
+  }
+});
+
+// ---------- Bước 0: lấy video từ link TikTok / Instagram ----------
+// Tải video về output/<dự án>/_tamvideo/ rồi phát lại qua endpoint có hỗ trợ Range (tua mượt).
+app.post('/api/projects/:id/social/video', async (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  const platform = String(req.body?.platform || '').toLowerCase();
+  const url = String(req.body?.url || '').trim();
+  if (!['instagram', 'tiktok'].includes(platform)) {
+    return res.status(400).json({ error: 'Hãy chọn Instagram hoặc TikTok.' });
+  }
+  if (!/^https?:\/\//i.test(url)) {
+    return res.status(400).json({ error: 'Dán link video (bắt đầu bằng https://) rồi bấm “Lấy video”.' });
+  }
+  const detected = social.platformFromUrl(url);
+  if (!detected) {
+    return res.status(400).json({ error: 'Link này không phải Instagram hoặc TikTok. Hãy dán link video công khai.' });
+  }
+  if (detected !== platform) {
+    return res.status(400).json({ error: `Link này là ${detected === 'instagram' ? 'Instagram' : 'TikTok'}. Hãy chọn đúng nền tảng ở phía trên rồi thử lại.` });
+  }
+  const dir = path.join(store.outputDirFor(p), social.VIDEO_DIRNAME);
+  try { await fs.promises.rm(dir, { recursive: true, force: true }); } catch (_) {}
+  fs.mkdirSync(path.join(dir, 'captures'), { recursive: true });
+  try {
+    const info = await social.extractVideo(platform, url);
+    let saved = null;
+    let used = null;
+    let lastErr = null;
+    // Thử tối đa 3 link (CDN đôi khi trả link hỏng); dừng ngay khi tải được.
+    for (const c of (info.candidates || []).slice(0, 3)) {
+      try {
+        saved = await social.downloadVideo(c.url, platform, dir, { referer: url });
+        used = c;
+        break;
+      } catch (e) { lastErr = e; }
+    }
+    if (!saved) {
+      // TikTok thường chặn tải trực tiếp (403) nếu thiếu cookie phiên trình duyệt:
+      // mở 1 tab nền, lấy đúng link video đang phát rồi tải kèm cookie.
+      try {
+        const via = await social.downloadVideoViaBrowser(platform, url, dir);
+        saved = via;
+        used = { width: via.width || 0, height: via.height || 0 };
+        lastErr = null;
+      } catch (e) {
+        lastErr = e || lastErr;
+      }
+    }
+    if (!saved) {
+      throw new Error(lastErr?.message ? `Không tải được video: ${lastErr.message}` : 'Không tải được video từ link này.');
+    }
+    const sessionId = social.createVideoSession(platform, url, saved, {
+      width: used?.width || 0, height: used?.height || 0, duration: info.duration || 0,
+    });
+    res.json({
+      sessionId,
+      platform,
+      url: `/api/social/video/${sessionId}`,
+      width: used?.width || 0,
+      height: used?.height || 0,
+      bytes: saved.size || 0,
+    });
+  } catch (e) {
+    fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+    res.status(400).json({ error: e.message || 'Không lấy được video từ link này.' });
+  }
+});
+
+// Phát video đã tải: hỗ trợ Range để tua và phát ổn định trong thẻ <video>.
+app.get('/api/social/video/:sid', (req, res) => {
+  const s = social.getVideoSession(req.params.sid);
+  if (!s) return res.status(404).json({ error: 'Phiên video đã hết hạn. Hãy dán lại link và bấm “Lấy video”.' });
+  let total = 0;
+  try { total = fs.statSync(s.file).size; } catch (_) { return res.status(404).json({ error: 'File video tạm không còn.' }); }
+  res.set('Content-Type', social.videoMime(s.ext));
+  res.set('Accept-Ranges', 'bytes');
+  res.set('Cache-Control', 'private, max-age=1800');
+  const range = String(req.headers.range || '');
+  if (!range) {
+    res.set('Content-Length', String(total));
+    return fs.createReadStream(s.file).pipe(res);
+  }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(range.trim());
+  if (!m) return res.status(416).set('Content-Range', `bytes */${total}`).end();
+  let start = m[1] === '' ? null : Number(m[1]);
+  let end = m[2] === '' ? null : Number(m[2]);
+  if (start === null && end === null) return res.status(416).set('Content-Range', `bytes */${total}`).end();
+  if (start === null) { start = Math.max(0, total - end); end = total - 1; }
+  else {
+    if (!Number.isFinite(start) || start < 0) start = 0;
+    if (end === null || !Number.isFinite(end) || end >= total) end = total - 1;
+  }
+  if (start > end || start >= total) return res.status(416).set('Content-Range', `bytes */${total}`).end();
+  res.status(206);
+  res.set('Content-Range', `bytes ${start}-${end}/${total}`);
+  res.set('Content-Length', String(end - start + 1));
+  fs.createReadStream(s.file, { start, end }).pipe(res);
+});
+
+// Lưu 1 ảnh chụp khung hình vào thư mục tạm _tamvideo/captures (client đã tăng sáng/làm nét).
+app.post('/api/projects/:id/social/capture', async (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  try {
+    const cap = social.saveCapture(p, req.body?.dataUrl);
+    res.json({ ...cap, url: `/api/projects/${p.id}/social/capture/${cap.name}` });
+  } catch (e) {
+    res.status(e.code || 400).json({ error: e.message || 'Không lưu được ảnh chụp.' });
+  }
+});
+
+app.get('/api/projects/:id/social/capture/:name', (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  const file = social.capturePath(p, req.params.name);
+  if (!file || !fs.existsSync(file)) return res.sendStatus(404);
+  res.sendFile(file);
+});
+
+// Xoá riêng ảnh chụp, giữ video đang xem.
+app.post('/api/projects/:id/social/captures/clear', (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  try { social.clearCaptures(p); res.json({ ok: true }); }
+  catch (e) { res.status(400).json({ error: e.message || 'Không xoá được ảnh chụp.' }); }
+});
+
+// Thêm ảnh chụp đã chọn vào ảnh đầu vào Bước 1 (giống hệt luồng lấy ảnh từ link).
+app.post('/api/projects/:id/social/captures/import', async (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  const names = Array.isArray(req.body?.names) ? req.body.names.map(String) : [];
+  try {
+    const prepared = await social.prepareCaptures(p, names);
+    const out = await writeLock.run(() => {
+      const fresh = store.load(req.params.id);
+      if (!fresh) return { code: 404 };
+      const added = [];
+      for (const it of prepared.items) {
+        const file = store.saveAsset(fresh.id, it.buffer, it.ext);
+        fresh.s1.inputs.push(file);
+        added.push(file);
+      }
+      delete fresh.cleaned;
+      pushProject(fresh);
+      return { p: fresh, added };
+    });
+    // Ảnh đã nằm trong assets: dọn thư mục tạm video/captures.
+    fs.promises.rm(path.join(store.outputDirFor(p), social.VIDEO_DIRNAME), { recursive: true, force: true }).catch(() => {});
+    if (out.code) return res.status(out.code).json({ error: 'Dự án không còn tồn tại.' });
+    res.json({
+      project: out.p,
+      added: out.added,
+      names: prepared.items.map((it) => it.name),
+      failed: prepared.errors,
+      folder: social.VIDEO_DIRNAME,
+    });
+  } catch (e) {
+    res.status(e.code || 400).json({ error: e.message || 'Không thêm được ảnh chụp vào Bước 1.' });
   }
 });
 
@@ -792,6 +962,9 @@ app.patch('/api/projects/:id', async (req, res) => {
         if (typeof b.social.url === 'string') p.social.url = b.social.url;
         if (b.social.platform === 'tiktok' || b.social.platform === 'instagram') p.social.platform = b.social.platform;
         if ('done' in b.social) p.social.done = !!b.social.done;
+        if ('videoMode' in b.social) p.social.videoMode = !!b.social.videoMode;
+        if (typeof b.social.videoUrl === 'string') p.social.videoUrl = b.social.videoUrl;
+        if (b.social.videoPlatform === 'tiktok' || b.social.videoPlatform === 'instagram') p.social.videoPlatform = b.social.videoPlatform;
       }
       if (contentChanged) delete p.cleaned; // có ảnh mới → thư mục _tam sẽ có dữ liệu mới
       pushProject(p);

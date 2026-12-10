@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const social = require('./social');
 // Hàm chỉ dùng Node built-in (fetch/JSON), không cần Chrome — unit test được.
 const { jsonScripts, collectTikTokPosts } = social;
@@ -108,4 +111,95 @@ test('social: parser TikTok đọc đúng script JSON chứa ảnh bài đăng',
   assert.equal(imgs.filter((x) => x.width === 1024).length, 1);
   assert.equal(imgs.filter((x) => x.width === 512).length, 1);
   assert.ok(imgs.some((x) => x.url.startsWith('https://p16-common-sign.tiktokcdn.com/')));
+});
+
+test('social: chỉ tải video từ CDN TikTok / Instagram, chặn http và host lạ', () => {
+  assert.equal(social.isAllowedVideoUrl('https://v16-webapp-prime.tiktok.com/video/tos/abc.mp4'), true);
+  assert.equal(social.isAllowedVideoUrl('https://v16-webapp.tiktokcdn.com/abc.mp4'), true);
+  assert.equal(social.isAllowedVideoUrl('https://scontent-lax3-1.cdninstagram.com/o1/v/abc.mp4'), true);
+  assert.equal(social.isAllowedVideoUrl('https://video.xx.fbcdn.net/v/abc.mp4'), true);
+  assert.equal(social.isAllowedVideoUrl('http://v16-webapp.tiktok.com/abc.mp4'), false);
+  assert.equal(social.isAllowedVideoUrl('https://tiktok.com.evil.com/abc.mp4'), false);
+  assert.equal(social.isAllowedVideoUrl('https://evil.example.com/abc.mp4'), false);
+});
+
+test('social: gom link video TikTok, bỏ trùng/link lạ và chọn bản nét nhất', () => {
+  const list = social.normalizeVideoCandidates([
+    { url: 'https://v16-webapp.tiktok.com/video/tos/a.mp4?x=1', width: 720, height: 1280 },
+    { url: 'https://v16-webapp.tiktok.com/video/tos/a.mp4?x=2', width: 1080, height: 1920 },
+    { url: 'https://evil.example.com/video.mp4', width: 4000, height: 4000 },
+    { url: 'https://v16-webapp.tiktok.com/video/tos/b.mp4', width: 1080, height: 1920, bitrate: 5000 },
+  ]);
+  assert.equal(list.length, 2);
+  assert.equal(list[0].url, 'https://v16-webapp.tiktok.com/video/tos/b.mp4');
+  assert.equal(list[1].url, 'https://v16-webapp.tiktok.com/video/tos/a.mp4?x=1');
+  assert.equal(list[1].height, 1920);
+
+  const tiktok = social.tiktokVideoCandidates({
+    video: {
+      width: 720,
+      height: 1280,
+      playAddr: 'https://v16-webapp.tiktok.com/video/tos/play.mp4',
+      downloadAddr: 'https://v16-webapp.tiktok.com/video/tos/download.mp4',
+      bitrateInfo: [
+        { PlayAddr: { UrlList: ['https://v16-webapp.tiktok.com/video/tos/hd.mp4'] }, Width: 1080, Height: 1920, Bitrate: 3000 },
+      ],
+    },
+  });
+  assert.equal(tiktok.length, 3);
+  assert.equal(tiktok[0].url, 'https://v16-webapp.tiktok.com/video/tos/hd.mp4');
+  assert.equal(tiktok[0].height, 1920);
+});
+
+test('social: chọn đúng link video bắt được từ tab Chrome (ưu tiên video bài đăng)', () => {
+  const list = social.pickCapturedVideos([
+    { url: 'https://v16-webapp.tiktok.com/video/tos/b.mp4?x=2', size: 1000 },
+    { url: 'https://v16-webapp.tiktok.com/video/tos/a.mp4?x=1', size: 3000 },
+    { url: 'https://v16-webapp.tiktok.com/video/tos/a.mp4?x=9', size: 9000 }, // trùng path → giữ bản đầy đủ hơn
+    { url: 'https://evil.example.com/video/tos/x.mp4', size: 9999 },
+    { url: 'https://v16-webapp.tiktok.com/obj/other.mp4', size: 50000 },
+  ]);
+  assert.deepEqual(list.map((x) => x.url), [
+    'https://v16-webapp.tiktok.com/video/tos/a.mp4?x=9', // /video/tos/ xếp trước, cùng nhóm thì file lớn hơn
+    'https://v16-webapp.tiktok.com/video/tos/b.mp4?x=2',
+    'https://v16-webapp.tiktok.com/obj/other.mp4',
+  ]);
+  assert.deepEqual(social.pickCapturedVideos(null), []);
+});
+
+test('social: phiên video giữ file tạm ở server và hết hạn theo thời gian', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-video-'));
+  try {
+    social._test.sessions.clear();
+    const file = path.join(dir, 'video-test.mp4');
+    fs.writeFileSync(file, Buffer.alloc(32 * 1024, 1));
+    const id = social.createVideoSession('tiktok', 'https://www.tiktok.com/@shop/video/7312345678901234567', {
+      file, ext: 'mp4', size: fs.statSync(file).size,
+    }, { width: 1080, height: 1920 });
+    assert.match(id, /^[a-f0-9]{24}$/);
+    const s = social.getVideoSession(id);
+    assert.ok(s);
+    assert.equal(s.kind, 'video');
+    assert.equal(s.file, file);
+    assert.equal(social.videoMime('mp4'), 'video/mp4');
+    assert.equal(social.videoMime('webm'), 'video/webm');
+    s.at = Date.now() - 31 * 60 * 1000;
+    assert.equal(social.getVideoSession(id), null);
+  } finally {
+    social._test.sessions.clear();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('social: ảnh chụp phải là JPEG/PNG/WebP hợp lệ, không nhận dữ liệu lạ', () => {
+  // PNG 20×20 hợp lệ.
+  const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAIAAAAC64paAAAAGElEQVR4nGOYQAFgGNU8qnlU86jmgdUMAMj8ox+5+Ln6AAAAAElFTkSuQmCC';
+  const got = social._test.decodeImageDataUrl('data:image/png;base64,' + pngB64);
+  assert.equal(got.ext, 'png');
+  assert.equal(got.width, 20);
+  assert.equal(got.height, 20);
+
+  assert.throws(() => social._test.decodeImageDataUrl('data:text/plain;base64,aGVsbG8='), /không hợp lệ/i);
+  assert.throws(() => social._test.decodeImageDataUrl('data:image/png;base64,'), /không hợp lệ|bị rỗng/i);
+  assert.throws(() => social._test.decodeImageDataUrl('data:image/png;base64,aGVsbG8='), /JPEG|PNG|WebP/i);
 });

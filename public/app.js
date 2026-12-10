@@ -634,15 +634,22 @@ async function selectProject(id) {
   const st = S.p.stage || 1;
   S.stage = (!S.cfg?.removeLogoEnabled && st >= 4) ? 3 : st; // tắt Bước 4 thì mở dự án vẫn dừng ở Bước 3
   S.socialTab = !step0Done(S.p); // chưa xong Bước 0 thì mở Bước 0 trước
-  // Khôi phục link đã dán cho dự án này
-  S.social = { platform: S.p.social?.platform || 'instagram', sessionId: '', items: [], url: S.p.social?.url || '' };
+  // Khôi phục link đã dán cho dự án này (ảnh + video)
+  const soc = S.p.social || {};
+  S.social = {
+    platform: soc.platform || 'instagram', sessionId: '', items: [], url: soc.url || '',
+    videoMode: !!soc.videoMode,
+    videoPlatform: soc.videoPlatform || 'instagram',
+    videoUrl: soc.videoUrl || '',
+    videoSessionId: '', video: null, captures: [], videoBusy: false,
+  };
   S.lastGo = S.p.autoGo?.at;
   localStorage.setItem('lastProject', id); renderSidebar(); renderMain();
 }
 
 // ---------- khung chính ----------
 const STEPS = [
-  { n: 0, t: 'Lấy ảnh từ link', tip: 'Bước 0: dán link bài đăng ảnh công khai TikTok / Instagram để lấy ảnh gốc' },
+  { n: 0, t: 'Ảnh / video từ link', tip: 'Bước 0: dán link bài đăng ảnh hoặc video công khai TikTok / Instagram để lấy ảnh gốc' },
   { n: 1, t: 'Tách trang phục', tip: 'Bước 1: tách trang phục khỏi người, đặt trên nền trắng' },
   { n: 2, t: 'Ghép KOC', tip: 'Bước 2: cho KOC mặc trang phục đã tách' },
   { n: 3, t: 'Ghép cảnh thật', tip: 'Bước 3: ghép KOC vào nhiều cảnh người thật cùng lúc' },
@@ -1033,28 +1040,68 @@ function buildCtl() {
 // Bước 0 là một tab riêng trên thanh các bước: chỉ hiện panel lấy ảnh từ link.
 function buildSocialCtl() {
   $('#ctl').innerHTML = `<div class="sec step0sec">
-    <h3>Bước 0 — Lấy ảnh từ link</h3>
+    <h3>Bước 0 — Lấy ảnh / video từ link</h3>
     <div class="step0row">
-      <span class="hint">Dán link bài đăng ảnh công khai TikTok / Instagram. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào Bước 1.</span>
+      <span class="hint" id="step0Intro">Dán link bài đăng ảnh công khai TikTok / Instagram. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi thêm vào Bước 1.</span>
       <span class="grow"></span>
+      <label class="switch" data-tip="Bật để lấy video từ link Instagram/TikTok, tua và chụp cảnh làm ảnh cho Bước 1">
+        <input type="checkbox" id="socialVideoMode"><span class="track"><span class="knob"></span></span><span>Chế độ video</span>
+      </label>
       <button class="btn sm" id="socialSkip" type="button" data-tip="Bỏ qua Bước 0 nếu bạn đã có ảnh sẵn, chuyển sang Bước 1">Tôi có ảnh sẵn → Bước 1</button>
     </div>
-    <div class="social-form">
-      <div class="seg" id="socialPlatform" role="group" aria-label="Chọn nền tảng">
-        <button type="button" data-platform="instagram" class="on">Instagram</button>
-        <button type="button" data-platform="tiktok">TikTok</button>
+    <div id="socialImageWrap">
+      <div class="social-form">
+        <div class="seg" id="socialPlatform" role="group" aria-label="Chọn nền tảng">
+          <button type="button" data-platform="instagram" class="on">Instagram</button>
+          <button type="button" data-platform="tiktok">TikTok</button>
+        </div>
+        <input id="socialUrl" type="url" placeholder="https://www.instagram.com/p/…" autocomplete="off" spellcheck="false" aria-label="Link bài đăng ảnh">
+        <button class="btn primary" id="socialFetch" type="button">Lấy ảnh</button>
       </div>
-      <input id="socialUrl" type="url" placeholder="https://www.instagram.com/p/…" autocomplete="off" spellcheck="false" aria-label="Link bài đăng ảnh">
-      <button class="btn primary" id="socialFetch" type="button">Lấy ảnh</button>
+      <div class="hint" id="socialStatus" role="status" aria-live="polite">Dán link rồi bấm “Lấy ảnh”. Quá trình đọc trang có thể mất 10–30 giây.</div>
+      <div class="social-toolbar hidden" id="socialToolbar">
+        <span class="badge acc" id="socialCount"></span>
+      </div>
+      <div class="social-grid" id="socialGrid"></div>
+      <div class="social-acts hidden" id="socialActs">
+        <button class="btn primary" id="socialPickAll" type="button">Chọn tất cả</button>
+        <button class="btn outline" id="socialTo3" type="button">Đưa sang Bước 3</button>
+      </div>
     </div>
-    <div class="hint" id="socialStatus" role="status" aria-live="polite">Dán link rồi bấm “Lấy ảnh”. Quá trình đọc trang có thể mất 10–30 giây.</div>
-    <div class="social-toolbar hidden" id="socialToolbar">
-      <span class="badge acc" id="socialCount"></span>
-    </div>
-    <div class="social-grid" id="socialGrid"></div>
-    <div class="social-acts hidden" id="socialActs">
-      <button class="btn primary" id="socialPickAll" type="button">Chọn tất cả</button>
-      <button class="btn outline" id="socialTo3" type="button">Đưa sang Bước 3</button>
+    <div id="socialVideoWrap" class="hidden">
+      <div class="step0row">
+        <span class="hint">Dán link video / reel công khai TikTok hoặc Instagram. Video được tải về máy rồi phát ngay bên dưới để bạn tua và chụp cảnh.</span>
+      </div>
+      <div class="social-form">
+        <div class="seg" id="videoPlatform" role="group" aria-label="Chọn nền tảng video">
+          <button type="button" data-platform="instagram" class="on">Instagram</button>
+          <button type="button" data-platform="tiktok">TikTok</button>
+        </div>
+        <input id="videoUrl" type="url" placeholder="https://www.instagram.com/reel/…" autocomplete="off" spellcheck="false" aria-label="Link video Instagram hoặc TikTok">
+        <button class="btn primary" id="videoFetch" type="button">Lấy video</button>
+      </div>
+      <div class="hint" id="videoStatus" role="status" aria-live="polite">Dán link video rồi bấm “Lấy video”. Quá trình tải có thể mất 10–60 giây.</div>
+      <div class="video-stage hidden" id="videoStage">
+        <video id="socialVideo" playsinline controls preload="metadata"></video>
+        <div class="video-bar">
+          <button class="btn sm" id="videoBack" type="button" data-tip="Lùi lại 0,1 giây">◀ 0,1 giây</button>
+          <button class="btn primary" id="videoCapture" type="button" data-tip="Chụp đúng khung hình đang xem, tự tăng sáng và làm nét">Chụp cảnh này</button>
+          <button class="btn sm" id="videoFwd" type="button" data-tip="Tiến tới 0,1 giây">0,1 giây ▶</button>
+          <span class="hint" id="videoTime">0:00,0</span>
+        </div>
+        <div class="hint">Tua bằng thanh phát hoặc nút 0,1 giây. Ảnh chụp được tự tăng sáng, tăng nét trước khi thêm vào Bước 1.</div>
+      </div>
+      <div class="video-caps hidden" id="videoCapsWrap">
+        <div class="social-toolbar">
+          <span class="badge acc" id="videoCapCount"></span>
+          <span class="grow"></span>
+          <button class="btn ghost sm" id="videoClearCaps" type="button" data-tip="Xoá các ảnh chụp chưa chọn, giữ nguyên video đang xem">Xoá hết ảnh chụp</button>
+        </div>
+        <div class="social-grid" id="videoCapsGrid"></div>
+        <div class="social-acts" id="videoCapsActs">
+          <button class="btn primary" id="videoPickAll" type="button">Chọn tất cả</button>
+        </div>
+      </div>
     </div>
   </div>`;
   socialCtl();
@@ -1862,15 +1909,138 @@ async function kocDialog(selectMode) {
   };
 }
 
-// ---------- Bước 0: lấy ảnh từ link TikTok / Instagram ----------
+// ---------- Bước 0: lấy ảnh / video từ link TikTok / Instagram ----------
+function fmtVideoTime(t) {
+  const sec = Math.max(0, Number(t) || 0);
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  const d = Math.floor((sec * 10) % 10);
+  return `${m}:${String(s).padStart(2, '0')},${d}`;
+}
+
+// Chờ đúng khung hình đang hiển thị (sau khi tua) rồi mới chụp, tránh ảnh đen/ảnh cũ.
+function waitForVideoFrame(video) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    let timer = null;
+    let frameId = null;
+    const finish = (err) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      video.removeEventListener('seeked', onReady);
+      video.removeEventListener('loadeddata', onReady);
+      if (frameId !== null && typeof video.cancelVideoFrameCallback === 'function') {
+        try { video.cancelVideoFrameCallback(frameId); } catch (_) {}
+      }
+      if (err) reject(err); else resolve();
+    };
+    const onReady = () => finish();
+    timer = setTimeout(() => {
+      if (video.readyState >= 2) finish();
+      else finish(new Error('Video chưa sẵn sàng để chụp. Đợi video tải xong rồi thử lại.'));
+    }, 1800);
+    if (video.readyState >= 2 && !video.seeking) {
+      if (typeof video.requestVideoFrameCallback === 'function') {
+        try { frameId = video.requestVideoFrameCallback(() => finish()); }
+        catch (_) { setTimeout(() => finish(), 30); }
+      } else setTimeout(() => finish(), 30);
+      return;
+    }
+    video.addEventListener('seeked', onReady, { once: true });
+    video.addEventListener('loadeddata', onReady, { once: true });
+  });
+}
+
+// Làm nét nhẹ bằng mặt nạ unsharp 3×3 (chỉ tác động vùng sáng, không đổi màu nền).
+function sharpenCanvasInPlace(ctx, w, h) {
+  if (w * h > 6_500_000) return;
+  const img = ctx.getImageData(0, 0, w, h);
+  const src = img.data;
+  const out = new Uint8ClampedArray(src.length);
+  const a = 0.12;
+  const center = 1 + 4 * a;
+  const nb = -a;
+  for (let y = 0; y < h; y++) {
+    const row = y * w;
+    for (let x = 0; x < w; x++) {
+      const p = (row + x) * 4;
+      const up = y > 0 ? p - w * 4 : p;
+      const down = y < h - 1 ? p + w * 4 : p;
+      const left = x > 0 ? p - 4 : p;
+      const right = x < w - 1 ? p + 4 : p;
+      out[p] = center * src[p] + nb * (src[up] + src[down] + src[left] + src[right]);
+      out[p + 1] = center * src[p + 1] + nb * (src[up + 1] + src[down + 1] + src[left + 1] + src[right + 1]);
+      out[p + 2] = center * src[p + 2] + nb * (src[up + 2] + src[down + 2] + src[left + 2] + src[right + 2]);
+      out[p + 3] = src[p + 3];
+    }
+  }
+  img.data.set(out);
+  ctx.putImageData(img, 0, 0);
+}
+
+// Chụp khung hình hiện tại + tự tăng sáng/tương phản và làm nét. Giới hạn cạnh dài 2048px.
+async function captureEnhancedFrame(video) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !vh) throw new Error('Video chưa có khung hình để chụp. Đợi video tải xong rồi thử lại.');
+  const scale = Math.min(1, 2048 / Math.max(vw, vh));
+  const w = Math.max(1, Math.round(vw * scale));
+  const h = Math.max(1, Math.round(vh * scale));
+
+  // Ước lượng độ sáng trung bình trên ảnh thu nhỏ để bù sáng vừa đủ (không làm cháy ảnh sáng).
+  let avg = 112;
+  try {
+    const probe = document.createElement('canvas');
+    probe.width = 64;
+    probe.height = Math.max(1, Math.round((64 * h) / w));
+    const pctx = probe.getContext('2d', { willReadFrequently: true });
+    pctx.drawImage(video, 0, 0, probe.width, probe.height);
+    const d = pctx.getImageData(0, 0, probe.width, probe.height).data;
+    let sum = 0, n = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      sum += 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+      n++;
+    }
+    if (n) avg = sum / n;
+  } catch (_) {}
+  const bright = Math.min(1.55, Math.max(1.0, 1 + (Math.max(0, 132 - avg) / 255) * 1.5));
+  const contrast = avg < 90 ? 1.12 : 1.05;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.filter = `brightness(${bright.toFixed(3)}) contrast(${contrast.toFixed(3)}) saturate(1.05)`;
+  ctx.drawImage(video, 0, 0, w, h);
+  ctx.filter = 'none';
+  try { sharpenCanvasInPlace(ctx, w, h); } catch (_) {}
+  return canvas.toDataURL('image/jpeg', 0.94);
+}
+
 function socialCtl() {
-  S.social = S.social || { platform: S.p?.social?.platform || 'instagram', sessionId: '', items: [], url: S.p?.social?.url || '' };
+  S.social = S.social || {};
   const state = S.social;
   if (!state.url && S.p?.social?.url) state.url = S.p.social.url;
   if (!state.platform) state.platform = S.p?.social?.platform || 'instagram';
+  state.sessionId = state.sessionId || '';
+  state.items = Array.isArray(state.items) ? state.items : [];
+  if (typeof state.videoMode !== 'boolean') state.videoMode = !!S.p?.social?.videoMode;
+  state.videoPlatform = state.videoPlatform || S.p?.social?.videoPlatform || 'instagram';
+  if (typeof state.videoUrl !== 'string') state.videoUrl = S.p?.social?.videoUrl || '';
+  state.videoSessionId = state.videoSessionId || '';
+  state.captures = Array.isArray(state.captures) ? state.captures : [];
   const saveSocialLink = (patch = {}) => {
     if (!S.p) return;
-    const body = { social: { url: state.url || '', platform: state.platform, ...(patch || {}) } };
+    const body = {
+      social: {
+        url: state.url || '',
+        platform: state.platform,
+        videoMode: !!state.videoMode,
+        videoUrl: state.videoUrl || '',
+        videoPlatform: state.videoPlatform || 'instagram',
+        ...(patch || {}),
+      },
+    };
     api('PATCH', `/api/projects/${S.p.id}`, body).then((r) => { if (r && r.id) S.p = r; }).catch(() => {});
   };
   const setStatus = (text, kind = '') => {
@@ -1980,6 +2150,163 @@ function socialCtl() {
       btn.disabled = false;
     }
   };
+  // ----- chế độ video: tải video, tua, chụp cảnh -----
+  const videoSetStatus = (text, kind = '') => {
+    const el = document.getElementById('videoStatus');
+    if (!el) return;
+    el.textContent = text;
+    el.className = 'hint' + (kind ? ' ' + kind : '');
+  };
+  const setVideoPlatform = (v, persist = true) => {
+    state.videoPlatform = v === 'tiktok' ? 'tiktok' : 'instagram';
+    document.querySelectorAll('#videoPlatform button').forEach((b) => b.classList.toggle('on', b.dataset.platform === state.videoPlatform));
+    const input = document.getElementById('videoUrl');
+    if (input) input.placeholder = state.videoPlatform === 'instagram' ? 'https://www.instagram.com/reel/…' : 'https://www.tiktok.com/@…/video/…';
+    if (persist) saveSocialLink();
+  };
+  const applyMode = () => {
+    const img = document.getElementById('socialImageWrap');
+    const vid = document.getElementById('socialVideoWrap');
+    if (img) img.classList.toggle('hidden', !!state.videoMode);
+    if (vid) vid.classList.toggle('hidden', !state.videoMode);
+    const cb = document.getElementById('socialVideoMode');
+    if (cb) cb.checked = !!state.videoMode;
+    if (!state.videoMode) { const v = document.getElementById('socialVideo'); if (v) v.pause(); }
+  };
+  const player = () => document.getElementById('socialVideo');
+  const updateVideoTime = () => {
+    const v = player();
+    const el = document.getElementById('videoTime');
+    if (!el) return;
+    el.textContent = v ? `${fmtVideoTime(v.currentTime)} / ${fmtVideoTime(v.duration || 0)}` : '0:00,0';
+  };
+  const bindPlayer = () => {
+    const v = player();
+    if (!v || v.dataset.bound === '1') return;
+    v.dataset.bound = '1';
+    v.addEventListener('timeupdate', updateVideoTime);
+    v.addEventListener('loadedmetadata', () => {
+      if (state.video) {
+        state.video.width = v.videoWidth || state.video.width;
+        state.video.height = v.videoHeight || state.video.height;
+      }
+      const stage = document.getElementById('videoStage');
+      if (stage) stage.classList.remove('hidden');
+      updateVideoTime();
+    });
+    v.addEventListener('error', () => {
+      if (v.getAttribute('src')) videoSetStatus('Không phát được video này. Hãy thử tải lại hoặc dùng link khác.', 'err');
+    });
+  };
+  const setPlayer = (src) => {
+    const v = player();
+    const stage = document.getElementById('videoStage');
+    if (!v || !stage) return;
+    stage.classList.remove('hidden');
+    if (v.getAttribute('src') !== src) {
+      v.src = src;
+      v.load();
+    }
+  };
+  const resetPlayer = () => {
+    const v = player();
+    if (v) { v.pause(); v.removeAttribute('src'); v.load(); }
+    const stage = document.getElementById('videoStage');
+    if (stage) stage.classList.add('hidden');
+    updateVideoTime();
+  };
+  const renderCaps = () => {
+    const wrap = document.getElementById('videoCapsWrap');
+    const grid = document.getElementById('videoCapsGrid');
+    const count = document.getElementById('videoCapCount');
+    if (!wrap || !grid) return;
+    const n = state.captures.length;
+    wrap.classList.toggle('hidden', n === 0);
+    if (count) count.textContent = `${n} cảnh đã chụp`;
+    if (!n) { grid.innerHTML = ''; return; }
+    grid.innerHTML = state.captures.map((cap, i) => {
+      const dim = cap.width && cap.height ? `<span class="social-dim">${cap.width}×${cap.height} · ${fmtVideoTime(cap.time || 0)}</span>` : '';
+      return `<div class="social-card${cap.imported ? ' imported' : ''}">
+        <div class="social-shot"><img src="${esc(cap.url)}" data-zoom="${esc(cap.url)}" loading="lazy" decoding="async" alt="Cảnh chụp ${i + 1}"><span class="social-no">${i + 1}</span></div>
+        ${dim}
+        <button class="btn sm ${cap.imported ? '' : 'primary'}" type="button" data-cap-pick="${esc(cap.name)}" ${cap.imported || cap.busy ? 'disabled' : ''}>${cap.imported ? `${I.check} Đã thêm` : cap.busy ? 'Đang thêm…' : 'Chọn cảnh này'}</button>
+      </div>`;
+    }).join('');
+    grid.querySelectorAll('[data-cap-pick]').forEach((b) => {
+      b.onclick = () => importCaptures([b.dataset.capPick]);
+    });
+  };
+  const importCaptures = async (names) => {
+    const todo = [...new Set(names)].filter((n) => {
+      const c = state.captures.find((x) => x.name === n);
+      return c && !c.imported && !c.busy;
+    });
+    if (!todo.length) return;
+    todo.forEach((n) => { const c = state.captures.find((x) => x.name === n); if (c) c.busy = true; });
+    renderCaps();
+    videoSetStatus(`Đang thêm ${todo.length} cảnh vào Bước 1…`);
+    try {
+      const r = await api('POST', `/api/projects/${S.p.id}/social/captures/import`, { names: todo });
+      const ok = new Set(r.names || []);
+      for (const c of state.captures) {
+        if (ok.has(c.name)) { c.imported = true; c.busy = false; }
+        else if (todo.includes(c.name)) c.busy = false;
+      }
+      if (r.project) S.p = r.project;
+      await api('POST', `/api/projects/${S.p.id}/social/cleanup`).catch(() => {});
+      S.p = await api('PATCH', `/api/projects/${S.p.id}`, {
+        social: {
+          url: state.url || '', platform: state.platform,
+          videoMode: true, videoUrl: state.videoUrl || '', videoPlatform: state.videoPlatform, done: true,
+        },
+        stage: 1,
+      });
+      // Ảnh đã nằm trong dự án; thư mục tạm video/captures đã xoá nên bỏ lưới cũ.
+      state.captures = []; state.video = null; state.videoSessionId = '';
+      S.stage = 1; S.socialTab = false;
+      renderMain();
+      toast(`Đã thêm ${r.added?.length || 0} cảnh chụp vào Bước 1.`, 'ok');
+    } catch (er) {
+      todo.forEach((n) => { const c = state.captures.find((x) => x.name === n); if (c) c.busy = false; });
+      renderCaps();
+      videoSetStatus(er.message, 'err');
+      fail(er);
+    }
+  };
+  const doVideoFetch = async () => {
+    const input = document.getElementById('videoUrl');
+    const url = (input?.value || '').trim();
+    state.videoUrl = url;
+    if (!url) { videoSetStatus('Dán link video trước đã.', 'warn'); return; }
+    saveSocialLink();
+    const btn = document.getElementById('videoFetch');
+    if (btn) btn.disabled = true;
+    state.videoSessionId = ''; state.video = null; state.captures = [];
+    resetPlayer();
+    renderCaps();
+    videoSetStatus('Đang mở link và tải video… Có thể mất 10–60 giây.');
+    try {
+      const r = await api('POST', `/api/projects/${S.p.id}/social/video`, { platform: state.videoPlatform, url });
+      state.videoSessionId = r.sessionId;
+      state.video = { url: r.url, width: r.width || 0, height: r.height || 0 };
+      bindPlayer();
+      setPlayer(r.url);
+      videoSetStatus('Đã tải video. Tua tới cảnh muốn lấy rồi bấm “Chụp cảnh này”.', 'ok');
+    } catch (er) {
+      videoSetStatus(er.message, 'err');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  };
+  const seekVideoBy = (delta) => {
+    const v = player();
+    if (!v) return;
+    v.pause();
+    const end = Number.isFinite(v.duration) ? v.duration : v.currentTime + Math.abs(delta);
+    v.currentTime = Math.max(0, Math.min(end, (v.currentTime || 0) + delta));
+    updateVideoTime();
+  };
+
   document.querySelectorAll('#socialPlatform button').forEach((b) => {
     b.onclick = () => setPlatform(b.dataset.platform);
   });
@@ -2025,12 +2352,84 @@ function socialCtl() {
       toast('Đã sang Bước 1.', 'ok');
     } catch (er) { fail(er); }
   };
+
+  const modeCb = document.getElementById('socialVideoMode');
+  if (modeCb) modeCb.onchange = () => {
+    state.videoMode = !!modeCb.checked;
+    applyMode();
+    saveSocialLink();
+  };
+  document.querySelectorAll('#videoPlatform button').forEach((b) => {
+    b.onclick = () => setVideoPlatform(b.dataset.platform);
+  });
+  const videoFetchBtn = document.getElementById('videoFetch');
+  if (videoFetchBtn) videoFetchBtn.onclick = doVideoFetch;
+  const videoUrlEl = document.getElementById('videoUrl');
+  if (videoUrlEl) {
+    videoUrlEl.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doVideoFetch(); } };
+    let tmr = null;
+    videoUrlEl.oninput = (e) => {
+      const v = e.target.value;
+      state.videoUrl = v.trim();
+      if (/instagram\.com/i.test(v)) setVideoPlatform('instagram', false);
+      else if (/tiktok\.com/i.test(v)) setVideoPlatform('tiktok', false);
+      clearTimeout(tmr);
+      tmr = setTimeout(() => saveSocialLink(), 500);
+    };
+  }
+  const capBtn = document.getElementById('videoCapture');
+  if (capBtn) capBtn.onclick = async () => {
+    const v = player();
+    if (!v || !v.videoWidth) { videoSetStatus('Video chưa sẵn sàng. Đợi video tải xong rồi chụp.', 'warn'); return; }
+    if (state.captures.length >= 40) { videoSetStatus('Đã đủ 40 cảnh chụp. Hãy chọn bớt hoặc xoá bớt rồi chụp tiếp.', 'warn'); return; }
+    capBtn.disabled = true;
+    const at = v.currentTime || 0;
+    try {
+      await waitForVideoFrame(v);
+      const dataUrl = await captureEnhancedFrame(v);
+      videoSetStatus('Đang lưu cảnh chụp…');
+      const r = await api('POST', `/api/projects/${S.p.id}/social/capture`, { dataUrl });
+      state.captures.push({ name: r.name, url: r.url, width: r.width, height: r.height, time: at, imported: false, busy: false });
+      renderCaps();
+      videoSetStatus(`Đã chụp cảnh ${state.captures.length} tại ${fmtVideoTime(at)}. Bấm “Chọn cảnh này” để đưa sang Bước 1.`, 'ok');
+    } catch (er) {
+      videoSetStatus(er.message, 'err');
+    } finally {
+      capBtn.disabled = false;
+    }
+  };
+  const backBtn = document.getElementById('videoBack');
+  if (backBtn) backBtn.onclick = () => seekVideoBy(-0.1);
+  const fwdBtn = document.getElementById('videoFwd');
+  if (fwdBtn) fwdBtn.onclick = () => seekVideoBy(0.1);
+  const clearCapsBtn = document.getElementById('videoClearCaps');
+  if (clearCapsBtn) clearCapsBtn.onclick = async () => {
+    if (!state.captures.length) return;
+    if (!confirm('Xoá tất cả ảnh chụp chưa chọn? Video đang xem vẫn giữ nguyên.')) return;
+    try {
+      await api('POST', `/api/projects/${S.p.id}/social/captures/clear`).catch(() => {});
+      state.captures = [];
+      renderCaps();
+      videoSetStatus('Đã xoá ảnh chụp. Video vẫn giữ nguyên để bạn chụp lại.', 'ok');
+    } catch (er) { videoSetStatus(er.message, 'err'); }
+  };
+  const pickAllCaps = document.getElementById('videoPickAll');
+  if (pickAllCaps) pickAllCaps.onclick = () => importCaptures(state.captures.filter((c) => !c.imported).map((c) => c.name));
+
   // Khôi phục trạng thái đã có (nếu vừa refresh xong) để không mất lưới ảnh đã đọc.
   setPlatform(state.platform, false);
   const urlInput = document.getElementById('socialUrl');
   if (urlInput && state.url) urlInput.value = state.url;
+  setVideoPlatform(state.videoPlatform, false);
+  const videoInput = document.getElementById('videoUrl');
+  if (videoInput && state.videoUrl) videoInput.value = state.videoUrl;
+  bindPlayer();
   renderGrid();
+  renderCaps();
+  if (state.video?.url) setPlayer(state.video.url);
+  applyMode();
   if (state.items.length) setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” dưới từng ảnh, hoặc “Chọn tất cả”.`, 'ok');
+  if (state.captures.length) videoSetStatus(`Đang có ${state.captures.length} cảnh chụp. Bấm “Chọn cảnh này” để đưa sang Bước 1.`, 'ok');
 }
 
 // ---------- cài đặt ----------

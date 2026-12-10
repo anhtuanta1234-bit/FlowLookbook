@@ -341,7 +341,7 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 .step0sec .step0row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .step0row .hint{flex:1;min-width:180px}
 .social-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0 8px}
-.social-form #socialUrl{flex:1;min-width:240px}
+.social-form #socialUrl,.social-form #videoUrl{flex:1;min-width:240px}
 #socialStatus.err{color:var(--err)}
 #socialStatus.ok{color:var(--ok)}
 .social-toolbar{display:flex;align-items:center;gap:8px;margin:10px 0 0;flex-wrap:wrap}
@@ -356,6 +356,23 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 .social-card .btn{margin:8px;align-self:stretch}
 .social-acts{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
 .social-acts .btn{flex:1;min-width:150px}
+
+/* Bước 0 — chế độ video: bật/tắt, khung phát, tua và chụp cảnh */
+.switch{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);cursor:pointer;user-select:none}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.switch .track{width:34px;height:19px;border-radius:99px;background:var(--line2);position:relative;transition:.15s;flex:none}
+.switch .knob{position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:50%;background:#fff;transition:.15s;box-shadow:var(--shadow-sm)}
+.switch input:checked + .track{background:var(--accent)}
+.switch input:checked + .track .knob{transform:translateX(15px)}
+.switch input:focus-visible + .track{outline:2px solid var(--accent);outline-offset:2px}
+#videoStatus.err{color:var(--err)}
+#videoStatus.ok{color:var(--ok)}
+#socialVideoWrap .step0row{margin-top:12px}
+.video-stage{margin-top:12px;border:1px solid var(--line);border-radius:14px;background:var(--bg2);padding:10px;display:flex;flex-direction:column;gap:10px}
+.video-stage video{width:auto;height:auto;max-width:100%;max-height:min(62vh,640px);border-radius:10px;background:#000;display:block;margin:0 auto}
+.video-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.video-bar #videoTime{margin-left:auto;font-variant-numeric:tabular-nums}
+.video-caps{margin-top:6px}
 @media(max-width:700px){.social-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));}}
 details.adv{margin-top:12px;border-top:1px solid var(--line);padding-top:9px}
 details.adv summary{cursor:pointer;color:var(--muted);font-size:12.5px;font-weight:600}
