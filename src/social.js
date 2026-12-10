@@ -651,6 +651,45 @@ function collectTikTokPosts(node, out, depth = 0) {
   }
 }
 
+async function tiktokFallback(url) {
+  // Dự phòng công khai (không cần đăng nhập): dùng khi TikTok ẩn URL video trong HTML/DOM.
+  const api = 'https://www.tikwm.com/api/?url=' + encodeURIComponent(url) + '&hd=1';
+  const res = await fetch(api, {
+    signal: AbortSignal.timeout(30000),
+    headers: {
+      'Accept': 'application/json, text/plain, */*',
+      'User-Agent': USER_AGENT,
+    },
+  });
+  if (!res.ok) throw new Error('Dịch vụ đọc TikTok tạm lỗi (HTTP ' + res.status + ').');
+  const j = await res.json().catch(() => null);
+  if (!j || j.code !== 0 || !j.data) {
+    const msg = (j && (j.msg || j.message)) ? String(j.msg || j.message) : 'không có dữ liệu';
+    throw new Error('Không đọc được dữ liệu TikTok: ' + msg);
+  }
+  const d = j.data;
+  const images = [];
+  if (Array.isArray(d.images)) {
+    for (const img of d.images) {
+      if (typeof img === 'string' && img) images.push({ url: img, width: 0, height: 0 });
+    }
+  }
+  const video = [];
+  const pushVideo = (u, w, h) => {
+    if (typeof u === 'string' && /^https?:\/\//i.test(u)) video.push({ url: u, width: Number(w) || 0, height: Number(h) || 0, bitrate: 0 });
+  };
+  // Ưu tiên bản HD không watermark.
+  pushVideo(d.hdplay, d.width || d.video?.width, d.height || d.video?.height);
+  pushVideo(d.play, d.width || d.video?.width, d.height || d.video?.height);
+  pushVideo(d.wmplay, d.width || d.video?.width, d.height || d.video?.height);
+  return {
+    images: normalizeImages(images, 'tiktok'),
+    video: normalizeVideoCandidates(video),
+    isVideo: video.length > 0 && !images.length,
+    status: 0,
+  };
+}
+
 async function tiktokDirect(url) {
   const res = await fetch(url, {
     redirect: 'follow',
@@ -738,6 +777,17 @@ async function extractRun(platform, url) {
       // Lỗi nghiệp vụ ở trên thì báo luôn; lỗi mạng thì thử bằng tab Chrome.
       if (/Link này là video|Không tìm thấy bài đăng/.test(e.message)) throw e;
     }
+    // Dự phòng công khai (không cần đăng nhập).
+    try {
+      const fb = await tiktokFallback(url);
+      if (fb.images.length) return fb.images;
+      if (fb.isVideo) {
+        throw new Error('Link này là video. Hiện chỉ hỗ trợ bài đăng ảnh (photo post) trên TikTok.');
+      }
+    } catch (e) {
+      if (/Link này là video/.test(e.message)) throw e;
+      // Bỏ qua, thử browser path.
+    }
   }
 
   const page = await chrome.flow.newBackgroundPage();
@@ -766,6 +816,17 @@ async function extractRun(platform, url) {
       images = await instagramImagesFromPage(page, finalUrl, captured);
     }
 
+    if (!images.length && platform === 'tiktok') {
+      try {
+        const fb = await tiktokFallback(url);
+        if (fb.images.length) images = fb.images;
+        if (!images.length && fb.isVideo) {
+          throw new Error('Link này là video. Hiện chỉ hỗ trợ bài đăng ảnh (photo post) trên TikTok.');
+        }
+      } catch (e) {
+        if (/Link này là video/.test(e.message)) throw e;
+      }
+    }
     if (!images.length) {
       if (platform === 'instagram') {
         const loginWall = await page.evaluate(() => {
@@ -810,7 +871,18 @@ async function extractVideoRun(platform, url) {
       }
     } catch (e) {
       if (/Link này là bài đăng ảnh|Không tìm thấy video/.test(e.message)) throw e;
-      // Lỗi mạng/cấu trúc lạ ⇒ thử đọc bằng tab Chrome.
+      // Lỗi mạng/cấu trúc lạ ⇒ thử cách khác.
+    }
+    // Dự phòng công khai (không cần đăng nhập): khi HTML không có URL video.
+    try {
+      const fb = await tiktokFallback(url);
+      if (fb.video.length) return { candidates: fb.video, duration: 0 };
+      if (fb.images.length) {
+        throw new Error('Link này là bài đăng ảnh, không phải video. Tắt “Chế độ video” để lấy ảnh.');
+      }
+    } catch (e) {
+      if (/Link này là bài đăng ảnh/.test(e.message)) throw e;
+      // Bỏ qua, thử browser path.
     }
   }
 
@@ -840,6 +912,17 @@ async function extractVideoRun(platform, url) {
       list = await instagramVideoFromPage(page, finalUrl);
     }
     list = normalizeVideoCandidates([...(Array.isArray(list) ? list : []), ...captured]);
+    if (!list.length && platform === 'tiktok') {
+      try {
+        const fb = await tiktokFallback(url);
+        if (fb.video.length) list = fb.video;
+        if (!list.length && fb.images.length) {
+          throw new Error('Link này là bài đăng ảnh, không phải video. Tắt “Chế độ video” để lấy ảnh.');
+        }
+      } catch (e) {
+        if (/Link này là bài đăng ảnh/.test(e.message)) throw e;
+      }
+    }
     if (!list.length) {
       if (platform === 'instagram') {
         const loginWall = await page.evaluate(() => {

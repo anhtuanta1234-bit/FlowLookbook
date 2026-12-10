@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.8.1 - 2026-12-10
+- Bước 0 (TikTok): sửa lỗi không lấy được video khi TikTok ẩn link tải trong trang; thêm dự phòng lấy video/ảnh TikTok công khai không cần đăng nhập.
+
 ## v1.7.10 - 2026-12-10
 - Bước 0 (video): thu nhỏ khung video nguồn; bên phải hiển thị lưới ảnh chụp cùng cỡ với phần lấy ảnh.
 - Bước 0 (video): ảnh chụp có nút chọn từng ảnh, **Chọn tất cả** và **Đưa sang Bước 3** giống luồng lấy ảnh.
