@@ -1,5 +1,5 @@
 {
-  "version": "1.8.1",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.8.1/Flow.Lookbook.Setup.1.8.1.exe",
-  "notes": "- Bước 0 (TikTok): sửa lỗi không lấy được video khi TikTok ẩn link tải trong trang; thêm dự phòng lấy video/ảnh TikTok công khai không cần đăng nhập."
+  "version": "1.8.2",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.8.2/Flow.Lookbook.Setup.1.8.2.exe",
+  "notes": "- Cài đặt: thêm **Thay đổi câu lệnh** cho Bước 1-2-3; lưu xong sẽ dùng làm câu lệnh mặc định cho sản phẩm mới.\n- Telegram: gửi album nhanh hơn (gửi song song các nhóm 10 ảnh), vẫn giữ tối đa 10 ảnh/album."
 }

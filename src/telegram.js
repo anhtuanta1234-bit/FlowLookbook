@@ -122,9 +122,8 @@ async function sendDocumentGroup({ token, chatId, files, caption, withCaption })
   }
 }
 
-// Gửi TOÀN BỘ ảnh của thư mục trong một lượt: gom thành các nhóm 10 ảnh (documents)
-// để Telegram hiển thị thành từng cụm dọc liền nhau. Chú thích nằm ở ảnh đầu nhóm đầu.
-// Nếu một nhóm bị từ chối, tự tách nhỏ nhóm đó để vẫn giữ dạng nhóm (không gửi lẻ ngay).
+// Gửi TOÀN BỘ ảnh của thư mục trong một lượt: gom thành các album 10 ảnh (documents).
+// Gửi các album song song để nhanh hơn; ảnh trong cùng album vẫn giữ đúng thứ tự.
 async function sendProjectImages({ token, chatId, files, caption, onProgress }) {
   if (!token || !chatId) throw new Error('Chưa nhập Bot Token / Chat ID Telegram trong Cài đặt.');
   if (!files.length) return { sent: 0, groups: 0 };
@@ -133,13 +132,11 @@ async function sendProjectImages({ token, chatId, files, caption, onProgress }) 
   const progress = () => {
     if (onProgress) { try { onProgress(sent, files.length); } catch (_) {} }
   };
-  for (let gi = 0; gi < groups.length; gi++) {
-    const group = groups[gi];
-    const withCaption = gi === 0;
-    await sendDocumentGroup({ token, chatId, files: group, caption, withCaption });
+  await Promise.all(groups.map(async (group, gi) => {
+    await sendDocumentGroup({ token, chatId, files: group, caption, withCaption: gi === 0 });
     sent += group.length;
     progress();
-  }
+  }));
   return { sent, groups: groups.length };
 }
 

@@ -2420,6 +2420,36 @@ function socialCtl() {
   if (state.captures.length) videoSetStatus(`Đang có ${state.captures.length} cảnh chụp. Bấm “Chọn cảnh này” để đưa sang Bước 1.`, 'ok');
 }
 
+async function openPromptTemplatesModal() {
+  const t = await api('GET', '/api/templates');
+  const stage = (n, key, label) => `
+    <label class="lbl" for="tpl${n}"><b>Bước ${n}</b> — ${esc(label)}</label>
+    <textarea id="tpl${n}" rows="6" spellcheck="false" style="width:100%;min-height:120px;resize:vertical">${esc(t?.[key]?.vi || '')}</textarea>`;
+  const m = modal(`<h3>Thay đổi câu lệnh mặc định</h3>
+    <div class="hint" style="margin:0 0 10px">3 câu lệnh này sẽ là <b>mặc định cho sản phẩm mới</b> (sản phẩm đã tạo giữ nguyên câu lệnh của nó).</div>
+    ${stage(1, 'stage1', 'Tách trang phục')}
+    ${stage(2, 'stage2', 'Ghép KOC mặc trang phục')}
+    ${stage(3, 'stage3', 'Ghép vào cảnh thật (dùng chung)')}
+    <div class="foot">
+      <button class="btn" id="tplCancel">Đóng</button>
+      <button class="btn primary" id="tplSave">Lưu câu lệnh</button>
+    </div>`, true);
+  $('#tplCancel').onclick = m.close;
+  $('#tplSave').onclick = async () => {
+    const next = {
+      ...t,
+      stage1: { ...(t.stage1 || {}), vi: $('#tpl1').value },
+      stage2: { ...(t.stage2 || {}), vi: $('#tpl2').value },
+      stage3: { ...(t.stage3 || {}), vi: $('#tpl3').value },
+    };
+    try {
+      await api('POST', '/api/templates', next);
+      m.close();
+      toast('Đã lưu câu lệnh mặc định cho 3 bước.', 'ok');
+    } catch (er) { fail(er); }
+  };
+}
+
 // ---------- cài đặt ----------
 // Cài đặt đang mở có ô nào sửa tay mà chưa bấm Lưu không? Dùng để xác nhận trước khi
 // hộp thoại cập nhật thay thế nội dung #modal (hai hộp thoại dùng chung một phần tử).
@@ -2485,6 +2515,10 @@ $('#btnSettings').onclick = async () => {
       <button class="btn ghost sm" id="cBackup" type="button" data-tip="Sao lưu toàn bộ dữ liệu (dự án + ảnh) vào thư mục backups trong data/">Sao lưu dữ liệu</button>
       <span class="hint" style="margin:0;align-self:center">${c.lastBackupAt ? 'Lần sao lưu gần nhất: ' + new Date(c.lastBackupAt).toLocaleString('vi-VN') : 'Chưa sao lưu lần nào.'}</span>
     </div>
+    <div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">
+      <button class="btn ghost sm" id="cPrompts" type="button" data-tip="Sửa câu lệnh mặc định cho Bước 1, 2, 3">Thay đổi câu lệnh…</button>
+      <span class="hint" style="margin:0">Câu lệnh mặc định cho sản phẩm mới.</span>
+    </div>
     <details class="adv"><summary>Nâng cao</summary>
       <label class="lbl" for="cChrome">Đường dẫn Chrome</label><input id="cChrome" style="width:100%" value="${esc(c.chromePath)}" placeholder="Để trống — tool tự tìm Chrome">
       <div class="hint">Tool điều khiển Flow bằng một cửa sổ Chrome riêng. Bình thường bạn <b>để trống</b>. Chỉ điền khi Chrome cài ở chỗ không mặc định, ví dụ <code>D:&#92;Chrome&#92;chrome.exe</code>.</div>
@@ -2511,6 +2545,9 @@ $('#btnSettings').onclick = async () => {
     try { await checkUpdate(true); } catch (er) { toast(friendlyUpdateError(er), 'err'); } finally { btn.disabled = false; btn.textContent = orig; }
   };
   $('#cBackup').onclick = async () => { const btn = $('#cBackup'); const orig = btn.textContent; btn.disabled = true; btn.textContent = 'Đang sao lưu…'; try { const r = await api('POST', '/api/backup'); toast('Đã sao lưu vào: ' + r.path, 'ok', { duration: 10000, action: { label: 'Mở thư mục sao lưu', title: 'Mở thư mục chứa các bản sao lưu', onClick: () => api('POST', '/api/backup/open') } }); } catch (er) { fail(er); } finally { btn.disabled = false; btn.textContent = orig; } };
+  $('#cPrompts').onclick = async () => {
+    try { await openPromptTemplatesModal(); } catch (er) { fail(er); }
+  };
 };
 
 // ---------- cập nhật ----------

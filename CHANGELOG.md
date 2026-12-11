@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.8.2 - 2026-12-11
+- Cài đặt: thêm **Thay đổi câu lệnh** cho Bước 1-2-3; lưu xong sẽ dùng làm câu lệnh mặc định cho sản phẩm mới.
+- Telegram: gửi album nhanh hơn (gửi song song các nhóm 10 ảnh), vẫn giữ tối đa 10 ảnh/album.
+
 ## v1.8.1 - 2026-12-10
 - Bước 0 (TikTok): sửa lỗi không lấy được video khi TikTok ẩn link tải trong trang; thêm dự phòng lấy video/ảnh TikTok công khai không cần đăng nhập.
 
