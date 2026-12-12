@@ -1105,10 +1105,9 @@ function buildSocialCtl() {
       </div>
       <div class="social-grid" id="socialGrid"></div>
       <div class="social-acts hidden" id="socialActs">
-        <button class="btn primary" id="socialPickAll" type="button">Chọn tất cả</button>
-        <button class="btn outline" id="socialTo1" type="button" data-tip="Đưa các ảnh đã bấm chọn vào khung ảnh đầu vào Bước 1">Đưa vào Bước 1</button>
-        <button class="btn outline" id="socialTo2" type="button" data-tip="Đưa các ảnh đã bấm chọn vào khung ảnh đầu vào Bước 2">Đưa vào Bước 2</button>
-        <button class="btn outline" id="socialTo3" type="button" data-tip="Đưa tất cả ảnh (bỏ qua các ảnh đã chọn) vào Bước 3">Đưa vào Bước 3</button>
+        <button class="btn outline" id="socialTo1" type="button" data-tip="Đưa các ảnh đã bấm chọn vào khung ảnh đầu vào Bước 1 rồi chuyển sang Bước 1">Đưa sang Bước 1</button>
+        <button class="btn outline" id="socialTo2" type="button" data-tip="Đưa các ảnh đã bấm chọn vào khung ảnh đầu vào Bước 2 rồi chuyển sang Bước 2">Đưa sang Bước 2</button>
+        <button class="btn outline" id="socialTo3" type="button" data-tip="Đưa tất cả ảnh lấy ở Bước 0 vào Bước 3 rồi chuyển sang Bước 3">Đưa sang Bước 3</button>
       </div>
     </div>
     <div id="socialVideoWrap" class="hidden">
@@ -1149,10 +1148,9 @@ function buildSocialCtl() {
             </div>
             <div class="social-grid" id="videoCapsGrid"></div>
             <div class="social-acts hidden" id="videoCapsActs">
-              <button class="btn primary" id="videoPickAll" type="button">Chọn tất cả</button>
-              <button class="btn outline" id="videoTo1" type="button" data-tip="Đưa các cảnh đã bấm chọn vào khung ảnh đầu vào Bước 1">Đưa vào Bước 1</button>
-              <button class="btn outline" id="videoTo2" type="button" data-tip="Đưa các cảnh đã bấm chọn vào khung ảnh đầu vào Bước 2">Đưa vào Bước 2</button>
-              <button class="btn outline" id="videoTo3" type="button" data-tip="Đưa tất cả cảnh chụp (bỏ qua các cảnh đã chọn) vào Bước 3">Đưa vào Bước 3</button>
+              <button class="btn outline" id="videoTo1" type="button" data-tip="Đưa các cảnh đã bấm chọn vào khung ảnh đầu vào Bước 1 rồi chuyển sang Bước 1">Đưa sang Bước 1</button>
+              <button class="btn outline" id="videoTo2" type="button" data-tip="Đưa các cảnh đã bấm chọn vào khung ảnh đầu vào Bước 2 rồi chuyển sang Bước 2">Đưa sang Bước 2</button>
+              <button class="btn outline" id="videoTo3" type="button" data-tip="Đưa tất cả cảnh chụp vào Bước 3 rồi chuyển sang Bước 3">Đưa sang Bước 3</button>
             </div>
           </div>
         </div>
@@ -1518,7 +1516,7 @@ function renderResults() {
     const finishArea = allSaved ? (p.cleaned
       ? '<span class="badge ok">Đã tải hết ảnh 2K, thư mục chỉ còn ảnh đã chọn</span>'
       : '<button class="btn sm primary" data-act="cleanall" data-tip="Xóa thư mục _tam của các dự án đã xong Bước 3, chỉ giữ ảnh 2K đã chọn">📥 Tải hết ảnh về & Dọn dẹp</button>') : '';
-    h += `<div class="rhead"><h3>Các cảnh người thật (${p.s3.scenes.length})</h3><button class="btn sm" data-act="addimg" data-group="scene" data-tip="Thêm ảnh cảnh người thật (chọn được nhiều ảnh một lúc)">${I.plus} Thêm cảnh</button><span class="hint">Kéo thả nhiều ảnh vào đây hoặc dán Ctrl+V</span>${finishArea}</div>`;
+    h += `<div class="rhead"><h3>Các cảnh người thật (${p.s3.scenes.length})</h3><button class="btn sm" data-act="addimg" data-group="scene" data-tip="Thêm ảnh cảnh người thật (chọn được nhiều ảnh một lúc)">${I.plus} Thêm cảnh</button>${p.s3.scenes.length ? `<button class="btn sm danger" data-act="rmscenesall" data-tip="Xóa hết tất cả cảnh người thật của Bước 3">Xóa tất cảnh</button>` : ''}<span class="hint">Kéo thả nhiều ảnh vào đây hoặc dán Ctrl+V</span>${finishArea}</div>`;
     h += p.s3.scenes.map(sceneHtml).join('') || `<div class="drop" data-act="addimg" data-group="scene" data-tip="Bấm để chọn ảnh, hoặc kéo thả / dán Ctrl+V" role="button" tabindex="0">Chưa có cảnh nào. Bấm hoặc kéo ảnh cảnh người thật vào đây (chọn được nhiều ảnh một lúc).</div>`;
   }
   // Cùng sản phẩm + cùng bước: chỉ cập nhật phần thay đổi (ảnh không tải lại, không nhấp nháy, giữ nguyên vị trí cuộn).
@@ -1647,6 +1645,15 @@ async function act(b) {
     if (g === 's2ex') await api('PATCH', `/api/projects/${p.id}`, { s2: { extras: p.s2.extras.filter((x) => x !== f) } });
     if (g === 's3ex') await api('PATCH', `/api/projects/${p.id}`, { s3: { extras: (p.s3.extras || []).filter((x) => x !== f) } });
     return;
+  }
+  if (a === 'rmscenesall') {
+    const n = (p.s3?.scenes || []).length;
+    if (!n) return;
+    if (!confirm(`Xóa tất cả ${n} cảnh người thật của Bước 3?\n\nẢnh cảnh sẽ bị xóa khỏi dự án. Ảnh đã chọn/tải 2K của các cảnh cũng bị bỏ theo cảnh.`)) return;
+    const r = await api('DELETE', `/api/projects/${p.id}/scenes`);
+    S.p = await api('GET', `/api/projects/${p.id}`).catch(() => S.p);
+    toast(`Đã xóa tất cả ${r.removed ?? n} cảnh thật.`, 'ok');
+    return refresh();
   }
   if (a === 'rmscene') {
     const sid = b.dataset.sid;
@@ -2053,12 +2060,6 @@ function socialCtl() {
   const STEP_LABEL = { s1: 'Bước 1', s2: 'Bước 2', s3: 'Bước 3' };
   const normalizeGot = (x) => { if (!x.got || typeof x.got !== 'object') x.got = { s1: !!x.imported, s2: false, s3: false }; return x.got; };
   const markGot = (x, t) => { normalizeGot(x); x.got[t] = true; x.imported = !!x.got.s1; x.sel = false; };
-  const syncPickAllLabels = () => {
-    const p1 = document.getElementById('socialPickAll');
-    if (p1) p1.textContent = state.items.length && state.items.every((x) => x.sel) ? 'Bỏ chọn tất cả' : 'Chọn tất cả';
-    const p2 = document.getElementById('videoPickAll');
-    if (p2) p2.textContent = state.captures.length && state.captures.every((x) => x.sel) ? 'Bỏ chọn tất cả' : 'Chọn tất cả';
-  };
   const saveSocialLink = (patch = {}) => {
     if (!S.p) return;
     const body = {
@@ -2093,17 +2094,12 @@ function socialCtl() {
     const imported = state.items.filter((x) => normalizeGot(x).s1).length;
     const count = document.getElementById('socialCount');
     if (count) count.textContent = `${state.items.length} ảnh${imported ? ` · đã thêm ${imported}` : ''}`;
-    const all = document.getElementById('socialAll');
-    if (all) {
-      all.disabled = !state.items.length;
-      all.textContent = state.items.length && state.items.every((x) => x.sel) ? 'Bỏ chọn tất cả' : 'Chọn tất cả';
-    }
   };
   const renderGrid = () => {
     const grid = document.getElementById('socialGrid');
     if (!grid) return;
     const acts = document.getElementById('socialActs');
-    // Hiện/ẩn 2 nút “Chọn tất cả” / “Đưa sang Bước 3” dựa trên dữ liệu
+    // Hiện/ẩn hàng nút Đưa sang Bước 1/2/3 dựa trên dữ liệu
     if (acts) {
       if (state.items.length === 0) {
         acts.classList.add('hidden');
@@ -2127,7 +2123,6 @@ function socialCtl() {
         if (it && !it.busy) { it.sel = !it.sel; renderGrid(); }
       };
     });
-    syncPickAllLabels();
     updateBar();
   };
   const importIndexes = async (list, target = 's1') => {
@@ -2149,12 +2144,17 @@ function socialCtl() {
       }
       if (r.project) { S.p = r.project; }
       const failed = r.failed || [];
-      // Đánh dấu Bước 0 đã xong và mở khoá tới bước đích, nhưng Ở LẠI Bước 0 để chọn tiếp ảnh khác cho Bước 1/2/3.
+      // Đánh dấu Bước 0 đã xong, mở khoá tới bước đích và TỰ CHUYỂN sang màn hình bước đó.
       const stageNum = t === 's2' ? 2 : t === 's3' ? 3 : 1;
       S.p = await api('PATCH', `/api/projects/${S.p.id}`, { social: { url: state.url || '', platform: state.platform, done: true }, stage: stageNum }).catch(() => S.p);
-      renderGrid();
-      setStatus(`Đã đưa ${r.added?.length || 0} ảnh vào ${STEP_LABEL[t]}. Chọn tiếp ảnh khác hoặc bấm nút Bước 1/2/3 ở trên.`, 'ok');
-      toast(`Đã đưa ${r.added?.length || 0} ảnh vào ${STEP_LABEL[t]}.`, failed.length ? 'warn' : 'ok');
+      if (r.added?.length) {
+        S.stage = stageNum; S.socialTab = false;
+        renderMain();
+        toast(`Đã đưa ${r.added.length} ảnh vào ${STEP_LABEL[t]} — đang ở ${STEP_LABEL[t]}.`, failed.length ? 'warn' : 'ok');
+      } else {
+        renderGrid();
+        toast(`Chưa đưa được ảnh nào vào ${STEP_LABEL[t]}.`, 'warn');
+      }
     } catch (er) {
       todo.forEach((i) => { const it = state.items.find((x) => x.index === i); if (it) it.busy = false; });
       setStatus(er.message, 'err');
@@ -2176,7 +2176,7 @@ function socialCtl() {
       const r = await api('POST', '/api/social/extract', { platform: state.platform, url });
       state.sessionId = r.sessionId;
       state.items = (r.images || []).map((x) => ({ index: x.index, width: x.width, height: x.height, imported: false, busy: false, got: { s1: false, s2: false, s3: false } }));
-      setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” ở từng ảnh (hoặc Chọn tất cả), rồi bấm Đưa vào Bước 1/2.`);
+      setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” ở từng ảnh, rồi bấm Đưa sang Bước 1/2; hoặc Đưa sang Bước 3 để đưa tất cả.`);
       renderGrid();
     } catch (er) {
       setStatus(er.message, 'err');
@@ -2287,7 +2287,6 @@ function socialCtl() {
         if (cap && !cap.busy) { cap.sel = !cap.sel; renderCaps(); }
       };
     });
-    syncPickAllLabels();
   };
   const importCaptures = async (names, target = 's1') => {
     const t = ['s1', 's2', 's3'].includes(target) ? target : 's1';
@@ -2308,7 +2307,7 @@ function socialCtl() {
         else if (todo.includes(c.name)) c.busy = false;
       }
       if (r.project) S.p = r.project;
-      // Đánh dấu xong Bước 0 + mở khoá tới bước đích, nhưng Ở LẠI Bước 0 để chụp/chọn tiếp cho Bước 1/2/3.
+      // Đánh dấu xong Bước 0, mở khoá tới bước đích và TỰ CHUYỂN sang màn hình bước đó.
       const stageNum = t === 's2' ? 2 : t === 's3' ? 3 : 1;
       S.p = await api('PATCH', `/api/projects/${S.p.id}`, {
         social: {
@@ -2317,9 +2316,14 @@ function socialCtl() {
         },
         stage: stageNum,
       }).catch(() => S.p);
-      renderCaps();
-      videoSetStatus(`Đã đưa ${r.added?.length || 0} cảnh vào ${stepLabel}. Chụp/chọn tiếp hoặc đổi đích Bước 1/2 ở hàng nút.`, 'ok');
-      toast(`Đã đưa ${r.added?.length || 0} cảnh chụp vào ${stepLabel}.`, 'ok');
+      if (r.added?.length) {
+        S.stage = stageNum; S.socialTab = false;
+        renderMain();
+        toast(`Đã đưa ${r.added.length} cảnh chụp vào ${stepLabel} — đang ở ${stepLabel}.`, 'ok');
+      } else {
+        renderCaps();
+        toast(`Chưa đưa được cảnh nào vào ${stepLabel}.`, 'warn');
+      }
     } catch (er) {
       todo.forEach((n) => { const c = state.captures.find((x) => x.name === n); if (c) c.busy = false; });
       renderCaps();
@@ -2379,13 +2383,6 @@ function socialCtl() {
       tmr = setTimeout(() => saveSocialLink(), 500);
     };
   }
-  // Chọn tất cả: chỉ đánh dấu chọn hết (hoặc bỏ chọn hết); đưa vào bước nào do nút Đưa vào Bước X quyết định.
-  const toggleSelectAll = (list, rerender) => {
-    if (!list.length) return;
-    const allSel = list.every((x) => x.sel);
-    list.forEach((x) => { x.sel = !allSel; });
-    rerender();
-  };
   const sendSelectedImages = (t) => {
     if (!state.items.some((x) => x.sel)) { toast(`Hãy bấm “Chọn ảnh này” ở từng ảnh trước, rồi bấm Đưa vào ${STEP_LABEL[t]}.`, 'warn'); return; }
     const todo = state.items.filter((x) => x.sel && !normalizeGot(x)[t]).map((x) => x.index);
@@ -2398,10 +2395,6 @@ function socialCtl() {
     if (!todo.length) { toast(`Các cảnh đã chọn đều đã ở ${STEP_LABEL[t]} rồi.`, 'ok'); return; }
     importCaptures(todo, t);
   };
-  const allBtn = document.getElementById('socialAll');
-  if (allBtn) allBtn.onclick = () => toggleSelectAll(state.items, renderGrid);
-  const pickAllBtn = document.getElementById('socialPickAll');
-  if (pickAllBtn) pickAllBtn.onclick = () => toggleSelectAll(state.items, renderGrid);
   const to1Btn = document.getElementById('socialTo1');
   if (to1Btn) to1Btn.onclick = () => sendSelectedImages('s1');
   const to2Btn = document.getElementById('socialTo2');
@@ -2416,9 +2409,11 @@ function socialCtl() {
       for (const it of state.items) if (ok.has(it.index)) markGot(it, 's3');
       if (r.project) S.p = r.project;
       S.p = await api('PATCH', `/api/projects/${S.p.id}`, { social: { url: state.url || '', platform: state.platform, done: true }, stage: 3 }).catch(() => S.p);
-      renderGrid();
-      setStatus(`Đã đưa ${r.added?.length || 0} ảnh vào Bước 3 (ảnh cảnh). Vẫn chọn tiếp ảnh để đưa vào Bước 1/2 được.`, 'ok');
-      toast(`Đã đưa ${r.added?.length || 0} ảnh vào Bước 3 (ảnh cảnh).`, 'ok');
+      if (r.added?.length) {
+        S.stage = 3; S.socialTab = false;
+        renderMain();
+        toast(`Đã đưa ${r.added.length} ảnh vào Bước 3 (ảnh cảnh) — đang ở Bước 3.`, 'ok');
+      } else renderGrid();
     } catch (er) { fail(er); }
   };
   const skipBtn = document.getElementById('socialSkip');
@@ -2492,8 +2487,6 @@ function socialCtl() {
       videoSetStatus('Đã xoá ảnh chụp. Video vẫn giữ nguyên để bạn chụp lại.', 'ok');
     } catch (er) { videoSetStatus(er.message, 'err'); }
   };
-  const pickAllCaps = document.getElementById('videoPickAll');
-  if (pickAllCaps) pickAllCaps.onclick = () => toggleSelectAll(state.captures, renderCaps);
   const capTo1Btn = document.getElementById('videoTo1');
   if (capTo1Btn) capTo1Btn.onclick = () => sendSelectedCaptures('s1');
   const capTo2Btn = document.getElementById('videoTo2');
@@ -2518,8 +2511,7 @@ function socialCtl() {
   if (state.video?.url) setPlayer(state.video.url);
   applyVideoFrameRatio();
   applyMode();
-  syncPickAllLabels();
-  if (state.items.length) setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” ở từng ảnh (hoặc Chọn tất cả), rồi bấm Đưa vào Bước 1/2.`, 'ok');
+  if (state.items.length) setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” ở từng ảnh, rồi bấm Đưa sang Bước 1/2.`, 'ok');
   if (state.captures.length) videoSetStatus(`Đang có ${state.captures.length} cảnh chụp. Bấm “Chọn cảnh này” để chọn, rồi bấm Đưa vào Bước 1/2 ở hàng nút.`, 'ok');
 }
 

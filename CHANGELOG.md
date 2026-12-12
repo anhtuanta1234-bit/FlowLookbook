@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+## v1.8.8 - 2026-12-12
+Bản cập nhật 1.8.8.
+
 ## v1.8.7 - 2026-12-12
 Bản cập nhật 1.8.7.
 
 ## v1.8.6 - 2026-12-12
-- Bước 0: đổi cách đưa ảnh — bấm vào từng ảnh/cảnh chụp chỉ **chọn** ảnh đó (không tự đưa vào bước nào); hàng nút gồm **Chọn tất cả** → **Đưa vào Bước 1** → **Đưa vào Bước 2** → **Đưa vào Bước 3**: hai nút đầu đưa các ảnh đã chọn vào khung đầu vào Bước 1/2, nút Bước 3 đưa tất cả. Bỏ thẻ B1/B2/B3 trên ảnh.
+- Bước 0: đổi cách đưa ảnh — bấm vào từng ảnh/cảnh chụp chỉ **chọn** ảnh đó (không tự đưa vào bước nào); bỏ nút **Chọn tất cả**. Hàng nút gồm **Đưa sang Bước 1** → **Đưa sang Bước 2** → **Đưa sang Bước 3**: hai nút đầu đưa các ảnh đã chọn vào khung đầu vào Bước 1/2, nút Bước 3 đưa tất cả ảnh lấy ở Bước 0. Bấm nút nào xong tool tự chuyển sang màn hình bước đó. Khung ảnh chụp từ video cũng có đủ 3 nút này với cùng cách hoạt động.
+- Bước 3: thêm nút **Xóa tất cảnh** để xóa hết các cảnh người thật cùng lúc (có hỏi xác nhận).
 
 ## v1.8.5 - 2026-12-12
 - Bước 1: ô chọn model Flow đặt ngay ở Bước 1; chọn một lần thì Bước 2–3 lên Flow đều dùng đúng model đó.

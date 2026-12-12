@@ -1094,6 +1094,41 @@ app.post('/api/projects/:id/scenes/:sid/multipick', async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+// Xóa TẤT CẢ cảnh thật của Bước 3 (nút "Xóa tất cảnh"): dừng việc đang chạy của mọi cảnh trước.
+app.delete('/api/projects/:id/scenes', async (req, res) => {
+  try {
+    const projectId = req.params.id;
+    const before = store.load(projectId);
+    if (!before) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+    const scenes = before.s3?.scenes || [];
+    for (const sc of scenes) {
+      bumpStopSceneEpoch(projectId, 3, sc.id);
+      cancelLogoScene(projectId, sc.id);
+    }
+    for (let i = queue.length - 1; i >= 0; i--) {
+      const j = queue[i];
+      if (j.projectId === projectId && j.stage === 3) queue.splice(i, 1);
+    }
+    const out = await writeLock.run(() => {
+      const p = store.load(projectId);
+      if (!p) return { code: 404 };
+      const removed = (p.s3?.scenes || []).length;
+      p.s3 = p.s3 || {};
+      p.s3.scenes = [];
+      p.s3.nextOrder = 1;
+      delete p.cleaned;
+      pushProject(p);
+      return { ok: true, removed };
+    });
+    if (out.code) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+    for (const sc of scenes) {
+      firefly.discardScene({ projectId, sceneId: sc.id }).catch(() => {});
+      releaseLogoJob(projectId, sc.id);
+    }
+    res.json(out);
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
 app.delete('/api/projects/:id/scenes/:sid', async (req, res) => {
   try {
     const projectId = req.params.id;
