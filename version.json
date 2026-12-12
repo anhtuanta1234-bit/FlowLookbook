@@ -1,5 +1,5 @@
 {
-  "version": "1.8.9",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.8.9/Flow.Lookbook.Setup.1.8.9.exe",
-  "notes": "- Tên dự án: thêm hình cây bút cạnh tên dự án — bấm vào để sửa tên (Enter để lưu, Esc để hủy)."
+  "version": "1.8.10",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.8.10/Flow.Lookbook.Setup.1.8.10.exe",
+  "notes": "- Tên dự án: chuyển hình cây bút vào danh sách dự án ở cột trái — bấm bút cạnh tên dự án sẽ hiện ô nhỏ sửa tên, bấm **Lưu** thì đổi tên."
 }

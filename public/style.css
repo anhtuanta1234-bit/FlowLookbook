@@ -143,11 +143,7 @@ textarea{width:100%;resize:vertical;line-height:1.55}
 
 /* ===== tiêu đề sản phẩm + các bước ===== */
 .phead{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex:none;flex-wrap:wrap}
-.pname-wrap{display:flex;align-items:center;gap:2px;min-width:0}
-.pname-edit{padding:4px 6px;flex:none}
-.pname-edit svg{width:14px;height:14px}
 .phead input.pname{font-size:17px;font-weight:700;background:transparent;border-color:transparent;padding:3px 8px;width:min(300px,100%);letter-spacing:-.01em}
-.phead input.pname.editing{border-color:var(--accent);background:var(--surface)}
 .phead input.pname:hover,.phead input.pname:focus{border-color:var(--line);background:var(--surface)}
 .steps{display:flex;gap:4px;background:var(--steps-bg);border:1px solid var(--head-line);padding:3px;border-radius:12px}
 .step{display:flex;align-items:center;gap:8px;padding:4px 12px;border-radius:9px;cursor:pointer;color:var(--step-idle-fg);background:var(--step-idle);transition:.15s;user-select:none}
@@ -743,7 +739,7 @@ b,strong{
   cursor:pointer;
 }
 .project-select:disabled{opacity:.4;cursor:not-allowed}
-.project-delete{
+.project-delete,.project-rename{
   display:grid;
   place-items:center;
   width:27px;
@@ -758,20 +754,21 @@ b,strong{
   cursor:pointer;
   transition:background .14s ease,color .14s ease,opacity .14s ease;
 }
-.project-delete svg{width:15px;height:15px}
+.project-delete svg,.project-rename svg{width:15px;height:15px}
+.project-rename:not(:disabled):hover{background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);opacity:1}
 .project-delete:not(:disabled):hover{
   background:color-mix(in srgb,var(--err) 11%,transparent);
   color:var(--err);
   opacity:1;
 }
 .project-delete:disabled{opacity:.32;cursor:not-allowed}
-.project-delete:focus-visible,.project-select:focus-visible{
+.project-delete:focus-visible,.project-rename:focus-visible,.project-select:focus-visible{
   outline:2px solid var(--accent-ring);
   outline-offset:2px;
 }
 .layout.rail .project-actions,
 .layout.rail .project-select,
-.layout.rail .project-delete{display:none}
+.layout.rail .project-delete,.layout.rail .project-rename{display:none}
 .layout.rail .pitem{gap:0}
 @media(max-width:620px){
   .project-actions{margin-right:8px;margin-left:8px;padding:7px}

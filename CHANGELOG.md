@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.8.10 - 2026-12-12
+- Tên dự án: chuyển hình cây bút vào danh sách dự án ở cột trái — bấm bút cạnh tên dự án sẽ hiện ô nhỏ sửa tên, bấm **Lưu** thì đổi tên.
+
 ## v1.8.9 - 2026-12-12
 - Tên dự án: thêm hình cây bút cạnh tên dự án — bấm vào để sửa tên (Enter để lưu, Esc để hủy).
 

@@ -548,6 +548,7 @@ function renderSidebar() {
       <input class="project-select" type="checkbox" data-pid="${p.id}" ${checked ? 'checked' : ''} aria-label="Chọn dự án ${esc(p.name)} để xóa" title="Chọn để xóa nhiều dự án cùng lúc">
       <div class="pav" aria-hidden="true"><span class="pav-letter">${esc((p.name.trim()[0] || '?').toUpperCase())}</span><span class="pav-name">${esc(shortProjectName(p.name))}</span></div>
       <div class="ptxt"><div class="nm">${esc(p.name)}</div><div class="sub">${projectSummary(p)}</div></div>
+      <button class="project-rename" type="button" data-pid="${p.id}" aria-label="Đổi tên dự án ${esc(p.name)}" title="Đổi tên dự án">${I.pencil}</button>
       <button class="project-delete" type="button" data-pid="${p.id}" aria-label="Xóa dự án ${esc(p.name)}" title="Xóa dự án ${esc(p.name)} (tự hủy việc đang chạy và đóng tab)">${I.trash}</button>
     </div>`;
   }).join('') || '<div class="hint" style="padding:12px">Chưa có sản phẩm nào.</div>');
@@ -610,7 +611,44 @@ $('#railAdd').onclick = () => {
   if (input) setTimeout(() => input.focus(), 0);
 };
 try { applyRail(localStorage.getItem('rail') === '1'); } catch (_) { applyRail(false); }
+// Đổi tên dự án bằng hình cây bút ngay trong danh sách: hiện ô nhỏ nhập tên, bấm Lưu (hoặc Enter) là đổi.
+function openRenameProject(pid) {
+  const proj = S.projects.find((x) => x.id === pid);
+  if (!proj) return;
+  const m = modal(`<h3>Đổi tên dự án</h3>
+    <label class="lbl" for="renameInput">Tên dự án</label>
+    <input id="renameInput" style="width:100%" value="${esc(proj.name)}" maxlength="80" spellcheck="false">
+    <div class="hint" style="margin-top:6px">Thư mục lưu ảnh 2K giữ nguyên: <code>${esc(proj.outputFolder || proj.name)}</code></div>
+    <div class="foot"><button class="btn" id="renameCancel">Huỷ</button><button class="btn primary" id="renameSave">Lưu</button></div>`, true);
+  const input = $('#renameInput');
+  input.focus(); input.select();
+  const save = async () => {
+    const name = input.value.trim();
+    if (!name) { toast('Tên dự án không được để trống.', 'err'); return; }
+    if (name === proj.name) { m.close(); return; }
+    if (duplicateName(name, pid)) { toast(`Tên sản phẩm "${name}" đã tồn tại. Vui lòng đặt tên khác.`, 'err'); return; }
+    try {
+      const r = await api('PATCH', `/api/projects/${pid}`, { name });
+      const updated = (r && r.id) ? r : { ...proj, name };
+      const i = S.projects.findIndex((x) => x.id === pid);
+      if (i >= 0) S.projects[i] = updated;
+      if (S.p?.id === pid) {
+        S.p = updated;
+        document.title = `${name} — Flow Lookbook`;
+        const pe = $('#pname'); if (pe) pe.value = name;
+      }
+      sidebarRenderSig = null; renderSidebar();
+      m.close();
+      toast(`Đã đổi tên dự án thành “${name}”.`, 'ok');
+    } catch (er) { fail(er); }
+  };
+  $('#renameCancel').onclick = m.close;
+  $('#renameSave').onclick = save;
+  input.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } };
+}
 $('#projectList').onclick = (e) => {
+  const ren = e.target.closest('.project-rename');
+  if (ren) { e.preventDefault(); e.stopPropagation(); openRenameProject(ren.dataset.pid); return; }
   if (e.target.closest('.project-select')) return;
   const del = e.target.closest('.project-delete');
   if (del) { e.preventDefault(); e.stopPropagation(); deleteProjects([del.dataset.pid]).catch(fail); return; }
@@ -707,30 +745,17 @@ function renderMain() {
   document.title = `${p.name} — Flow Lookbook`;
   $('#main').innerHTML = `
     <div class="phead">
-      <span class="pname-wrap"><input class="pname" id="pname" value="${esc(p.name)}" aria-label="Tên sản phẩm" readonly data-tip="Tên hiển thị của sản phẩm. Bấm hình cây bút bên cạnh để đổi tên. Thư mục lưu ảnh 2K: ${esc(p.outputFolder || p.name)} (giữ nguyên khi đổi tên để không mất liên kết ảnh)."><button class="btn ghost sm pname-edit" id="btnRenameProject" type="button" aria-label="Đổi tên sản phẩm" data-tip="Đổi tên sản phẩm">${I.pencil}</button></span>
+      <input class="pname" id="pname" value="${esc(p.name)}" aria-label="Tên sản phẩm" data-tip="Tên hiển thị của sản phẩm. Thư mục lưu ảnh 2K: ${esc(p.outputFolder || p.name)} (giữ nguyên khi đổi tên để không mất liên kết ảnh).">
       <div class="steps" id="steps" role="tablist" aria-label="Các bước"></div>
       <div class="grow"></div>
       <button class="btn sm" data-act="openout" data-tip="Mở thư mục chứa ảnh 2K của sản phẩm này">${I.folder} Mở thư mục kết quả</button>
     </div>
     <div class="ws${S.socialTab ? ' social-mode' : ''}"><section class="pane" id="ctl"></section><section class="pane" id="resPane"></section></div>`;
-  const pnameEl = $('#pname');
-  const endRename = () => { pnameEl.readOnly = true; pnameEl.classList.remove('editing'); };
-  $('#btnRenameProject').onclick = () => {
-    pnameEl.readOnly = false;
-    pnameEl.classList.add('editing');
-    pnameEl.focus();
-    pnameEl.select();
-  };
-  pnameEl.onkeydown = (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); pnameEl.blur(); }
-    else if (e.key === 'Escape') { pnameEl.value = p.name; pnameEl.blur(); }
-  };
-  pnameEl.onchange = async (e) => {
-    endRename();
+  $('#pname').onchange = async (e) => {
     const name = e.target.value.trim();
     if (!name || name === p.name) { e.target.value = p.name; return; }
     if (duplicateName(name, p.id)) { toast(`Tên sản phẩm "${name}" đã tồn tại. Vui lòng đặt tên khác.`, 'err'); e.target.value = p.name; return; }
-    try { await api('PATCH', `/api/projects/${p.id}`, { name }); p.name = name; if (S.p) S.p = p; document.title = `${name} — Flow Lookbook`; renderSidebar(); }
+    try { await api('PATCH', `/api/projects/${p.id}`, { name }); p.name = name; if (S.p) S.p = p; document.title = `${name} — Flow Lookbook`; sidebarRenderSig = null; renderSidebar(); }
     catch (er) { e.target.value = p.name; fail(er); }
   };
   buildCtl(); refresh();
