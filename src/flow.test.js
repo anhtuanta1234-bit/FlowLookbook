@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -111,6 +111,14 @@ test('waitProjectLocator: báo "ready" khi dự án mở được bình thườn
 test('waitProjectLocator: "timeout" khi không thấy cả hai', async () => {
   const page = { getByText: () => ({ first: () => ({ waitFor: rejectSoon }) }) };
   assert.equal(await waitProjectLocator(page, { waitFor: rejectSoon }, 5), 'timeout');
+});
+
+test('chipHasModel: nhận đúng model theo tên, không nhầm 2.1 với 3 hay x3', () => {
+  assert.equal(chipHasModel('🍌 Nano Banana 2.1 crop_9_16 x4', 'Nano Banana 2.1'), true);
+  assert.equal(chipHasModel('🍌 Nano Banana 2.1 crop_9_16 x3', 'Nano Banana 3'), false);
+  assert.equal(chipHasModel('🍌 Nano Banana 3 crop_9_16 x4', 'Nano Banana 2.1'), false);
+  assert.equal(chipHasModel('🍌 Nano Banana 3 crop_9_16 x4', 'Nano Banana 3'), true);
+  assert.equal(chipHasModel('🍌 Nano Banana 2 Lite crop_9_16 x4', 'Nano Banana 2.1'), false);
 });
 
 test('Flow báo không tăng được độ phân giải: giữ đúng câu của Flow', () => {

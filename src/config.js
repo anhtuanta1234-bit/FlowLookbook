@@ -34,6 +34,12 @@ const defaults = {
   concurrent2k: 3, // số ảnh 2K tải cùng lúc (2–3 tab nền là an toàn; cao quá dễ bị Flow cảnh báo/treo)
   humanDelayMs: [250, 800], // trễ ngẫu nhiên giữa các thao tác, giống người thật
   imagesPerRun: 4,
+  // Model Flow dùng để tạo ảnh. Chọn theo TÊN (không theo vị trí) để Flow đổi giao diện
+  // hay thêm model mới vẫn chọn đúng.
+  flowModel: 'Nano Banana 2.1',
+  flowModels: ['Nano Banana 2 Lite', 'Nano Banana 2.1', 'Nano Banana 3'],
+  // Các model tool đã thấy trên Flow (kể cả model mới chưa có trong ô chọn) — dùng để báo "Flow có model mới".
+  flowDetectedModels: [],
   hqIntermediate: true, // ảnh đã chọn ở bước 1, 2: tự lấy bản 2K nét trước khi dùng cho bước sau
   aspect: '9:16',
   fastMode: false, // chế độ nhanh: giảm delay giữa thao tác (tăng nguy cơ Flow cảnh báo spam)
@@ -66,6 +72,14 @@ function get() {
   let saved = {};
   try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) {}
   cache = { ...defaults, ...saved };
+  // Chuẩn hóa danh sách model (dữ liệu cũ có thể thiếu hoặc sai kiểu).
+  const cleanModels = (arr) => [...new Set((Array.isArray(arr) ? arr : [])
+    .map((x) => String(x || '').replace(/\s+/g, ' ').trim())
+    .filter((x) => x && x.length <= 60))];
+  cache.flowModels = cleanModels(cache.flowModels).length ? cleanModels(cache.flowModels) : defaults.flowModels.slice();
+  cache.flowDetectedModels = cleanModels(cache.flowDetectedModels);
+  cache.flowModel = String(cache.flowModel || '').trim() || defaults.flowModel;
+  if (!cache.flowModels.includes(cache.flowModel)) cache.flowModels.push(cache.flowModel);
   // Máy này có đường dẫn cố định → bỏ qua mọi giá trị đã lưu, không cho đổi ở Cài đặt.
   if (fixedOutputRoot) {
     cache.outputRoot = fixedOutputRoot;
@@ -90,6 +104,20 @@ function set(patch) {
   if (patch.logoBrushSize !== undefined) {
     const b = Number(patch.logoBrushSize);
     next.logoBrushSize = Number.isFinite(b) ? Math.min(128, Math.max(5, Math.round(b))) : 16;
+  }
+  const cleanModels = (arr) => [...new Set((Array.isArray(arr) ? arr : [])
+    .map((x) => String(x || '').replace(/\s+/g, ' ').trim())
+    .filter((x) => x && x.length <= 60))];
+  if (patch.flowModels !== undefined) next.flowModels = cleanModels(patch.flowModels);
+  if (patch.flowDetectedModels !== undefined) next.flowDetectedModels = cleanModels(patch.flowDetectedModels);
+  if (patch.flowModel !== undefined) {
+    const v = String(patch.flowModel || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (v) {
+      next.flowModel = v;
+      if (!Array.isArray(next.flowModels) || !next.flowModels.includes(v)) {
+        next.flowModels = [...(Array.isArray(next.flowModels) ? next.flowModels : []), v];
+      }
+    }
   }
   if (fixedOutputRoot) next.outputRoot = fixedOutputRoot; // khóa cứng, lưu cài đặt cũng không đổi được
   cache = next;

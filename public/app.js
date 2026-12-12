@@ -74,6 +74,7 @@ const I = {
   right: ic('<path d="M9 18l6-6-6-6"/>'),
   fit: ic('<path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/>'),
   folder: ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  gear: ic('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   circle: ic('<circle cx="12" cy="12" r="8.5"/>'),
   checkFill: ic('<circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none"/><path d="M7.8 12.4l3 3 5.5-6" stroke="#fff" stroke-width="2.4"/>'),
   chevL: ic('<path d="M11 17l-5-5 5-5M18 17l-5-5 5-5"/>'),
@@ -675,6 +676,30 @@ function step3ReadyForLogo() {
   return !!S.p?.cleaned && scenes.length > 0 && scenes.every((s) => s.chosen);
 }
 
+// ---------- model Flow ----------
+function flowModelName() {
+  return (S.cfg && S.cfg.flowModel) || 'Nano Banana 2.1';
+}
+// Các lựa chọn trong ô chọn model: model đã cấu hình + model mới tool đã thấy trên Flow.
+function flowModelOptions() {
+  const base = Array.isArray(S.cfg?.flowModels) && S.cfg.flowModels.length
+    ? S.cfg.flowModels.slice()
+    : ['Nano Banana 2.1'];
+  const add = (m) => { if (m && !base.includes(m)) base.push(m); };
+  add(flowModelName());
+  for (const m of (Array.isArray(S.cfg?.flowDetectedModels) ? S.cfg.flowDetectedModels : [])) add(m);
+  return base;
+}
+// Model Flow có mà tool chưa đưa vào ô chọn (để báo “Flow có model mới”).
+function flowNewModels() {
+  const known = new Set(Array.isArray(S.cfg?.flowModels) ? S.cfg.flowModels : []);
+  return (Array.isArray(S.cfg?.flowDetectedModels) ? S.cfg.flowDetectedModels : []).filter((m) => !known.has(m));
+}
+function flowModelSelectHtml(id) {
+  const cur = flowModelName();
+  return `<select id="${id}">${flowModelOptions().map((m) => `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>`;
+}
+
 function renderMain() {
   clearSaveTimer(true); // đổi sản phẩm / đổi bước: chốt nội dung đang gõ cho đúng project + đúng key rồi mới vẽ lại
   const p = S.p;
@@ -1020,6 +1045,13 @@ function buildCtl() {
   if (S.socialTab) { buildSocialCtl(); return; }
   if (S.stage === 4) { buildLogoCtl(p); return; }
   const k = PK[S.stage]; const T = STAGE_TEXT[S.stage]; const st = p[k];
+  const newModels = S.stage === 3 ? flowNewModels() : [];
+  const modelNotice = newModels.length
+    ? `<div class="banner" style="margin:0 0 8px;border-radius:10px"><b>Flow có model mới:</b> ${newModels.map(esc).join(', ')} <button class="btn sm" data-act="addflowmodels" data-tip="Thêm model mới vào ô chọn model ở Bước 3">Thêm vào ô chọn</button></div>`
+    : '';
+  const modelChip = S.stage === 3
+    ? `<label class="mchip model-pick" data-tip="Chọn model dùng trên Flow — tool sẽ chọn đúng model này trong tab Flow, không chọn theo vị trí">🍌 ${flowModelSelectHtml('flowModelPick')}</label>`
+    : `<span class="mchip" data-tip="Model dùng trên Flow — đổi model ở nút Cài đặt Flow (bánh răng) trong Bước 3">🍌 ${esc(flowModelName())}</span>`;
   $('#ctl').innerHTML = `
     <div class="sec"><h3>${T.title}</h3><div class="slots" id="slots"></div><div class="hint" style="margin-top:8px">${T.hint}</div></div>
     <div class="sec pbox">
@@ -1030,7 +1062,17 @@ function buildCtl() {
       <textarea id="en" class="en" spellcheck="false">${esc(st.promptEn)}</textarea>
       <div class="hint" style="margin-top:5px">Tự cập nhật mỗi khi bạn sửa tiếng Việt. Bạn sửa tay ô tiếng Anh thì tool giữ nguyên bản sửa của bạn.</div>
     </div>
-    <div class="runbar"><span class="mchip" data-tip="Cố định: mỗi lượt luôn tạo ${S.cfg.imagesPerRun || 4} ảnh, tỉ lệ ${S.cfg.aspect || '9:16'}, model Nano Banana 2.1">🍌 Nano Banana 2.1<span class="sep"></span><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/></svg>${S.cfg.aspect || '9:16'}<span class="sep"></span>x${S.cfg.imagesPerRun || 4}</span><span class="grow"></span><button class="btn stop big" id="btnStopStep" data-act="stopstage" data-stage="${S.stage}" data-tip="${S.stage === 3 ? 'Dừng mọi cảnh đang tạo/lưu 2K của Bước 3. Muốn dừng từng cảnh thì bấm nút Dừng trên cảnh đó' : 'Dừng lượt đang chạy và các lượt đang chờ của bước này. Ảnh đã tạo xong vẫn giữ nguyên'}">${I.stop}<span>${S.stage === 3 ? 'Dừng tất cả' : 'Dừng'}</span></button><button class="btn primary big" data-act="run" data-stage="${S.stage}" data-tip="${esc(T.tip)}">${T.run} ${I.right}</button></div>`;
+    ${modelNotice}
+    <div class="runbar">${modelChip}<span class="mchip" data-tip="Cố định: mỗi lượt tạo ${S.cfg.imagesPerRun || 4} ảnh, tỉ lệ ${S.cfg.aspect || '9:16'}"><span class="sep"></span><svg viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="2"/></svg>${S.cfg.aspect || '9:16'}<span class="sep"></span>x${S.cfg.imagesPerRun || 4}</span><span class="grow"></span>${S.stage === 3 ? `<button class="btn ghost sm flow-gear" data-act="flowsettings" data-tip="Cài đặt Flow: model, số lượt chạy cùng lúc, tải 2K, chế độ nhanh…">${I.gear}<span>Cài đặt Flow</span></button>` : ''}<button class="btn stop big" id="btnStopStep" data-act="stopstage" data-stage="${S.stage}" data-tip="${S.stage === 3 ? 'Dừng mọi cảnh đang tạo/lưu 2K của Bước 3. Muốn dừng từng cảnh thì bấm nút Dừng trên cảnh đó' : 'Dừng lượt đang chạy và các lượt đang chờ của bước này. Ảnh đã tạo xong vẫn giữ nguyên'}">${I.stop}<span>${S.stage === 3 ? 'Dừng tất cả' : 'Dừng'}</span></button><button class="btn primary big" data-act="run" data-stage="${S.stage}" data-tip="${esc(T.tip)}">${T.run} ${I.right}</button></div>`;
+  const modelPick = $('#flowModelPick');
+  if (modelPick) modelPick.onchange = async () => {
+    const v = modelPick.value;
+    try {
+      await api('POST', '/api/config', { flowModel: v });
+      S.cfg = { ...(S.cfg || {}), flowModel: v };
+      toast(`Đã chọn model “${v}” — tab Flow sẽ dùng đúng model này.`, 'ok');
+    } catch (er) { fail(er); modelPick.value = flowModelName(); }
+  };
   const vi = $('#vi'), en = $('#en'); const t = (tr[k] = { seq: 0, manual: false, timer: null, pending: null, enFrom: st.enFrom || '' });
   vi.oninput = () => { t.manual = false; setStat('Sẽ tự dịch…'); clearTimeout(t.timer); t.timer = setTimeout(() => doTranslate(k), 1200); saveLater(k); };
   en.oninput = () => { t.manual = true; clearTimeout(t.timer); t.seq++; setStat('Đã sửa tay', 'acc'); saveLater(k); };
@@ -1700,6 +1742,16 @@ async function act(b) {
     S.cfg = await api('GET', '/api/config');
     syncLogoToggle();
     return toast('Đã lưu cỡ cọ và vùng logo.', 'ok');
+  }
+  if (a === 'flowsettings') return openFlowSettings();
+  if (a === 'addflowmodels') {
+    const add = flowNewModels();
+    if (!add.length) return;
+    const models = [...new Set([...(S.cfg?.flowModels || []), ...add])];
+    await api('POST', '/api/config', { flowModels: models });
+    S.cfg = await api('GET', '/api/config');
+    renderMain();
+    return toast('Đã thêm model mới vào ô chọn ở Bước 3.', 'ok');
   }
   if (a === 'opensettings') return $('#btnSettings')?.click();
   if (a === 'openlogoout') return api('POST', `/api/projects/${p.id}/open-logo-output`);
@@ -2450,6 +2502,84 @@ async function openPromptTemplatesModal() {
   };
 }
 
+// ---------- cài đặt Flow (bánh răng ở Bước 3) ----------
+// Gom các cài đặt ảnh hưởng trực tiếp lúc chạy Flow vào một chỗ cho tiện: model, số lượt chạy,
+// số ảnh 2K tải song song, chế độ nhanh, giới hạn tab, lấy bản 2K nét, tự dọn installer.
+async function openFlowSettings() {
+  S.cfg = await api('GET', '/api/config');
+  const c = S.cfg || {};
+  const newOnes = flowNewModels();
+  const m = modal(`<h3>Cài đặt Flow</h3>
+    <div class="hint" style="margin:0 0 8px">Áp dụng ngay cho các lượt chạy tiếp theo. Cài đặt này nằm ở Bước 3 cho tiện, không cần vào Cài đặt chung.</div>
+    <label class="lbl" for="fmModel">Model tạo ảnh trên Flow</label>
+    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <span style="flex:1;min-width:0">${flowModelSelectHtml('fmModel')}</span>
+      <button class="btn ghost sm" id="fmProbe" type="button" data-tip="Mở Flow đọc danh sách model hiện có để phát hiện model mới">Kiểm tra model mới</button>
+    </div>
+    <div class="hint" id="fmProbeState">${newOnes.length
+      ? `Flow có model mới: <b>${newOnes.map(esc).join(', ')}</b> — đã có sẵn trong ô chọn ở trên.`
+      : 'Tool luôn chọn đúng model này trên tab Flow (theo tên, không theo vị trí).'}</div>
+    <label class="lbl" for="fmPar">Số lượt Flow chạy cùng lúc</label>
+    <input id="fmPar" type="number" min="1" max="8" value="${c.maxParallelRuns ?? 4}">
+    <div class="hint">Khuyên dùng 3–4. Chạy nhiều quá dễ bị Flow cảnh báo hoạt động bất thường; nếu gặp lỗi hãy giảm xuống.</div>
+    <label class="lbl" for="fm2k">Số ảnh 2K tải cùng lúc (các cảnh chạy song song)</label>
+    <input id="fm2k" type="number" min="1" max="16" value="${c.concurrent2k ?? 3}">
+    <div class="hint">Khuyên dùng 2–3. Cao quá (8+) dễ bị Flow cảnh báo, treo hoặc fail ảnh 2K; máy yếu càng nên để thấp.</div>
+    <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="fmFast" type="checkbox" ${c.fastMode ? 'checked' : ''} style="margin-top:3px"><span><b>Chế độ nhanh</b>: giảm delay giữa thao tác và bỏ bước kiểm tra thứ tự ảnh trong Flow. Nhanh hơn ~10–20 s/lượt nhưng <b>tăng nguy cơ Flow cảnh báo spam</b>. Chỉ bật khi đã ổn định.</span></label>
+    <label class="lbl" for="fmTabs">Giới hạn tab Chrome đang mở cùng lúc</label>
+    <input id="fmTabs" type="number" min="4" max="32" value="${c.maxChromeTabs ?? 12}">
+    <div class="hint">Tránh hết RAM khi chạy nhiều cảnh + tải 2K song song. Khuyên dùng 12.</div>
+    <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="fmHq" type="checkbox" ${c.hqIntermediate !== false ? 'checked' : ''} style="margin-top:3px"><span>Lấy <b>bản 2K nét</b> cho ảnh đã chọn ở bước 1 và 2 trước khi dùng cho bước sau (ảnh đầu vào nét hơn, kết quả cuối nét hơn). Mỗi ảnh đã chọn tốn thêm vài giây.</span></label>
+    <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="fmAutoClean" type="checkbox" ${c.autoCleanOldInstallers !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự dọn file cài đặt cũ</b>: sau khi bản mới mở lại, xóa file installer vừa tải và các installer cũ trong thư mục <code>dist</code> (chỉ giữ bản mới nhất). Không đụng vào dự án/ảnh của bạn.</span></label>
+    <div class="foot"><button class="btn" id="fmCancel">Đóng</button><button class="btn primary" id="fmSave">Lưu</button></div>`, true);
+  $('#fmCancel').onclick = m.close;
+  $('#fmProbe').onclick = async () => {
+    const btn = $('#fmProbe'); const orig = btn.textContent; btn.disabled = true; btn.textContent = 'Đang kiểm tra…';
+    try {
+      const r = await api('POST', '/api/flow/probe-models');
+      S.cfg = await api('GET', '/api/config');
+      const sel = $('#fmModel');
+      if (sel) {
+        const cur = sel.value;
+        const opts = flowModelOptions();
+        sel.innerHTML = opts.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+        sel.value = opts.includes(cur) ? cur : flowModelName();
+      }
+      const detected = Array.isArray(r.models) ? r.models.length : 0;
+      const fresh = flowNewModels();
+      const st = $('#fmProbeState');
+      if (st) st.innerHTML = fresh.length
+        ? `Flow có model mới: <b>${fresh.map(esc).join(', ')}</b> — đã có sẵn trong ô chọn ở trên.`
+        : `Flow hiện có ${detected} model, không có model mới.`;
+      toast(fresh.length ? `Flow có model mới: ${fresh.join(', ')}` : 'Không có model mới trên Flow.', fresh.length ? 'ok' : '');
+      // Vẽ lại Bước 3 để banner “Flow có model mới” hiện ngay (hộp thoại vẫn mở).
+      if (S.p) renderMain();
+    } catch (er) { fail(er); }
+    finally { btn.disabled = false; btn.textContent = orig; }
+  };
+  $('#fmSave').onclick = async () => {
+    const sel = $('#fmModel');
+    const model = sel ? sel.value : flowModelName();
+    const models = [...new Set([...flowModelOptions(), model])];
+    try {
+      await api('POST', '/api/config', {
+        flowModel: model,
+        flowModels: models,
+        maxParallelRuns: +$('#fmPar').value,
+        concurrent2k: +$('#fm2k').value,
+        fastMode: $('#fmFast').checked,
+        maxChromeTabs: +$('#fmTabs').value,
+        hqIntermediate: $('#fmHq').checked,
+        autoCleanOldInstallers: $('#fmAutoClean').checked,
+      });
+      S.cfg = await api('GET', '/api/config');
+      m.close();
+      renderMain();
+      toast('Đã lưu cài đặt Flow.', 'ok');
+    } catch (er) { fail(er); }
+  };
+}
+
 // ---------- cài đặt ----------
 // Cài đặt đang mở có ô nào sửa tay mà chưa bấm Lưu không? Dùng để xác nhận trước khi
 // hộp thoại cập nhật thay thế nội dung #modal (hai hộp thoại dùng chung một phần tử).
@@ -2462,13 +2592,7 @@ function settingsHasUnsavedChanges() {
   };
   const fixed = !!c.fixedOutputRoot;
   if (!fixed && String(val('cOut', c.outputRoot ?? '')) !== String(c.outputRoot ?? '')) return true;
-  if (+val('cPar', c.maxParallelRuns) !== +(c.maxParallelRuns ?? 0)) return true;
-  if (+val('c2k', c.concurrent2k ?? 8) !== +(c.concurrent2k ?? 8)) return true;
-  if (+val('cTabs', c.maxChromeTabs ?? 12) !== +(c.maxChromeTabs ?? 12)) return true;
   if (String(val('cChrome', c.chromePath ?? '')) !== String(c.chromePath ?? '')) return true;
-  if (val('cHq', c.hqIntermediate !== false) !== (c.hqIntermediate !== false)) return true;
-  if (val('cFast', !!c.fastMode) !== !!c.fastMode) return true;
-  if (val('cAutoClean', c.autoCleanOldInstallers !== false) !== (c.autoCleanOldInstallers !== false)) return true;
   return false;
 }
 
@@ -2482,8 +2606,9 @@ $('#btnSettings').onclick = async () => {
       <button class="btn outline sm" id="cCheckUpdate" type="button" data-tip="Kiểm tra xem có phiên bản mới không">Kiểm tra phiên bản mới</button>
     </div>
     <label class="lbl" for="cOut">Thư mục lưu ảnh 2K (mỗi sản phẩm tự tạo thư mục con)</label>
-    <div style="display:flex;gap:8px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
       <input id="cOut" style="flex:1;min-width:0" value="${esc(c.outputRoot)}" spellcheck="false" ${fixed ? 'readonly' : ''}>
+      <button class="btn ghost sm" id="cOutOpen" type="button" data-tip="Mở thư mục này trong Windows Explorer">Mở thư mục</button>
       ${fixed ? '' : `<button class="btn ghost sm" id="cOutPick" type="button" data-tip="Mở hộp chọn thư mục của Windows">Chọn thư mục…</button>
       <button class="btn ghost sm" id="cOutDef" type="button" data-tip="Trả về thư mục output mặc định nằm trong thư mục tool">Mặc định</button>`}
     </div>
@@ -2492,15 +2617,15 @@ $('#btnSettings').onclick = async () => {
       : (c.outputRootChosen
         ? 'Nên để <b>mặc định</b> ở thư mục <b>output</b> trong thư mục tool. Chỉ đổi sang ổ khác khi bạn thật sự muốn (ví dụ ổ C sắp đầy). Tránh chọn ổ ngoài / USB vì rút ra giữa chừng có thể làm hỏng ảnh đang tải.'
         : '<b>Chưa chọn thư mục lưu ảnh.</b> Bấm “Chọn thư mục…” rồi Lưu để ảnh 2K đi đúng chỗ.')}</div>
-    <label class="lbl" for="cPar">Số lượt Flow chạy cùng lúc</label><input id="cPar" type="number" min="1" max="8" value="${c.maxParallelRuns}">
-    <div class="hint">Khuyên dùng 3–4. Chạy nhiều quá dễ bị Flow cảnh báo hoạt động bất thường; nếu gặp lỗi hãy giảm xuống.</div>
-    <label class="lbl" for="c2k">Số ảnh 2K tải cùng lúc (các cảnh chạy song song)</label><input id="c2k" type="number" min="1" max="16" value="${c.concurrent2k ?? 3}">
-    <div class="hint">Khuyên dùng 2–3. Cao quá (8+) dễ bị Flow cảnh báo, treo hoặc fail ảnh 2K; máy yếu càng nên để thấp.</div>
-    <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="cFast" type="checkbox" ${c.fastMode ? 'checked' : ''} style="margin-top:3px"><span><b>Chế độ nhanh</b>: giảm delay giữa thao tác và bỏ bước kiểm tra thứ tự ảnh trong Flow. Nhanh hơn ~10–20 s/lượt nhưng <b>tăng nguy cơ Flow cảnh báo spam</b>. Chỉ bật khi đã ổn định.</span></label>
-    <label class="lbl" for="cTabs">Giới hạn tab Chrome đang mở cùng lúc</label><input id="cTabs" type="number" min="4" max="32" value="${c.maxChromeTabs ?? 12}">
-    <div class="hint">Tránh hết RAM khi chạy nhiều cảnh + tải 2K song song. Khuyên dùng 12.</div>
-    <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="cHq" type="checkbox" ${c.hqIntermediate !== false ? 'checked' : ''} style="margin-top:3px"><span>Lấy <b>bản 2K nét</b> cho ảnh đã chọn ở bước 1 và 2 trước khi dùng cho bước sau (ảnh đầu vào nét hơn, kết quả cuối nét hơn). Mỗi ảnh đã chọn tốn thêm vài giây.</span></label>
-    <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="cAutoClean" type="checkbox" ${c.autoCleanOldInstallers !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự dọn file cài đặt cũ</b>: sau khi bản mới mở lại, xóa file installer vừa tải và các installer cũ trong thư mục <code>dist</code> (chỉ giữ bản mới nhất). Không đụng vào dự án/ảnh của bạn.</span></label>
+    <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
+      <button class="btn ghost sm" id="cBackup" type="button" data-tip="Sao lưu toàn bộ dữ liệu (dự án + ảnh) vào thư mục backups trong data/">Sao lưu dữ liệu</button>
+      <span class="hint" style="margin:0;align-self:center">${c.lastBackupAt ? 'Lần sao lưu gần nhất: ' + new Date(c.lastBackupAt).toLocaleString('vi-VN') : 'Chưa sao lưu lần nào.'}</span>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn ghost sm" id="cPrompts" type="button" data-tip="Sửa câu lệnh mặc định cho Bước 1, 2, 3">Thay đổi câu lệnh…</button>
+      <span class="hint" style="margin:0">Câu lệnh mặc định cho sản phẩm mới.</span>
+    </div>
+    <div class="hint" style="margin-top:10px">Cài đặt chạy Flow (model, số lượt chạy cùng lúc, tải 2K, chế độ nhanh…) đã chuyển vào <b>Bước 3 → nút Cài đặt Flow (bánh răng)</b>.</div>
     <fieldset style="margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px">
       <legend style="padding:0 6px;font-weight:600">Telegram — gửi ảnh sau khi xóa logo</legend>
       <label class="lbl" for="cTgToken">Bot Token</label>
@@ -2511,14 +2636,6 @@ $('#btnSettings').onclick = async () => {
       <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAutoDelete" type="checkbox" ${c.autoDeleteSentProjects !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Sang ngày mới tự xóa dự án đã gửi</b>: ví dụ dự án gửi xong ngày 6/12 thì sang 7/12 tool tự xóa dự án khỏi tool và xóa thư mục ảnh trong <code>output</code>. Chỉ áp dụng cho dự án đã gửi Telegram và đã xong Bước 4.</span></label>
       <div class="hint" style="margin-top:6px">Để trống Bot Token/Chat ID nếu chưa muốn gửi. Ảnh gửi dạng Document nên không bị Telegram nén; mỗi album tối đa 10 ảnh.</div>
     </fieldset>
-    <div style="display:flex;gap:8px;margin-top:8px">
-      <button class="btn ghost sm" id="cBackup" type="button" data-tip="Sao lưu toàn bộ dữ liệu (dự án + ảnh) vào thư mục backups trong data/">Sao lưu dữ liệu</button>
-      <span class="hint" style="margin:0;align-self:center">${c.lastBackupAt ? 'Lần sao lưu gần nhất: ' + new Date(c.lastBackupAt).toLocaleString('vi-VN') : 'Chưa sao lưu lần nào.'}</span>
-    </div>
-    <div style="display:flex;gap:8px;margin-top:10px;align-items:center;flex-wrap:wrap">
-      <button class="btn ghost sm" id="cPrompts" type="button" data-tip="Sửa câu lệnh mặc định cho Bước 1, 2, 3">Thay đổi câu lệnh…</button>
-      <span class="hint" style="margin:0">Câu lệnh mặc định cho sản phẩm mới.</span>
-    </div>
     <details class="adv"><summary>Nâng cao</summary>
       <label class="lbl" for="cChrome">Đường dẫn Chrome</label><input id="cChrome" style="width:100%" value="${esc(c.chromePath)}" placeholder="Để trống — tool tự tìm Chrome">
       <div class="hint">Tool điều khiển Flow bằng một cửa sổ Chrome riêng. Bình thường bạn <b>để trống</b>. Chỉ điền khi Chrome cài ở chỗ không mặc định, ví dụ <code>D:&#92;Chrome&#92;chrome.exe</code>.</div>
@@ -2534,8 +2651,12 @@ $('#btnSettings').onclick = async () => {
       try { const dir = await window.flowBridge.pickFolder($('#cOut').value.trim()); if (dir) $('#cOut').value = dir; } catch (er) { fail(er); }
     };
   }
+  $('#cOutOpen').onclick = async () => {
+    try { await api('POST', '/api/output/open', { dir: $('#cOut').value.trim() }); }
+    catch (er) { fail(er); }
+  };
   $('#sOk').onclick = async () => {
-    const payload = { hqIntermediate: $('#cHq').checked, fastMode: $('#cFast').checked, autoCleanOldInstallers: $('#cAutoClean').checked, maxParallelRuns: +$('#cPar').value, concurrent2k: +$('#c2k').value, maxChromeTabs: +$('#cTabs').value, chromePath: $('#cChrome').value, telegramBotToken: $('#cTgToken').value, telegramChatId: $('#cTgChatId').value, telegramAutoSend: $('#cTgAuto').checked, autoDeleteSentProjects: $('#cTgAutoDelete').checked };
+    const payload = { chromePath: $('#cChrome').value, telegramBotToken: $('#cTgToken').value, telegramChatId: $('#cTgChatId').value, telegramAutoSend: $('#cTgAuto').checked, autoDeleteSentProjects: $('#cTgAutoDelete').checked };
     if (!fixed) payload.outputRoot = $('#cOut').value;
     try { await api('POST', '/api/config', payload); m.close(); S.cfg = await api('GET', '/api/config').catch(() => S.cfg); syncLogoToggle(); toast('Đã lưu cài đặt.', 'ok'); } catch (er) { fail(er); }
   };

@@ -474,6 +474,15 @@ app.post('/api/config', (req, res) => {
   if (typeof req.body.telegramChatId === 'string') patch.telegramChatId = req.body.telegramChatId.trim();
   if (typeof req.body.telegramAutoSend === 'boolean') patch.telegramAutoSend = req.body.telegramAutoSend;
   if (typeof req.body.autoDeleteSentProjects === 'boolean') patch.autoDeleteSentProjects = req.body.autoDeleteSentProjects;
+  // Model Flow: lưu theo tên; danh sách model dùng cho ô chọn ở Bước 3.
+  if (typeof req.body.flowModel === 'string' && req.body.flowModel.trim()) {
+    patch.flowModel = req.body.flowModel.replace(/\s+/g, ' ').trim().slice(0, 60);
+  }
+  const modelList = (v) => [...new Set((Array.isArray(v) ? v : [])
+    .map((x) => String(x || '').replace(/\s+/g, ' ').trim())
+    .filter((x) => x && x.length <= 60))].slice(0, 40);
+  if (Array.isArray(req.body.flowModels)) patch.flowModels = modelList(req.body.flowModels);
+  if (Array.isArray(req.body.flowDetectedModels)) patch.flowDetectedModels = modelList(req.body.flowDetectedModels);
   if (req.body.logoRemoveMask && typeof req.body.logoRemoveMask === 'object') {
     const m = req.body.logoRemoveMask;
     const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
@@ -500,6 +509,16 @@ app.post('/api/config', (req, res) => {
 app.get('/api/templates', (req, res) => res.json(store.templates()));
 app.post('/api/templates', (req, res) => { store.saveTemplates({ ...store.templates(), ...req.body }); res.json({ ok: true }); });
 
+// Mở thư mục lưu ảnh 2K trong Windows Explorer (nút cạnh ô đường dẫn ở Cài đặt).
+app.post('/api/output/open', (req, res) => {
+  const dir = (typeof req.body?.dir === 'string' && req.body.dir.trim() && !cfg.fixedOutputRoot)
+    ? path.resolve(req.body.dir.trim())
+    : cfg.get().outputRoot;
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
+  require('child_process').spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore' }).unref();
+  res.json({ ok: true });
+});
+
 // ---------- Flow ----------
 let loginPending = false;
 app.get('/api/flow/status', async (req, res) => {
@@ -513,6 +532,10 @@ app.get('/api/flow/status', async (req, res) => {
 });
 app.post('/api/auto', (req, res) => { setAuto(!!req.body.on); if (autoOn) resumeAuto(); res.json({ auto: autoOn }); });
 app.post('/api/flow/resume', (req, res) => { setPaused(null); pump(); resumePendingSharpUpgrades(); res.json({ ok: true }); });
+// Đọc danh sách model hiện có trên Flow để báo model mới (nút "Kiểm tra model mới" ở Bước 3).
+app.post('/api/flow/probe-models', async (req, res) => {
+  try { res.json(await flow.probeModels()); } catch (e) { res.status(400).json({ error: e.message }); }
+});
 // Hủy các lượt đang chờ: bỏ khỏi hàng đợi VÀ xóa luôn các lượt chờ / lượt lỗi chưa có ảnh khỏi danh sách (về lại trạng thái ban đầu).
 // Lượt đã có ảnh thì giữ nguyên.
 app.post('/api/flow/clear-queue', async (req, res) => {

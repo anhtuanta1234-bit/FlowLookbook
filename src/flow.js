@@ -275,8 +275,109 @@ async function closeStrayTabs() {
   return closed;
 }
 
+// Kiểm tra danh sách model hiện có trên Flow (mở 1 tab nền, tạo dự án tạm rồi đọc menu model).
+// Dùng cho nút "Kiểm tra model mới" ở Bước 3.
+let probingModels = false;
+async function probeModels() {
+  if (probingModels) throw new Error('Đang kiểm tra model trên Flow, vui lòng chờ…');
+  probingModels = true;
+  let page = null;
+  try {
+    page = await chrome.newBackgroundPage();
+    await page.goto(FLOW_HOME, { waitUntil: 'domcontentloaded' });
+    await page.waitForTimeout(1500);
+    if (!(await isLoggedIn(page))) throw new Error('Chưa đăng nhập Google trong Chrome của tool. Bấm “Đăng nhập Flow” ở góc trên rồi thử lại.');
+    await L.newProject(page).click({ force: true, timeout: 20000 });
+    await page.waitForURL(/\/project\//, { timeout: 30000 });
+    await L.composer(page).waitFor({ timeout: 30000 });
+    await openSettings(page);
+    const group = page.getByRole('button', { name: /Chọn nhóm mô hình/ }).first();
+    if (await group.count().catch(() => 0)) { await group.click({ force: true }); await human(); }
+    await page.waitForTimeout(400);
+    const models = await visibleModelNames(page);
+    rememberDetectedModels(models);
+    return { models: [...new Set([...(cfg.get().flowModels || []), ...models])], current: cfg.get().flowModel };
+  } finally {
+    probingModels = false;
+    if (page) await page.close().catch(() => {});
+  }
+}
+
 // ---------------- cài đặt: 9:16, số ảnh, model ----------------
 async function chipText(p) { return (await L.chip(p).innerText()).replace(/\s+/g, ' '); }
+
+const normalizeModel = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+const MODEL_WORD = /^(Nano Banana|Imagen|Veo|Gemini|Flux)\b/i;
+
+// Chip/tên model trên Flow có chứa đúng model muốn chọn không (không dựa vào vị trí).
+function chipHasModel(text, want) {
+  const t = normalizeModel(text).toLowerCase();
+  const w = normalizeModel(want).toLowerCase();
+  if (!w) return true;
+  if (t.includes(w)) return true;
+  // Nếu chip đã hiện tên model đầy đủ mà khác model muốn chọn thì chắc chắn là chưa đúng.
+  // (Tránh nhầm "x3" trong chip với "Nano Banana 3".)
+  const named = t.match(/(nano banana|imagen|veo|gemini|flux)(?:\s+(?:2\s+lite|lite|pro|flash|ultra))?(?:\s+\d+(?:\.\d+)?)?/g) || [];
+  if (named.some((n) => n.trim() === w)) return true;
+  if (named.length) return false;
+  // Chip chỉ hiện số phiên bản thì so số phiên bản dạng token, không dính chữ "x" của "x4".
+  const ver = w.match(/\d+(?:\.\d+)?/);
+  return !!(ver && new RegExp(`(?<![\\dx])${ver[0].replace('.', '\\.')}(?![\\d.])`).test(t));
+}
+
+// Danh sách model đang hiện trong menu "Chọn nhóm mô hình" (đọc theo chữ, không theo vị trí).
+async function visibleModelNames(p) {
+  return p.evaluate(() => {
+    const seen = new Set();
+    const nodes = document.querySelectorAll('[role=menuitemradio],[role=menuitem],[role=option],[role=radio],li,button,div,span');
+    for (const el of nodes) {
+      const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!t || t.length > 60) continue;
+      if (!/^(Nano Banana|Imagen|Veo|Gemini|Flux)\b/i.test(t)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width < 4 || r.height < 4) continue;
+      const pt = el.parentElement ? (el.parentElement.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      if (pt === t) continue; // chỉ lấy phần tử nhỏ nhất chứa đúng tên model
+      seen.add(t);
+    }
+    return [...seen];
+  });
+}
+
+// Ghi nhớ các model Flow đang có để giao diện báo khi Flow thêm model mới.
+function rememberDetectedModels(models) {
+  const list = (Array.isArray(models) ? models : []).map(normalizeModel).filter(Boolean);
+  if (!list.length) return;
+  const c = cfg.get();
+  const prev = Array.isArray(c.flowDetectedModels) ? c.flowDetectedModels : [];
+  const merged = [...new Set([...prev, ...list])];
+  if (merged.length !== prev.length) cfg.set({ flowDetectedModels: merged });
+}
+
+// Mở menu model và chọn đúng tên model đã cấu hình.
+async function chooseModel(p, wanted) {
+  const want = normalizeModel(wanted) || 'Nano Banana 2.1';
+  if (chipHasModel(await chipText(p), want)) return true;
+  const group = p.getByRole('button', { name: /Chọn nhóm mô hình/ }).first();
+  if (!(await group.count().catch(() => 0))) return false;
+  await group.click({ force: true });
+  await human();
+  const names = await visibleModelNames(p);
+  rememberDetectedModels(names);
+  const lc = (s) => s.toLowerCase();
+  const match = names.find((n) => lc(n) === lc(want))
+    || names.find((n) => lc(n).startsWith(lc(want)))
+    || names.find((n) => lc(n).includes(lc(want)))
+    || names.find((n) => /nano banana 2\.1/i.test(n));
+  if (names.length && !match) {
+    await p.keyboard.press('Escape').catch(() => {});
+    throw new Error(`Model “${want}” không có trên Flow. Flow hiện có: ${names.join(', ')}. Vào Bước 3 → Cài đặt Flow để chọn model khác.`);
+  }
+  const pick = match || want;
+  await p.getByText(pick, { exact: true }).last().click({ force: true });
+  await human();
+  return true;
+}
 
 // Bảng cài đặt đang mở sẵn (tránh bấm chip lần nữa làm nó đóng lại).
 async function settingsOpen(p) {
@@ -322,8 +423,9 @@ async function setAspect916(p) {
 
 async function ensureSettings(t) {
   const p = t.page; const c = cfg.get();
+  const model = c.flowModel || 'Nano Banana 2.1';
   const txt = await chipText(p);
-  if (new RegExp(`crop_9_16.*x${c.imagesPerRun}\\b`).test(txt) && /2\.1/.test(txt)) { t.settingsOk = true; return; }
+  if (new RegExp(`crop_9_16.*x${c.imagesPerRun}\\b`).test(txt) && chipHasModel(txt, model)) { t.settingsOk = true; return; }
   await openSettings(p);
   await human();
   // Flow mới mặc định 16:9 + x2 → luôn đặt lại đúng 9:16 và số ảnh của tool.
@@ -333,14 +435,12 @@ async function ensureSettings(t) {
   countRadio = p.locator('[role=radio]', { hasText: new RegExp(`^\\s*x${c.imagesPerRun}\\s*$`) }).first();
   await countRadio.click({ force: true });
   await human();
-  if (!/2\.1/.test(await chipText(p))) {
-    await p.getByRole('button', { name: /Chọn nhóm mô hình/ }).click({ force: true });
-    await p.getByText('Nano Banana 2.1', { exact: true }).last().click({ force: true });
-  }
+  await chooseModel(p, model);
   await p.keyboard.press('Escape');
   await human();
   const after = await chipText(p);
   if (!new RegExp(`x${c.imagesPerRun}\\b`).test(after) || !/crop_9_16/.test(after)) throw new Error('Không đặt được 9:16 / x' + c.imagesPerRun + ' trên Flow. Giao diện: ' + after);
+  if (!chipHasModel(after, model)) throw new Error('Không chọn được model “' + model + '” trên Flow. Giao diện: ' + after);
   t.settingsOk = true;
 }
 
@@ -1151,4 +1251,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames } };
