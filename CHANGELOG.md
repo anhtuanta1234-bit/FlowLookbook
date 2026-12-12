@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.8.5 - 2026-12-12
+- Bước 1: ô chọn model Flow đặt ngay ở Bước 1; chọn một lần thì Bước 2–3 lên Flow đều dùng đúng model đó.
+- Sửa lỗi tool đứng im ở bước chọn model (chưa tải được ảnh lên Flow): mục model trong menu có thêm biểu tượng 🍌 nên cách tìm cũ không thấy mục nào; đã sửa để bấm đúng nút model đang hiện và kiểm tra lại trên Flow thật.
+
 ## v1.8.4 - 2026-12-12
 - Sửa lỗi Bước 3 báo “Không thể xác minh đầy đủ ảnh tham chiếu”: tool chờ thumbnail trong Flow hiện đủ rồi mới đối chiếu thứ tự ảnh, không dừng oan khi Flow render chậm.
 - Sửa lỗi chọn model trên Flow: chỉ đọc/bấm nút model đang hiển thị (không nhầm menu model ẩn), chọn xong kiểm tra lại đúng model đã chọn ở Bước 3; bỏ cơ chế tự rơi về Nano Banana 2.1 khi không tìm thấy model.

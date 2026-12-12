@@ -1045,13 +1045,12 @@ function buildCtl() {
   if (S.socialTab) { buildSocialCtl(); return; }
   if (S.stage === 4) { buildLogoCtl(p); return; }
   const k = PK[S.stage]; const T = STAGE_TEXT[S.stage]; const st = p[k];
-  const newModels = S.stage === 3 ? flowNewModels() : [];
+  const newModels = flowNewModels();
   const modelNotice = newModels.length
-    ? `<div class="banner" style="margin:0 0 8px;border-radius:10px"><b>Flow có model mới:</b> ${newModels.map(esc).join(', ')} <button class="btn sm" data-act="addflowmodels" data-tip="Thêm model mới vào ô chọn model ở Bước 3">Thêm vào ô chọn</button></div>`
+    ? `<div class="banner" style="margin:0 0 8px;border-radius:10px"><b>Flow có model mới:</b> ${newModels.map(esc).join(', ')} <button class="btn sm" data-act="addflowmodels" data-tip="Thêm model mới vào ô chọn model">Thêm vào ô chọn</button></div>`
     : '';
-  const modelChip = S.stage === 3
-    ? `<label class="mchip model-pick" data-tip="Chọn model dùng trên Flow — tool sẽ chọn đúng model này trong tab Flow, không chọn theo vị trí">🍌 ${flowModelSelectHtml('flowModelPick')}</label>`
-    : `<span class="mchip" data-tip="Model dùng trên Flow — đổi model ở nút Cài đặt Flow (bánh răng) trong Bước 3">🍌 ${esc(flowModelName())}</span>`;
+  // Ô chọn model đặt ngay ở Bước 1 (và các bước sau dùng chung): chọn một lần, mọi bước lên Flow đều dùng model này.
+  const modelChip = `<label class="mchip model-pick" data-tip="Chọn model dùng trên Flow — tool sẽ chọn đúng model này trong tab Flow ở mọi bước, không chọn theo vị trí">🍌 ${flowModelSelectHtml('flowModelPick')}</label>`;
   $('#ctl').innerHTML = `
     <div class="sec"><h3>${T.title}</h3><div class="slots" id="slots"></div><div class="hint" style="margin-top:8px">${T.hint}</div></div>
     <div class="sec pbox">

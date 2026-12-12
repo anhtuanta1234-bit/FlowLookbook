@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -141,6 +141,35 @@ test('chip model chỉ lấy nút đang hiện, không bắt nhầm menu model �
   const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
   assert.match(src, /button:visible\[aria-label="Điều kiện kích hoạt cài đặt"\]/);
   assert.doesNotMatch(src, /const match = names\.find\(\(n\) => lc\(n\) === lc\(want\)\)[\s\S]*?nano banana 2\\\.1/i, 'không được tự rơi về 2.1 khi model muốn chọn không có');
+});
+
+test('cleanModelLabel: bỏ 🍌 và arrow_drop_down khỏi tên model trên Flow', () => {
+  assert.equal(cleanModelLabel('🍌 Nano Banana 2.1'), 'Nano Banana 2.1');
+  assert.equal(cleanModelLabel('🍌 Nano Banana 3 arrow_drop_down'), 'Nano Banana 3');
+  assert.equal(cleanModelLabel('Nano Banana 2 Lite'), 'Nano Banana 2 Lite');
+});
+
+test('findModelButton: bấm đúng nút mục model đang hiện, bỏ qua chip và nút xổ xuống', async () => {
+  const labels = [
+    '🍌 Nano Banana 3 crop_9_16 x4', // chip
+    '🍌 Nano Banana 3 arrow_drop_down', // nút xổ xuống (aria Chọn nhóm mô hình)
+    '🍌 Nano Banana 2 Lite',
+    '🍌 Nano Banana 2.1',
+    '🍌 Nano Banana 3',
+  ];
+  const ariaOf = (i) => (i === 0 ? 'Điều kiện kích hoạt cài đặt' : i === 1 ? 'Chọn nhóm mô hình' : null);
+  const page = {
+    locator: () => ({
+      count: async () => labels.length,
+      nth: (i) => ({
+        getAttribute: async () => ariaOf(i),
+        innerText: async () => labels[i],
+      }),
+    }),
+  };
+  assert.equal(await findModelButton(page, 'Nano Banana 2.1'), 3);
+  assert.equal(await findModelButton(page, 'Nano Banana 3'), 4);
+  assert.equal(await findModelButton(page, 'Nano Banana 9'), -1);
 });
 
 test('Flow báo không tăng được độ phân giải: giữ đúng câu của Flow', () => {

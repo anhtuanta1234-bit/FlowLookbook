@@ -335,24 +335,51 @@ function chipHasModel(text, want) {
   return !!(ver && new RegExp(`(?<![\\dx])${ver[0].replace('.', '\\.')}(?![\\d.])`).test(t));
 }
 
+// Chuẩn hoá chữ trên nút model của Flow: bỏ biểu tượng 🍌 đầu dòng và chữ "arrow_drop_down" cuối.
+function cleanModelLabel(s) {
+  return normalizeModel(s)
+    .replace(/^[^A-Za-z]+/, '')
+    .replace(/\s*arrow_drop_down\s*$/i, '')
+    .trim();
+}
+
 // Danh sách model đang hiện trong menu "Chọn nhóm mô hình" (đọc theo chữ, không theo vị trí).
+// Chỉ đọc nút/mục menu ĐANG HIỆN; mục model của Flow có thêm 🍌 nên phải bỏ biểu tượng trước khi so.
 async function visibleModelNames(p) {
   return p.evaluate(() => {
     const seen = new Set();
-    const nodes = document.querySelectorAll('[role=menuitemradio],[role=menuitem],[role=option],[role=radio],li,button,div,span');
+    const nodes = document.querySelectorAll('button,[role=menuitemradio],[role=menuitem],[role=option],[role=radio]');
     for (const el of nodes) {
+      const aria = el.getAttribute('aria-label') || '';
+      if (/Chọn nhóm mô hình|Điều kiện kích hoạt cài đặt/i.test(aria)) continue; // nút mở menu/chip, không phải mục model
       const t = (el.textContent || '').replace(/\s+/g, ' ').trim();
       if (!t || t.length > 60) continue;
-      if (!/^(Nano Banana|Imagen|Veo|Gemini|Flux)\b/i.test(t)) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 4 || r.height < 4) continue;
       if (el.checkVisibility && !el.checkVisibility()) continue; // mục model ẩn trong menu đóng không tính
-      const pt = el.parentElement ? (el.parentElement.textContent || '').replace(/\s+/g, ' ').trim() : '';
-      if (pt === t) continue; // chỉ lấy phần tử nhỏ nhất chứa đúng tên model
-      seen.add(t);
+      const clean = t.replace(/^[^A-Za-z]+/, '').replace(/\s*arrow_drop_down\s*$/i, '').trim();
+      if (!/^(Nano Banana|Imagen|Veo|Gemini|Flux)\b/i.test(clean)) continue;
+      seen.add(clean);
     }
     return [...seen];
   });
+}
+
+// Tìm nút mục model ĐANG HIỆN trong menu theo đúng tên (bỏ qua chip và nút xổ xuống).
+async function findModelButton(p, want) {
+  const btns = p.locator('button:visible');
+  const n = await btns.count().catch(() => 0);
+  const lc = (s) => s.toLowerCase();
+  let fallback = -1;
+  for (let i = 0; i < n; i++) {
+    const b = btns.nth(i);
+    const aria = await b.getAttribute('aria-label').catch(() => '') || '';
+    if (/Chọn nhóm mô hình|Điều kiện kích hoạt cài đặt/i.test(aria)) continue;
+    const label = cleanModelLabel(await b.innerText().catch(() => ''));
+    if (lc(label) === lc(want)) return i;
+    if (fallback < 0 && lc(label).startsWith(lc(want))) fallback = i;
+  }
+  return fallback;
 }
 
 // Ghi nhớ các model Flow đang có để giao diện báo khi Flow thêm model mới.
@@ -390,10 +417,14 @@ async function chooseModel(p, wanted) {
       throw new Error(`Model “${want}” không có trên Flow. Flow hiện có: ${names.join(', ')}. Vào Bước 3 → Cài đặt Flow để chọn model khác.`);
     }
     const pick = match || want;
-    // Bấm mục model ĐANG HIỆN (không force mù) rồi đọc lại chip để chắc chắn đã chọn đúng.
-    const item = p.getByText(pick, { exact: true }).last();
-    await item.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
-    await item.click().catch(async () => item.click({ force: true }));
+    // Mục model trong menu có thêm 🍌 nên getByText(exact) không bao giờ khớp — bấm theo nút đang hiện theo tên đã chuẩn hoá.
+    const idx = await findModelButton(p, pick);
+    if (idx < 0) {
+      await p.keyboard.press('Escape').catch(() => {});
+      throw new Error(`Không thấy mục model “${pick}” trong menu model của Flow${names.length ? ' (Flow hiện có: ' + names.join(', ') + ')' : ''}.`);
+    }
+    const item = p.locator('button:visible').nth(idx);
+    await item.click({ timeout: 8000 }).catch(async () => item.click({ force: true, timeout: 8000 }));
     await human();
     if (chipHasModel(await chipText(p), want)) return true;
     await p.keyboard.press('Escape').catch(() => {});
@@ -1303,4 +1334,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton } };
