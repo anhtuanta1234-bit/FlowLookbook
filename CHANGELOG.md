@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+## v1.8.7 - 2026-12-12
+Bản cập nhật 1.8.7.
+
 ## v1.8.6 - 2026-12-12
-- Bước 0: thêm nút **Đưa sang Bước 2** — chọn đích Bước 1/Bước 2 rồi bấm từng ảnh/cảnh chụp để đưa vào khung ảnh đầu vào của bước đó (không đưa tất cả như Bước 3). Đã đưa sang Bước 3 vẫn chọn tiếp để đưa ảnh khác vào Bước 1 hoặc Bước 2; mỗi ảnh hiện thẻ B1/B2/B3 theo các bước đã đưa vào.
+- Bước 0: đổi cách đưa ảnh — bấm vào từng ảnh/cảnh chụp chỉ **chọn** ảnh đó (không tự đưa vào bước nào); hàng nút gồm **Chọn tất cả** → **Đưa vào Bước 1** → **Đưa vào Bước 2** → **Đưa vào Bước 3**: hai nút đầu đưa các ảnh đã chọn vào khung đầu vào Bước 1/2, nút Bước 3 đưa tất cả. Bỏ thẻ B1/B2/B3 trên ảnh.
 
 ## v1.8.5 - 2026-12-12
 - Bước 1: ô chọn model Flow đặt ngay ở Bước 1; chọn một lần thì Bước 2–3 lên Flow đều dùng đúng model đó.
