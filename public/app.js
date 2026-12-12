@@ -74,6 +74,7 @@ const I = {
   right: ic('<path d="M9 18l6-6-6-6"/>'),
   fit: ic('<path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/>'),
   folder: ic('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  pencil: ic('<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>'),
   gear: ic('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
   circle: ic('<circle cx="12" cy="12" r="8.5"/>'),
   checkFill: ic('<circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none"/><path d="M7.8 12.4l3 3 5.5-6" stroke="#fff" stroke-width="2.4"/>'),
@@ -706,17 +707,30 @@ function renderMain() {
   document.title = `${p.name} — Flow Lookbook`;
   $('#main').innerHTML = `
     <div class="phead">
-      <input class="pname" id="pname" value="${esc(p.name)}" aria-label="Tên sản phẩm" data-tip="Tên hiển thị của sản phẩm. Thư mục lưu ảnh 2K: ${esc(p.outputFolder || p.name)} (giữ nguyên khi đổi tên để không mất liên kết ảnh).">
+      <span class="pname-wrap"><input class="pname" id="pname" value="${esc(p.name)}" aria-label="Tên sản phẩm" readonly data-tip="Tên hiển thị của sản phẩm. Bấm hình cây bút bên cạnh để đổi tên. Thư mục lưu ảnh 2K: ${esc(p.outputFolder || p.name)} (giữ nguyên khi đổi tên để không mất liên kết ảnh)."><button class="btn ghost sm pname-edit" id="btnRenameProject" type="button" aria-label="Đổi tên sản phẩm" data-tip="Đổi tên sản phẩm">${I.pencil}</button></span>
       <div class="steps" id="steps" role="tablist" aria-label="Các bước"></div>
       <div class="grow"></div>
       <button class="btn sm" data-act="openout" data-tip="Mở thư mục chứa ảnh 2K của sản phẩm này">${I.folder} Mở thư mục kết quả</button>
     </div>
     <div class="ws${S.socialTab ? ' social-mode' : ''}"><section class="pane" id="ctl"></section><section class="pane" id="resPane"></section></div>`;
-  $('#pname').onchange = async (e) => {
+  const pnameEl = $('#pname');
+  const endRename = () => { pnameEl.readOnly = true; pnameEl.classList.remove('editing'); };
+  $('#btnRenameProject').onclick = () => {
+    pnameEl.readOnly = false;
+    pnameEl.classList.add('editing');
+    pnameEl.focus();
+    pnameEl.select();
+  };
+  pnameEl.onkeydown = (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); pnameEl.blur(); }
+    else if (e.key === 'Escape') { pnameEl.value = p.name; pnameEl.blur(); }
+  };
+  pnameEl.onchange = async (e) => {
+    endRename();
     const name = e.target.value.trim();
-    if (!name || name === p.name) return;
+    if (!name || name === p.name) { e.target.value = p.name; return; }
     if (duplicateName(name, p.id)) { toast(`Tên sản phẩm "${name}" đã tồn tại. Vui lòng đặt tên khác.`, 'err'); e.target.value = p.name; return; }
-    try { await api('PATCH', `/api/projects/${p.id}`, { name }); }
+    try { await api('PATCH', `/api/projects/${p.id}`, { name }); p.name = name; if (S.p) S.p = p; document.title = `${name} — Flow Lookbook`; renderSidebar(); }
     catch (er) { e.target.value = p.name; fail(er); }
   };
   buildCtl(); refresh();

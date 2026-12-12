@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.8.9 - 2026-12-12
+- Tên dự án: thêm hình cây bút cạnh tên dự án — bấm vào để sửa tên (Enter để lưu, Esc để hủy).
+
 ## v1.8.8 - 2026-12-12
 Bản cập nhật 1.8.8.
 
