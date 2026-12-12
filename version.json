@@ -1,5 +1,5 @@
 {
-  "version": "1.8.5",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.8.5/Flow.Lookbook.Setup.1.8.5.exe",
-  "notes": "- Bước 1: ô chọn model Flow đặt ngay ở Bước 1; chọn một lần thì Bước 2–3 lên Flow đều dùng đúng model đó.\n- Sửa lỗi tool đứng im ở bước chọn model (chưa tải được ảnh lên Flow): mục model trong menu có thêm biểu tượng 🍌 nên cách tìm cũ không thấy mục nào; đã sửa để bấm đúng nút model đang hiện và kiểm tra lại trên Flow thật."
+  "version": "1.8.6",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.8.6/Flow.Lookbook.Setup.1.8.6.exe",
+  "notes": "- Bước 0: thêm nút **Đưa sang Bước 2** — chọn đích Bước 1/Bước 2 rồi bấm từng ảnh/cảnh chụp để đưa vào khung ảnh đầu vào của bước đó (không đưa tất cả như Bước 3). Đã đưa sang Bước 3 vẫn chọn tiếp để đưa ảnh khác vào Bước 1 hoặc Bước 2; mỗi ảnh hiện thẻ B1/B2/B3 theo các bước đã đưa vào."
 }

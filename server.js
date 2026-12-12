@@ -176,7 +176,7 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
   const sessionId = String(req.body?.sessionId || '');
-  const target = req.body?.target === 's3' ? 's3' : 's1';
+  const target = ['s1', 's2', 's3'].includes(req.body?.target) ? req.body.target : 's1';
   const indexes = Array.isArray(req.body?.indexes)
     ? req.body.indexes.map(Number).filter((n) => Number.isInteger(n) && n >= 0)
     : [];
@@ -195,6 +195,10 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
           const order = Number.isInteger(fresh.s3.nextOrder) && fresh.s3.nextOrder > maxOrder ? fresh.s3.nextOrder : maxOrder + 1;
           fresh.s3.nextOrder = order + 1;
           fresh.s3.scenes.push({ id: store.uid(4), order, file, label: `Cảnh ${order}`, runs: [], chosen: null, flowUrl: null });
+        } else if (target === 's2') {
+          fresh.s2 = fresh.s2 || { extras: [] };
+          if (!Array.isArray(fresh.s2.extras)) fresh.s2.extras = [];
+          fresh.s2.extras.push(file);
         } else {
           fresh.s1.inputs.push(file);
         }
@@ -204,8 +208,8 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
       pushProject(fresh);
       return { p: fresh, added };
     });
-    // Dọn thư mục tạm _tamanhgoc sau khi đã lưu ảnh vào dự án (tránh để sót rác).
-    fs.promises.rm(path.join(store.outputDirFor(p), social.TAM_DIRNAME), { recursive: true, force: true }).catch(() => {});
+    // KHÔNG xoá _tamanhgoc ở đây: người dùng có thể còn chọn tiếp ảnh khác để đưa vào Bước 1/2/3.
+    // Thư mục tạm chỉ dọn khi bấm "Tôi có ảnh sẵn" hoặc lấy link mới (route cleanup).
     if (out.code) return res.status(out.code).json({ error: 'Dự án không còn tồn tại.' });
     res.json({
       project: out.p,
@@ -216,7 +220,7 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
       folder: social.TAM_DIRNAME,
     });
   } catch (e) {
-    res.status(e.code || 400).json({ error: e.message || `Không thêm được ảnh vào ${target === 's3' ? 'Bước 3' : 'Bước 1'}.` });
+    res.status(e.code || 400).json({ error: e.message || `Không thêm được ảnh vào ${{ s1: 'Bước 1', s2: 'Bước 2', s3: 'Bước 3' }[target]}.` });
   }
 });
 
@@ -357,7 +361,7 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
   const names = Array.isArray(req.body?.names) ? req.body.names.map(String) : [];
-  const target = req.body?.target === 's3' ? 's3' : 's1';
+  const target = ['s1', 's2', 's3'].includes(req.body?.target) ? req.body.target : 's1';
   try {
     const prepared = await social.prepareCaptures(p, names);
     const out = await writeLock.run(() => {
@@ -373,6 +377,10 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
           const order = Number.isInteger(fresh.s3.nextOrder) && fresh.s3.nextOrder > maxOrder ? fresh.s3.nextOrder : maxOrder + 1;
           fresh.s3.nextOrder = order + 1;
           fresh.s3.scenes.push({ id: store.uid(4), order, file, label: `Cảnh ${order}`, runs: [], chosen: null, flowUrl: null });
+        } else if (target === 's2') {
+          fresh.s2 = fresh.s2 || { extras: [] };
+          if (!Array.isArray(fresh.s2.extras)) fresh.s2.extras = [];
+          fresh.s2.extras.push(file);
         } else {
           fresh.s1.inputs.push(file);
         }
@@ -382,8 +390,7 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
       pushProject(fresh);
       return { p: fresh, added };
     });
-    // Ảnh đã nằm trong assets: dọn thư mục tạm video/captures.
-    fs.promises.rm(path.join(store.outputDirFor(p), social.VIDEO_DIRNAME), { recursive: true, force: true }).catch(() => {});
+    // KHÔNG xoá _tamvideo ở đây: còn phải chụp/đưa thêm cảnh vào Bước 1/2/3. Chỉ dọn ở route cleanup.
     if (out.code) return res.status(out.code).json({ error: 'Dự án không còn tồn tại.' });
     res.json({
       project: out.p,
