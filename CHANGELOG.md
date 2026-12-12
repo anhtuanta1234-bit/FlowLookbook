@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.8.4 - 2026-12-12
+- Sửa lỗi Bước 3 báo “Không thể xác minh đầy đủ ảnh tham chiếu”: tool chờ thumbnail trong Flow hiện đủ rồi mới đối chiếu thứ tự ảnh, không dừng oan khi Flow render chậm.
+- Sửa lỗi chọn model trên Flow: chỉ đọc/bấm nút model đang hiển thị (không nhầm menu model ẩn), chọn xong kiểm tra lại đúng model đã chọn ở Bước 3; bỏ cơ chế tự rơi về Nano Banana 2.1 khi không tìm thấy model.
+
 ## v1.8.3 - 2026-12-12
 - Bước 3: thêm ô chọn model Flow (Nano Banana 2.1 / 3…); tool chọn đúng model theo tên trên Flow, không còn chọn theo vị trí.
 - Bước 3: thêm nút **Cài đặt Flow** (bánh răng) gồm model, số lượt chạy cùng lúc, tải 2K, chế độ nhanh, giới hạn tab Chrome; có nút **Kiểm tra model mới** để báo khi Flow thêm model mới.

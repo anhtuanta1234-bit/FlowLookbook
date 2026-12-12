@@ -22,8 +22,9 @@ const L = {
   plus: (p) => p.getByRole('button', { name: /Thêm thành phần/ }).first(),
   submit: (p) => p.getByRole('button', { name: /Bắt đầu tạo/ }).first(),
   // nút cài đặt model/tỉ lệ/số ảnh; aria-label "Điều kiện kích hoạt cài đặt", chữ hiển thị chứa tên model.
+  // CHỈ lấy nút ĐANG HIỆN: menu model ẩn trong DOM cũng chứa chữ "Nano Banana" — lấy nhầm sẽ tưởng đã chọn đúng model.
   // (TUYỆT ĐỐI không bấm nút "Tác nhân" bên cạnh)
-  chip: (p) => p.locator('button[aria-label="Điều kiện kích hoạt cài đặt"], button:has-text("Nano Banana"), button:has-text("Veo")').first(),
+  chip: (p) => p.locator('button:visible[aria-label="Điều kiện kích hoạt cài đặt"], button:visible:has-text("Nano Banana"), button:visible:has-text("Veo")').first(),
   // Flow mới: tỉ lệ khung hình là nút xổ xuống (16:9 ▾), 9:16 nằm trong menu.
   ratio: (p) => p.locator('button[aria-label^="Tỷ lệ khung hình"], button[aria-label^="Aspect ratio"]').first(),
   ratio916: (p) => p.locator('[role=menuitemradio]', { hasText: /^\s*9:16\b/ }).first(),
@@ -304,7 +305,16 @@ async function probeModels() {
 }
 
 // ---------------- cài đặt: 9:16, số ảnh, model ----------------
-async function chipText(p) { return (await L.chip(p).innerText()).replace(/\s+/g, ' '); }
+async function chipText(p) {
+  const chip = L.chip(p);
+  const [label, text] = await Promise.all([
+    chip.getAttribute('aria-label').catch(() => ''),
+    chip.innerText().catch(() => ''),
+  ]);
+  // aria-label của nút cài đặt không chứa tên model → chỉ ghép khi nó nêu tên model.
+  const extra = /nano banana|imagen|veo|gemini|flux/i.test(label || '') ? label : '';
+  return `${extra} ${text || ''}`.replace(/\s+/g, ' ').trim();
+}
 
 const normalizeModel = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 const MODEL_WORD = /^(Nano Banana|Imagen|Veo|Gemini|Flux)\b/i;
@@ -336,6 +346,7 @@ async function visibleModelNames(p) {
       if (!/^(Nano Banana|Imagen|Veo|Gemini|Flux)\b/i.test(t)) continue;
       const r = el.getBoundingClientRect();
       if (r.width < 4 || r.height < 4) continue;
+      if (el.checkVisibility && !el.checkVisibility()) continue; // mục model ẩn trong menu đóng không tính
       const pt = el.parentElement ? (el.parentElement.textContent || '').replace(/\s+/g, ' ').trim() : '';
       if (pt === t) continue; // chỉ lấy phần tử nhỏ nhất chứa đúng tên model
       seen.add(t);
@@ -358,25 +369,37 @@ function rememberDetectedModels(models) {
 async function chooseModel(p, wanted) {
   const want = normalizeModel(wanted) || 'Nano Banana 2.1';
   if (chipHasModel(await chipText(p), want)) return true;
-  const group = p.getByRole('button', { name: /Chọn nhóm mô hình/ }).first();
-  if (!(await group.count().catch(() => 0))) return false;
-  await group.click({ force: true });
-  await human();
-  const names = await visibleModelNames(p);
-  rememberDetectedModels(names);
   const lc = (s) => s.toLowerCase();
-  const match = names.find((n) => lc(n) === lc(want))
-    || names.find((n) => lc(n).startsWith(lc(want)))
-    || names.find((n) => lc(n).includes(lc(want)))
-    || names.find((n) => /nano banana 2\.1/i.test(n));
-  if (names.length && !match) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const group = p.getByRole('button', { name: /Chọn nhóm mô hình/ }).first();
+    if (!(await group.count().catch(() => 0))) return false;
+    await group.click({ force: true });
+    await human();
+    // Đợi menu hiện thật rồi mới đọc danh sách (đọc ngay dễ hụt lúc menu chưa mở).
+    let names = [];
+    for (let i = 0; i < 10 && !names.length; i++) {
+      names = await visibleModelNames(p).catch(() => []);
+      if (!names.length) await sleep(300);
+    }
+    rememberDetectedModels(names);
+    const match = names.find((n) => lc(n) === lc(want))
+      || names.find((n) => lc(n).startsWith(lc(want)))
+      || names.find((n) => lc(n).includes(lc(want)));
+    if (names.length && !match) {
+      await p.keyboard.press('Escape').catch(() => {});
+      throw new Error(`Model “${want}” không có trên Flow. Flow hiện có: ${names.join(', ')}. Vào Bước 3 → Cài đặt Flow để chọn model khác.`);
+    }
+    const pick = match || want;
+    // Bấm mục model ĐANG HIỆN (không force mù) rồi đọc lại chip để chắc chắn đã chọn đúng.
+    const item = p.getByText(pick, { exact: true }).last();
+    await item.waitFor({ state: 'visible', timeout: 8000 }).catch(() => {});
+    await item.click().catch(async () => item.click({ force: true }));
+    await human();
+    if (chipHasModel(await chipText(p), want)) return true;
     await p.keyboard.press('Escape').catch(() => {});
-    throw new Error(`Model “${want}” không có trên Flow. Flow hiện có: ${names.join(', ')}. Vào Bước 3 → Cài đặt Flow để chọn model khác.`);
+    await human();
   }
-  const pick = match || want;
-  await p.getByText(pick, { exact: true }).last().click({ force: true });
-  await human();
-  return true;
+  return false;
 }
 
 // Bảng cài đặt đang mở sẵn (tránh bấm chip lần nữa làm nó đóng lại).
@@ -474,6 +497,13 @@ async function closePicker(p) {
 // Mục ảnh THẬT trong hộp chọn (có thêm chữ "Hình ảnh"); tránh nhầm với nút cùng tên ở lưới dự án phía sau hộp chọn.
 const pickerItem = (p, name) => p.locator('button:visible', { hasText: name }).filter({ hasText: 'Hình ảnh' }).first();
 
+// Link ảnh trong hộp chọn: lấy currentSrc (ảnh đang hiển thị) thay vì thuộc tính src thô.
+async function pickerImgSrc(item) {
+  const img = item.locator('img').first();
+  return img.evaluate((el) => el.currentSrc || el.src || el.getAttribute('src') || '').catch(async () =>
+    img.getAttribute('src').catch(() => null));
+}
+
 // Sau khi bấm 1 mục ảnh: Flow có lúc thêm luôn vào câu lệnh, có lúc cần bấm "Thêm vào câu lệnh". Xử lý cả hai.
 async function confirmAdd(p, before) {
   const t1 = Date.now();
@@ -519,7 +549,7 @@ async function attachFile(t, file) {
     }
     const item = pickerItem(p, name);
     await item.waitFor({ timeout: 90000 }).catch(() => { throw new Error('Tải ảnh lên Flow quá lâu hoặc thất bại: ' + path.basename(file)); });
-    const expected = await item.locator('img').first().getAttribute('src').catch(() => null);
+    const expected = await pickerImgSrc(item);
     t.uploaded.set(key, name);
     await item.click({ force: true });
     await human();
@@ -550,16 +580,38 @@ async function composerThumbSrcs(p) {
 }
 const srcBase = (u) => String(u || '').split('?')[0].replace(/=[sw]\d+[^/]*$/i, '');
 
+// Mã định danh của ảnh: bỏ query và hậu tố kích thước kiểu Google (=s1024, =w800-h600…) để
+// so sánh link ở hộp chọn với thumbnail trong ô nhập (Flow trả kích thước khác nhau cho cùng một ảnh).
+function srcId(u) {
+  const s = srcBase(u).split('#')[0];
+  if (!s || /^(data|blob):/i.test(s)) return s;
+  const seg = s.split('/').filter(Boolean).pop() || s;
+  return seg.replace(/=[^/]*$/, '');
+}
+
 async function verifyComposerOrder(p, expected) {
-  const got = (await composerThumbSrcs(p)).map(srcBase);
-  const want = expected.map(srcBase);
-  if (!want.length || got.length !== want.length || want.some((src) => !src) || got.some((src) => !src)) {
+  const want = expected.map(srcId);
+  if (!want.length || want.some((src) => !src)) {
     throw new Error('Không thể xác minh đầy đủ ảnh tham chiếu trong Flow. Tool đã dừng để tránh tạo ảnh với ảnh sai hoặc thiếu.');
   }
-  if (want.some((src, i) => got[i] !== src)) {
+  // Flow render thumbnail chậm sau khi đính ảnh xong: chờ tối đa ~20 giây rồi mới kết luận.
+  let got = [];
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    got = (await composerThumbSrcs(p).catch(() => [])).map(srcId).filter(Boolean);
+    if (got.length >= want.length) break;
+    await sleep(400);
+  }
+  // Các ảnh kỳ vọng phải xuất hiện ĐÚNG THỨ TỰ trong ô nhập (thừa ảnh trang trí khác thì bỏ qua).
+  let gi = 0;
+  for (const src of got) { if (src === want[gi]) gi++; if (gi >= want.length) break; }
+  if (gi < want.length) {
+    if (got.length < want.length) {
+      throw new Error(`Không thể xác minh đầy đủ ảnh tham chiếu trong Flow (ô nhập có ${got.length}/${want.length} ảnh). Tool đã dừng để tránh tạo ảnh với ảnh sai hoặc thiếu.`);
+    }
     throw new Error('Thứ tự ảnh trong ô nhập của Flow bị lệch. Tool đã dừng để không gửi sai thứ tự.');
   }
-  return { verified: true, count: got.length };
+  return { verified: true, count: want.length };
 }
 
 // Gửi TẤT CẢ ảnh đầu vào lên Flow trong MỘT lượt chọn file (nhanh hơn tải từng ảnh), rồi thêm vào ô nhập ĐÚNG THỨ TỰ
@@ -599,7 +651,7 @@ async function attachFiles(t, files) {
     await p.getByPlaceholder(/Tìm kiếm thành phần/).first().fill(x.name);
     const item = pickerItem(p, x.name);
     await item.waitFor({ timeout: 30000 });
-    expected.push(await item.locator('img').first().getAttribute('src').catch(() => null));
+    expected.push(await pickerImgSrc(item));
     await item.click({ force: true });
     await human();
     await confirmAdd(p, before);
@@ -1251,4 +1303,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder } };

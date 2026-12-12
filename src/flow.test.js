@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -119,6 +119,28 @@ test('chipHasModel: nhận đúng model theo tên, không nhầm 2.1 với 3 hay
   assert.equal(chipHasModel('🍌 Nano Banana 3 crop_9_16 x4', 'Nano Banana 2.1'), false);
   assert.equal(chipHasModel('🍌 Nano Banana 3 crop_9_16 x4', 'Nano Banana 3'), true);
   assert.equal(chipHasModel('🍌 Nano Banana 2 Lite crop_9_16 x4', 'Nano Banana 2.1'), false);
+});
+
+test('srcId: cùng ảnh với hậu tố kích thước khác nhau cho cùng một mã', () => {
+  assert.equal(srcId('https://lh3.googleusercontent.com/ABC123=s1024'), 'ABC123');
+  assert.equal(srcId('https://lh3.googleusercontent.com/ABC123=w800-h600?x=1'), 'ABC123');
+  assert.equal(srcId('https://lh3.googleusercontent.com/ABC123=s1024-rj'), 'ABC123');
+  assert.notEqual(srcId('https://x/AAA=s64'), srcId('https://x/BBB=s64'));
+});
+
+test('verifyComposerOrder: chờ thumbnail hiện rồi đối chiếu đúng thứ tự; lệch thứ tự thì dừng', async () => {
+  let calls = 0;
+  const slowPage = { evaluate: async () => { calls++; return calls < 3 ? [] : ['https://x/AAA=s64', 'https://x/BBB=w64']; } };
+  const ok = await verifyComposerOrder(slowPage, ['https://x/AAA=s1024', 'https://x/BBB=s1024']);
+  assert.deepEqual(ok, { verified: true, count: 2 });
+  const wrongOrder = { evaluate: async () => ['https://x/BBB=s64', 'https://x/AAA=s64'] };
+  await assert.rejects(() => verifyComposerOrder(wrongOrder, ['https://x/AAA=s1024', 'https://x/BBB=s1024']), /thứ tự/i);
+});
+
+test('chip model chỉ lấy nút đang hiện, không bắt nhầm menu model ẩn trong DOM', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  assert.match(src, /button:visible\[aria-label="Điều kiện kích hoạt cài đặt"\]/);
+  assert.doesNotMatch(src, /const match = names\.find\(\(n\) => lc\(n\) === lc\(want\)\)[\s\S]*?nano banana 2\\\.1/i, 'không được tự rơi về 2.1 khi model muốn chọn không có');
 });
 
 test('Flow báo không tăng được độ phân giải: giữ đúng câu của Flow', () => {
