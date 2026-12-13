@@ -1,5 +1,5 @@
 {
-  "version": "1.9.5",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.9.5/Flow.Lookbook.Setup.1.9.5.exe",
-  "notes": "- Sửa lỗi tải 2K treo ở trạng thái “đang lưu” rồi báo không lấy được 2K: tool chờ mở tab mới theo số tab thật và tối đa 30 giây thay vì chờ vô hạn theo bộ đếm có thể bị lệch.\n- Tải 2K: dọn bản gốc thừa trong thư mục tạm `_tam-tai2k` sau mỗi lượt tải (trước đây các bản sao chất đầy thư mục tạm)."
+  "version": "1.9.6",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.9.6/Flow.Lookbook.Setup.1.9.6.exe",
+  "notes": "- Tải 2K: thư mục tạm `_tam-tai2k` chuyển vào trong thư mục của từng dự án (ví dụ `output\\<dự án>\\_tam-tai2k`) thay vì dùng chung ở gốc thư mục lưu ảnh; tải xong ảnh chuyển thẳng vào `_tam` của dự án và hiện lên khung xem trước của cảnh để bấm Chọn/Làm lại."
 }

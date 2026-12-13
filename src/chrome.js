@@ -62,16 +62,15 @@ function listBrowsers() {
   });
 }
 
-// Thư mục tạm dùng chung cho file trình duyệt tải xuống: nằm ngay trong thư mục lưu ảnh
-// (cùng ổ đĩa) để tool chuyển file vào _tam của dự án tức thì, không còn bản sao ở Downloads.
-function downloadStagingDir() {
-  return path.join(cfg.get().outputRoot, '_tam-tai2k');
+// Thư mục tạm cho file trình duyệt tải xuống: nằm NGAY trong thư mục của dự án
+// (mặc định thư mục lưu ảnh) để tool chuyển file vào _tam của dự án tức thì, không còn bản sao ở Downloads.
+function downloadStagingDir(projectDir) {
+  return path.join(projectDir || cfg.get().outputRoot, '_tam-tai2k');
 }
 
-// Dọn file tạm cũ trong thư mục tạm dùng chung (bản gốc trình duyệt ghi lại sau mỗi lượt tải):
+// Dọn file tạm cũ trong thư mục tạm của dự án (bản gốc trình duyệt ghi lại sau mỗi lượt tải):
 // chỉ xoá file đã nằm lâu hơn ngưỡng để không đụng file của lượt tải song song đang chạy.
-function sweepStagingDir(maxAgeMs = 60000) {
-  const dir = downloadStagingDir();
+function sweepStagingDir(dir = downloadStagingDir(), maxAgeMs = 60000) {
   try {
     const now = Date.now();
     for (const name of fs.readdirSync(dir)) {
@@ -93,20 +92,20 @@ function cleanStagingDir() {
   } catch (_) {}
 }
 
-// Đặt thư mục Tải xuống mặc định của hồ sơ cho trình duyệt: file tải về thư mục tạm dùng chung
-// thay vì thư mục Downloads của hệ thống. Chỉ ghi khi trình duyệt chưa chạy (lúc khởi động).
+// Thư mục tải xuống của trình duyệt được đặt THEO TỪNG DỰ ÁN qua CDP trước mỗi lượt tải
+// (xem download2kOnce trong flow.js) nên hồ sơ không còn trỏ về thư mục tạm dùng chung ở gốc output:
+// xoá khoá default_directory cũ nếu có để không tải nhầm chỗ.
 function setDownloadPrefs(profileDir) {
   const file = path.join(profileDir, 'Default', 'Preferences');
   try {
+    if (!fs.existsSync(file)) return;
     let j;
-    if (fs.existsSync(file)) {
-      try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return; }
-    } else {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      j = {};
+    try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return; }
+    if (j.download && 'default_directory' in j.download) {
+      delete j.download.default_directory;
+      j.download.prompt_for_download = false;
+      fs.writeFileSync(file, JSON.stringify(j));
     }
-    j.download = { ...(j.download || {}), default_directory: downloadStagingDir(), prompt_for_download: false };
-    fs.writeFileSync(file, JSON.stringify(j));
   } catch (_) {}
 }
 
@@ -181,7 +180,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
         const dir = profile();
         seedProfile(dir, seedFrom); // copy profile cũ trước khi Chrome khởi động
         fs.mkdirSync(dir, { recursive: true });
-        if (stagingDownload) { cleanStagingDir(); setDownloadPrefs(dir); }
+        if (stagingDownload) { setDownloadPrefs(dir); }
         if (muteTranslate) disableTranslatePrefs(dir); // không hiện thanh/bong bóng Google Dịch
         const args = [
           `--remote-debugging-port=${p}`,
@@ -210,14 +209,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       }
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${p}`);
       browser.on('disconnected', () => { browser = null; openPages = 0; });
-      if (stagingDownload) {
-        // Ra lệnh qua CDP: mọi file tải xuống đều vào thư mục tạm dùng chung trong thư mục lưu ảnh.
-        try {
-          const s = await browser.newBrowserCDPSession();
-          try { await s.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadStagingDir(), eventsEnabled: true }); }
-          finally { await s.detach().catch(() => {}); }
-        } catch (_) {}
-      }
+      // Thư mục tải xuống đặt theo từng dự án trước mỗi lượt tải 2K (flow.js qua CDP), không đặt dùng chung ở đây.
       // Firefly khởi động trong automation thì đẩy ra ngoài màn hình NGAY, không để ló lên dù 1 giây.
       if (maximized && !visible) await setOffscreen(browser).catch(() => {});
       return browser;

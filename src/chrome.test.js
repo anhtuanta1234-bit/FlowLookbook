@@ -7,8 +7,8 @@ const src = fs.readFileSync(path.join(__dirname, 'chrome.js'), 'utf8');
 
 test('Flow và Firefly dùng 2 cổng CDP + 2 profile Chrome riêng biệt', () => {
   assert.match(src, /function createChrome\(\{ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate, findExe, stagingDownload \}\)/, 'phải tạo được các bộ Chrome độc lập');
-  assert.match(src, /Browser\.setDownloadBehavior/, 'file tải về thư mục tạm dùng chung qua CDP');
-  assert.match(src, /default_directory: downloadStagingDir\(\)/, 'hồ sơ trình duyệt đặt sẵn thư mục tải xuống là thư mục tạm');
+  assert.match(src, /stagingDownload/, 'bộ Flow bật cơ chế thư mục tải theo dự án');
+  assert.match(src, /delete j\.download\.default_directory/, 'hồ sơ không còn trỏ thư mục tải dùng chung ở gốc output (đặt theo từng dự án khi tải)');
   assert.match(src, /'_tam-tai2k'/, 'thư mục tạm nằm trong thư mục lưu ảnh');
   assert.match(src, /ctx\.pages\(\)\.length >= maxTabs\(\)/, 'chờ mở tab mới theo số tab thật, không theo bộ đếm dễ lệch');
   assert.match(src, /Date\.now\(\) - waitStart < 30000/, 'chờ tab tối đa 30 giây rồi vẫn tiến hành, không treo vô hạn');

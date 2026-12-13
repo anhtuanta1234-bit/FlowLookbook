@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, stagingDirFor } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -199,6 +199,15 @@ test('moveDownload: chuyển thẳng file ở thư mục tạm vào đích, khô
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('stagingDirFor: thư mục tạm tải xuống nằm trong thư mục của dự án', () => {
+  const os = require('node:os');
+  const p = path.join(os.tmpdir(), 'du-an-1', '_tam', 'prev-abc.png');
+  assert.equal(stagingDirFor(null, p), path.join(os.tmpdir(), 'du-an-1', '_tam-tai2k'));
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  assert.match(src, /Browser\.setDownloadBehavior/, 'đặt thư mục tải qua CDP trước mỗi lượt tải');
+  assert.match(src, /withDownloadPathLock/, 'đặt thư mục tải nối tiếp để tải song song không giành nhau');
 });
 
 test('Flow báo không tăng được độ phân giải: giữ đúng câu của Flow', () => {

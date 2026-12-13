@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.9.6 - 2026-12-13
+- Tải 2K: thư mục tạm `_tam-tai2k` chuyển vào trong thư mục của từng dự án (ví dụ `output\<dự án>\_tam-tai2k`) thay vì dùng chung ở gốc thư mục lưu ảnh; tải xong ảnh chuyển thẳng vào `_tam` của dự án và hiện lên khung xem trước của cảnh để bấm Chọn/Làm lại.
+
 ## v1.9.5 - 2026-12-13
 - Sửa lỗi tải 2K treo ở trạng thái “đang lưu” rồi báo không lấy được 2K: tool chờ mở tab mới theo số tab thật và tối đa 30 giây thay vì chờ vô hạn theo bộ đếm có thể bị lệch.
 - Tải 2K: dọn bản gốc thừa trong thư mục tạm `_tam-tai2k` sau mỗi lượt tải (trước đây các bản sao chất đầy thư mục tạm).
