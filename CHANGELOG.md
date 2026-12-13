@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## v1.9.5 - 2026-12-13
+- Sửa lỗi tải 2K treo ở trạng thái “đang lưu” rồi báo không lấy được 2K: tool chờ mở tab mới theo số tab thật và tối đa 30 giây thay vì chờ vô hạn theo bộ đếm có thể bị lệch.
+- Tải 2K: dọn bản gốc thừa trong thư mục tạm `_tam-tai2k` sau mỗi lượt tải (trước đây các bản sao chất đầy thư mục tạm).
+
 ## v1.9.4 - 2026-12-13
 - Tải ảnh 2K: file tải xuống chỉ đi qua thư mục tạm dùng chung trong thư mục lưu ảnh (`_tam-tai2k`) rồi chuyển thẳng vào `_tam` của dự án và xoá bản tạm — không còn bản sao nằm ở thư mục Downloads của trình duyệt gây tốn dung lượng ổ đĩa.
 

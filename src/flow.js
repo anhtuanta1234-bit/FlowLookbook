@@ -1267,7 +1267,7 @@ async function moveDownload(download, tmp) {
     try {
       try { fs.renameSync(srcPath, tmp); }
       catch (_) { fs.copyFileSync(srcPath, tmp); fs.rmSync(srcPath, { force: true }); }
-      if (sizeOk()) return true;
+      if (sizeOk()) { await cleanupDownloadStaging(download); return true; }
     } catch (_) { /* rơi xuống saveAs bên dưới */ }
   }
   await download.saveAs(tmp);
@@ -1275,7 +1275,29 @@ async function moveDownload(download, tmp) {
   if (srcPath && path.resolve(srcPath) !== path.resolve(tmp)) {
     try { fs.rmSync(srcPath, { force: true }); } catch (_) {}
   }
+  if (sizeOk()) await cleanupDownloadStaging(download);
   return sizeOk();
+}
+
+// Trình duyệt cũng ghi một bản vào thư mục tạm dùng chung (_tam-tai2k) khi tải:
+// xoá đúng file đó theo tên gợi ý + dọn các file tạm cũ để ổ đĩa không chất đầy bản sao.
+async function cleanupDownloadStaging(download) {
+  try {
+    if (chrome.sweepStagingDir) chrome.sweepStagingDir();
+  } catch (_) {}
+  try {
+    const raw = download.suggestedFilename ? download.suggestedFilename() : null;
+    const sug = raw instanceof Promise ? await raw : raw;
+    if (sug && chrome.downloadStagingDir) {
+      const staging = chrome.downloadStagingDir();
+      const ext = path.extname(sug);
+      const stem = sug.slice(0, sug.length - ext.length);
+      try { fs.rmSync(path.join(staging, sug), { force: true }); } catch (_) {}
+      for (let i = 1; i <= 9; i++) {
+        try { fs.rmSync(path.join(staging, `${stem} (${i})${ext}`), { force: true }); } catch (_) {}
+      }
+    }
+  } catch (_) {}
 }
 
 async function download2kOnce({ url, flowRef, target, projectId, page: givenPage, isCanceled }) {
@@ -1284,6 +1306,7 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   const page = givenPage || await chrome.newBackgroundPage();
   const ownPage = !givenPage;
   try {
+    try { if (chrome.sweepStagingDir) chrome.sweepStagingDir(); } catch (_) {}
     // Không đợi trang tải xong hẳn, bấm ngay khi nút xuất hiện (bỏ các chờ thừa). Phần còn lại là thời gian Flow tự nâng ảnh lên 2K.
     await page.goto(`${base}/edit/${flowRef}`, { waitUntil: 'commit', timeout: 20000 });
     const dl = page.getByRole('button', { name: /Tải nội dung nghe nhìn xuống/ }).first();

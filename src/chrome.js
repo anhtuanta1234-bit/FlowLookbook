@@ -68,6 +68,21 @@ function downloadStagingDir() {
   return path.join(cfg.get().outputRoot, '_tam-tai2k');
 }
 
+// Dọn file tạm cũ trong thư mục tạm dùng chung (bản gốc trình duyệt ghi lại sau mỗi lượt tải):
+// chỉ xoá file đã nằm lâu hơn ngưỡng để không đụng file của lượt tải song song đang chạy.
+function sweepStagingDir(maxAgeMs = 60000) {
+  const dir = downloadStagingDir();
+  try {
+    const now = Date.now();
+    for (const name of fs.readdirSync(dir)) {
+      const p = path.join(dir, name);
+      try {
+        if (now - fs.statSync(p).mtimeMs >= maxAgeMs) fs.rmSync(p, { force: true });
+      } catch (_) {}
+    }
+  } catch (_) {}
+}
+
 function cleanStagingDir() {
   const dir = downloadStagingDir();
   try {
@@ -194,7 +209,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
         if (!(await pingCdp(p))) throw new Error('Chrome không mở được cổng điều khiển.');
       }
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${p}`);
-      browser.on('disconnected', () => { browser = null; });
+      browser.on('disconnected', () => { browser = null; openPages = 0; });
       if (stagingDownload) {
         // Ra lệnh qua CDP: mọi file tải xuống đều vào thư mục tạm dùng chung trong thư mục lưu ảnh.
         try {
@@ -333,11 +348,15 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   const maxTabs = () => cfg.get().maxChromeTabs || 12;
   function newBackgroundPage() {
     const run = async () => {
-      // Chờ nếu đã mở đủ số tab tối đa để tránh hết RAM.
-      while (openPages >= maxTabs()) { await new Promise((r) => setTimeout(r, 500)); }
-      openPages++;
       const b = await ensureBrowser();
       const ctx = b.contexts()[0] || (await b.newContext());
+      // Chờ nếu đã mở đủ số tab tối đa để tránh hết RAM — đếm theo số tab THẬT và chỉ chờ tối đa 30 giây
+      // (bộ đếm cũ có thể lệch khi tab đóng bất thường/đổi trình duyệt, chờ vô hạn sẽ treo mọi lượt tải).
+      const waitStart = Date.now();
+      while (ctx.pages().length >= maxTabs() && Date.now() - waitStart < 30000) {
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      openPages = ctx.pages().length;
       // Chỉ mở tab Ở NỀN. Tuyệt đối không dùng ctx.newPage() làm phương án dự phòng vì nó
       // kéo cửa sổ Chrome lên che app. Nếu CDP lỗi, thử lại; cuối cùng mới mở tab rồi ẩn ngay.
       for (let attempt = 0; attempt < 2; attempt++) {
@@ -396,6 +415,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       browser = null;
     }
     starting = null;
+    openPages = 0;
     const killed = new Set();
     if (chromePid) { await killTree(chromePid); killed.add(chromePid); chromePid = null; }
     const leftovers = await findToolChromePids();
@@ -440,7 +460,7 @@ const fireflyChrome = createChrome({
 module.exports = {
   ...flowChrome,
   createChrome,
-  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS, downloadStagingDir, cleanStagingDir, setDownloadPrefs,
+  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS, downloadStagingDir, cleanStagingDir, sweepStagingDir, setDownloadPrefs,
   flow: flowChrome,
   firefly: fireflyChrome,
   closeAll: async () => { await Promise.allSettled([flowChrome.close(), fireflyChrome.close()]); },
