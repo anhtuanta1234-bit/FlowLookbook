@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, stagingDirFor, Semaphore } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -201,13 +201,10 @@ test('moveDownload: chuyển thẳng file ở thư mục tạm vào đích, khô
   }
 });
 
-test('stagingDirFor: thư mục tạm tải xuống nằm trong thư mục của dự án', () => {
-  const os = require('node:os');
-  const p = path.join(os.tmpdir(), 'du-an-1', '_tam', 'prev-abc.png');
-  assert.equal(stagingDirFor(null, p), path.join(os.tmpdir(), 'du-an-1', '_tam-tai2k'));
+test('tải 2K thẳng về _tam: không đặt thư mục tải trung gian qua CDP (gây mất file tải)', () => {
   const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
-  assert.match(src, /Page\.setDownloadBehavior/, 'đặt thư mục tải theo từng tab qua CDP trước mỗi lượt tải');
-  assert.doesNotMatch(src, /withDownloadPathLock/, 'không khoá nối tiếp đoạn chờ file về (sẽ hoá tuần tự mọi lượt tải)');
+  assert.doesNotMatch(src, /setDownloadBehavior/, 'không override thư mục tải của Playwright');
+  assert.doesNotMatch(src, /_tam-tai2k/, 'không còn thư mục tạm trung gian');
 });
 
 test('Semaphore tải 2K: chạy đúng giới hạn song song, không hoá tuần tự', async () => {

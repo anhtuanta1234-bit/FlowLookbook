@@ -1827,18 +1827,46 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
     }));
     return;
   }
-  // 2) Tải ảnh 2K SONG SONG (mỗi ảnh tự xếp hàng ở dlLock). KHÔNG giữ khoá ở đây để nhiều cảnh chạy cùng lúc.
+  // 2) Tải ảnh 2K SONG SONG (mỗi ảnh tự xếp hàng ở dlLock). Tải xong ảnh nào ghi lên khung xem trước
+  // của cảnh ảnh đó ngay (không chờ cả lượt xong mới hiện) để người dùng xem/chọn liền.
   const failedRefs = [];
   let completed = 0;
+  const applyOne = async (im, final, cached) => {
+    const ext = path.extname(final).slice(1) || 'jpg';
+    const ref = String(im.flowRef).replace(/[^a-z0-9_-]/gi, '');
+    const nf = cached ? path.basename(final) : `hq-${ref}.${ext}`;
+    const dest = store.assetPath(projectId, nf);
+    if (!cached && (!fs.existsSync(dest) || !is2kAsset(projectId, nf))) fs.copyFileSync(final, dest);
+    if (!is2kAsset(projectId, nf)) throw new Error('File lưu về chưa đạt độ phân giải 2K.');
+    await writeLock.run(() => withRun(projectId, stage, sceneId, runId, (run, st) => {
+      const img = run.images.find((x) => x.id === im.id);
+      if (!img) return;
+      const old = img.file;
+      img.file = nf;
+      // Bước 3: KHÔNG xóa chosen.target. Nếu ảnh đang chờ lưu, save2k vẫn dùng target đó;
+      // nếu đã lưu xong thì file kết quả vẫn còn nguyên.
+      if (stage !== 3 && st.approved === old) {
+        st.approved = nf;
+        if (st.hq?.for === old) st.hq = { status: 'done', for: old };
+      }
+      run.preview2kPending = (run.preview2kPending || []).filter((r) => r !== im.flowRef);
+    }));
+  };
   const results = await Promise.all(images.map(async (im) => {
     try {
       if (paused || !im.flowRef) throw new Error(paused ? 'Flow đang tạm dừng.' : 'Ảnh không còn liên kết Flow nguồn.');
       const cached = findHq(projectId, im.flowRef);
-      if (cached && is2kAsset(projectId, cached)) return { im, final: store.assetPath(projectId, cached), cached: true };
+      if (cached && is2kAsset(projectId, cached)) {
+        const final = store.assetPath(projectId, cached);
+        await applyOne(im, final, true);
+        return { im, final, cached: true };
+      }
       const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `prev-${im.flowRef}.png`), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch) });
       if (!final || !fs.existsSync(final)) throw new Error('Flow không trả về file 2K.');
+      await applyOne(im, final, false);
       return { im, final, cached: false };
     } catch (error) {
+      if (im.flowRef) failedRefs.push(im.flowRef);
       return { im, error };
     } finally {
       completed++;
@@ -1855,35 +1883,7 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
     }));
     return;
   }
-  // 3) Ghi kết quả lần lượt (một khoá) để từng ảnh hiện đúng slot và không mất trạng thái.
-  await writeLock.run(() => {
-    for (const item of results) {
-      const im = item.im;
-      if (item.error) { if (im.flowRef) failedRefs.push(im.flowRef); continue; }
-      if (!item.final) continue;
-      try {
-        const ext = path.extname(item.final).slice(1) || 'jpg';
-        const ref = String(im.flowRef).replace(/[^a-z0-9_-]/gi, '');
-        const nf = item.cached ? path.basename(item.final) : `hq-${ref}.${ext}`;
-        const dest = store.assetPath(projectId, nf);
-        if (!item.cached && (!fs.existsSync(dest) || !is2kAsset(projectId, nf))) fs.copyFileSync(item.final, dest);
-        if (!is2kAsset(projectId, nf)) throw new Error('File lưu về chưa đạt độ phân giải 2K.');
-        withRun(projectId, stage, sceneId, runId, (run, st) => {
-          const img = run.images.find((x) => x.id === im.id);
-          if (!img) return;
-          const old = img.file;
-          img.file = nf;
-          // Bước 3: KHÔNG xóa chosen.target. Nếu ảnh đang chờ lưu, save2k vẫn dùng target đó;
-          // nếu đã lưu xong thì file kết quả vẫn còn nguyên.
-          if (stage !== 3 && st.approved === old) {
-            st.approved = nf;
-            if (st.hq?.for === old) st.hq = { status: 'done', for: old };
-          }
-          run.preview2kPending = (run.preview2kPending || []).filter((r) => r !== im.flowRef);
-        });
-      } catch (_) { if (im.flowRef) failedRefs.push(im.flowRef); /* giữ ảnh cũ nếu lưu bản 2K lỗi */ }
-    }
-  });
+  // 3) Kết quả từng ảnh đã ghi lên khung xem trước ngay khi tải xong ở bước 2 (applyOne).
   // 4) Chốt trạng thái và hẹn tự thử lại nếu còn ảnh lỗi.
   await writeLock.run(() => withRun(projectId, stage, sceneId, runId, (run) => {
     const errors = results

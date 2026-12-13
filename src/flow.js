@@ -1258,83 +1258,54 @@ async function download2k(args) {
   });
 }
 
-// Thư mục tạm tải xuống nằm NGAY trong thư mục của dự án: <thư mục dự án>/_tam-tai2k.
-function stagingDirFor(projectId, target) {
-  try {
-    if (projectId) {
-      const store = require('./store');
-      const p = store.load(projectId);
-      if (p) return path.join(store.outputDirFor(p), '_tam-tai2k');
-    }
-  } catch (_) {}
-  if (target) {
-    const dir = path.dirname(path.resolve(target));
-    const base = path.basename(dir);
-    return path.join(base.startsWith('_tam') ? path.dirname(dir) : dir, '_tam-tai2k');
-  }
-  return chrome.downloadStagingDir();
-}
-
-// Đặt thư mục tải xuống cho RIÊNG tab này về thư mục tạm của dự án qua CDP (trước khi bấm tải),
-// để nhiều lượt tải cho nhiều dự án chạy song song không giành nhau một thư mục tải chung.
-async function setDownloadPath(page, stagingDir) {
-  try {
-    fs.mkdirSync(stagingDir, { recursive: true });
-    const s = await page.context().newCDPSession(page);
-    try { await s.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: stagingDir, eventsEnabled: true }); }
-    finally { await s.detach().catch(() => {}); }
-  } catch (_) {
-    // Trình duyệt không nhận lệnh theo từng tab: đặt theo cả trình duyệt (vẫn đúng cho lượt tải này,
-    // các lượt song song của cùng dự án dùng chung thư mục tạm của dự án đó).
+// Chờ file tải ghi xong trên đĩa: sự kiện tải của Playwright có thể đến trước khi file kịp ghi đầy đủ
+// (đặc biệt với tải blob của Flow) — chép ngay lúc đó sẽ hụt/rỗng file. Chờ tới khi kích thước ổn định.
+async function waitDownloadFile(download, timeoutMs = 60000) {
+  const p = await download.path().catch(() => null);
+  if (!p) return null;
+  const deadline = Date.now() + timeoutMs;
+  let lastSize = -1;
+  while (Date.now() < deadline) {
     try {
-      const browser = page.context().browser();
-      const s2 = await browser.newBrowserCDPSession();
-      try { await s2.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: stagingDir, eventsEnabled: true }); }
-      finally { await s2.detach().catch(() => {}); }
+      if (fs.existsSync(p)) {
+        const size = fs.statSync(p).size;
+        if (size > 1000 && size === lastSize) return p;
+        lastSize = size;
+        if (size > 1000) { await sleep(400); continue; }
+      }
     } catch (_) {}
+    await sleep(400);
   }
+  try { return fs.existsSync(p) && fs.statSync(p).size > 1000 ? p : null; } catch (_) { return null; }
 }
 
-// Chuyển file vừa tải (đang nằm ở thư mục tạm của dự án) thẳng tới tmp đích rồi xoá bản tạm.
-// Trả true khi tmp đã có file đủ lớn. Thất bại thì thử saveAs rồi xoá file gốc của trình duyệt.
-async function moveDownload(download, tmp, stagingDir) {
+// Chuyển file vừa tải thẳng tới tmp trong _tam của dự án rồi xoá bản tạm của Playwright.
+// Trả true khi tmp đã có file đủ lớn. Thất bại thì thử saveAs rồi xoá file gốc.
+async function moveDownload(download, tmp) {
   const sizeOk = () => { try { return fs.existsSync(tmp) && fs.statSync(tmp).size > 1000; } catch (_) { return false; } };
-  const srcPath = await download.path().catch(() => null);
-  if (srcPath && fs.existsSync(srcPath) && path.resolve(srcPath) !== path.resolve(tmp)) {
+  const srcPath = await waitDownloadFile(download).catch(() => null);
+  if (srcPath && path.resolve(srcPath) !== path.resolve(tmp)) {
     try {
       try { fs.renameSync(srcPath, tmp); }
       catch (_) { fs.copyFileSync(srcPath, tmp); fs.rmSync(srcPath, { force: true }); }
-      if (sizeOk()) { await cleanupDownloadStaging(download, stagingDir); return true; }
+      if (sizeOk()) return true;
     } catch (_) { /* rơi xuống saveAs bên dưới */ }
   }
-  await download.saveAs(tmp);
-  // saveAs chép thêm một bản: xoá bản gốc ở thư mục tạm/Downloads để không tốn dung lượng thừa.
-  if (srcPath && path.resolve(srcPath) !== path.resolve(tmp)) {
-    try { fs.rmSync(srcPath, { force: true }); } catch (_) {}
-  }
-  if (sizeOk()) await cleanupDownloadStaging(download, stagingDir);
-  return sizeOk();
-}
-
-// Trình duyệt cũng ghi một bản vào thư mục tạm của dự án (_tam-tai2k) khi tải:
-// xoá đúng file đó theo tên gợi ý + dọn các file tạm cũ để thư mục dự án không chất đầy bản sao.
-async function cleanupDownloadStaging(download, stagingDir) {
-  const staging = stagingDir || (chrome.downloadStagingDir ? chrome.downloadStagingDir() : null);
   try {
-    if (chrome.sweepStagingDir && staging) chrome.sweepStagingDir(staging);
-  } catch (_) {}
-  try {
-    const raw = download.suggestedFilename ? download.suggestedFilename() : null;
-    const sug = raw instanceof Promise ? await raw : raw;
-    if (sug && staging) {
-      const ext = path.extname(sug);
-      const stem = sug.slice(0, sug.length - ext.length);
-      try { fs.rmSync(path.join(staging, sug), { force: true }); } catch (_) {}
-      for (let i = 1; i <= 9; i++) {
-        try { fs.rmSync(path.join(staging, `${stem} (${i})${ext}`), { force: true }); } catch (_) {}
-      }
+    await download.saveAs(tmp);
+    if (srcPath && path.resolve(srcPath) !== path.resolve(tmp)) {
+      try { fs.rmSync(srcPath, { force: true }); } catch (_) {}
     }
-  } catch (_) {}
+    if (sizeOk()) return true;
+  } catch (_) { /* thử lại sau khi chờ file ghi xong */ }
+  const retryPath = await waitDownloadFile(download, 15000).catch(() => null);
+  if (retryPath && path.resolve(retryPath) !== path.resolve(tmp)) {
+    try {
+      try { fs.renameSync(retryPath, tmp); }
+      catch (_) { fs.copyFileSync(retryPath, tmp); fs.rmSync(retryPath, { force: true }); }
+    } catch (_) {}
+  }
+  return sizeOk();
 }
 
 async function download2kOnce({ url, flowRef, target, projectId, page: givenPage, isCanceled }) {
@@ -1342,9 +1313,7 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   if (!base) throw new Error('Chưa có liên kết dự án Flow của ảnh này.');
   const page = givenPage || await chrome.newBackgroundPage();
   const ownPage = !givenPage;
-  const stagingDir = stagingDirFor(projectId, target);
   try {
-    try { if (chrome.sweepStagingDir) chrome.sweepStagingDir(stagingDir); } catch (_) {}
     // Không đợi trang tải xong hẳn, bấm ngay khi nút xuất hiện (bỏ các chờ thừa). Phần còn lại là thời gian Flow tự nâng ảnh lên 2K.
     await page.goto(`${base}/edit/${flowRef}`, { waitUntil: 'commit', timeout: 20000 });
     const dl = page.getByRole('button', { name: /Tải nội dung nghe nhìn xuống/ }).first();
@@ -1381,9 +1350,6 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
     const noticeCheck = waitForUpscaleNotice(page, DL_DOWNLOAD_TIMEOUT_MS + 2000, () => settled || !!(isCanceled && isCanceled()));
     let download;
     try {
-      // Đặt thư mục tải xuống vào _tam-tai2k CỦA DỰ ÁN này cho riêng tab này rồi bấm tải:
-      // các lượt tải song song (kể cả khác dự án) không chờ nhau ở đoạn này.
-      await setDownloadPath(page, stagingDir);
       await foundItem.click({ force: true }); // bấm bình thường: đợi menu hiện xong, tránh trượt
       const first = await Promise.race([
         page.waitForEvent('download', { timeout: DL_DOWNLOAD_TIMEOUT_MS })
@@ -1404,10 +1370,9 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const tmp = target + '.part';
     let saved = false;
-    // File trình duyệt tải vào _tam-tai2k của dự án (cùng ổ đĩa với _tam): chuyển thẳng file đó
-    // vào đích, không chép thêm bản sao nào ở thư mục Downloads của trình duyệt/hệ thống.
+    // File tải về được chuyển thẳng vào tmp trong _tam của dự án, xoá bản tạm của trình duyệt.
     try {
-      saved = await moveDownload(download, tmp, stagingDir);
+      saved = await moveDownload(download, tmp);
     } catch (_) { /* thử blob bên dưới */ }
     if (!saved) {
       // Dự phòng: đọc thẳng blob trong trang (một số máy chặn thư mục tải của Chrome).
@@ -1447,4 +1412,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, stagingDirFor, Semaphore } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore } };

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.9.9 - 2026-12-13
+- Tải 2K đơn giản hoá: bỏ thư mục tạm trung gian `_tam-tai2k`, bấm tải trên Flow rồi chuyển thẳng file vào `_tam` của dự án (chờ file ghi xong mới chép để không hụt file); ảnh nào tải xong hiện lên khung xem trước của cảnh ngay ảnh đó.
+
 ## v1.9.8 - 2026-12-13
 - Dịch prompt: khi Google Dịch giới hạn tần suất (lỗi 429) tool tự thử lại có giãn cách thay vì báo lỗi ngay; bản dịch được lưu bộ nhớ đệm và gộp các lần dịch trùng đoạn để đỡ bị giới hạn.
 
