@@ -1,5 +1,40 @@
 // Dịch prompt Việt -> Anh bằng Google Dịch (miễn phí, không cần khóa).
 // Chỉ gửi đoạn chữ prompt, không gửi ảnh hay dữ liệu cá nhân. Dịch sát chữ nên giữ đúng văn phong câu tiếng Việt.
+// Endpoint miễn phí hay bị Google giới hạn tần suất (HTTP 429) theo mạng/IP khi gọi dồn dập:
+// thử lại có giãn cách khi bị giới hạn/lỗi tạm thời, lưu bộ nhớ đệm bản dịch và gộp các lần dịch trùng.
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const cache = new Map(); // text -> bản dịch (đổi ô qua lại không gọi lại mạng)
+const inflight = new Map(); // text -> Promise đang dịch dở
+
+async function fetchPart(q) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=vi&tl=en&dt=t', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ q }).toString(),
+        signal: AbortSignal.timeout(15000),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        return (data[0] || []).map((x) => x[0]).join('');
+      }
+      lastErr = new Error('Google Dịch lỗi ' + res.status);
+      if (!(res.status === 429 || res.status >= 500) || attempt === 2) throw lastErr;
+      const ra = Number(res.headers && res.headers.get ? res.headers.get('retry-after') : NaN);
+      const wait = Number.isFinite(ra) ? Math.min(Math.max(ra, 0) * 1000, 10000) : 800 * 2 ** attempt;
+      if (wait > 0) await sleep(wait);
+    } catch (e) {
+      if (e === lastErr) throw e;
+      lastErr = e;
+      if (attempt === 2) throw e;
+      await sleep(800 * 2 ** attempt);
+    }
+  }
+  throw lastErr;
+}
 
 async function googleTranslate(text) {
   // giữ cách gọi ảnh: "ảnh 1" -> "image 1" trước khi dịch
@@ -18,15 +53,7 @@ async function googleTranslate(text) {
   let out = '';
   for (const part of parts) {
     if (part.raw !== undefined) { out += part.raw; continue; }
-    const res = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=vi&tl=en&dt=t', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ q: part.q }).toString(),
-      signal: AbortSignal.timeout(15000),
-    });
-    if (!res.ok) throw new Error('Google Dịch lỗi ' + res.status);
-    const data = await res.json();
-    out += (data[0] || []).map((x) => x[0]).join('') + ' ';
+    out += (await fetchPart(part.q)) + ' ';
   }
   return out
     .replace(/[ \t]+\n/g, '\n')
@@ -39,11 +66,24 @@ async function googleTranslate(text) {
 // Trả về { en, engine }
 async function viToEn(text) {
   if (!text || !text.trim()) return { en: '', engine: null };
-  try {
-    return { en: await googleTranslate(text), engine: 'google' };
-  } catch (e) {
-    throw new Error('Google Dịch lỗi: ' + e.message + '. Kiểm tra mạng hoặc tự gõ ô tiếng Anh.');
-  }
+  if (cache.has(text)) return { en: cache.get(text), engine: 'google' };
+  if (inflight.has(text)) return inflight.get(text);
+  const job = (async () => {
+    try {
+      const en = await googleTranslate(text);
+      cache.set(text, en);
+      if (cache.size > 200) cache.delete(cache.keys().next().value);
+      return { en, engine: 'google' };
+    } catch (e) {
+      const msg = String(e?.message || e);
+      const base = /^Google Dịch lỗi/.test(msg) ? msg : 'Google Dịch lỗi: ' + msg;
+      throw new Error(base + '. Kiểm tra mạng hoặc tự gõ ô tiếng Anh.');
+    } finally {
+      inflight.delete(text);
+    }
+  })();
+  inflight.set(text, job);
+  return job;
 }
 
 module.exports = { viToEn };

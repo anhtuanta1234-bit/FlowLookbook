@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.9.8 - 2026-12-13
+- Dịch prompt: khi Google Dịch giới hạn tần suất (lỗi 429) tool tự thử lại có giãn cách thay vì báo lỗi ngay; bản dịch được lưu bộ nhớ đệm và gộp các lần dịch trùng đoạn để đỡ bị giới hạn.
+
 ## v1.9.7 - 2026-12-13
 - Tải 2K song song đúng hạn mức đã đặt (tối đa 8): sửa lỗi các lượt tải bị xếp hàng một do khoá thư mục tải dùng chung, và chuyển vòng tải bản nét xem trước của một lượt (4 ảnh) sang chạy song song — tải xong ảnh nào hiện lên khung xem trước của cảnh ảnh đó.
 
