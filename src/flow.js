@@ -1258,6 +1258,26 @@ async function download2k(args) {
   });
 }
 
+// Chuyển file vừa tải (đang nằm ở thư mục tạm dùng chung) thẳng tới tmp đích rồi xoá bản tạm.
+// Trả true khi tmp đã có file đủ lớn. Thất bại thì thử saveAs rồi xoá file gốc của trình duyệt.
+async function moveDownload(download, tmp) {
+  const sizeOk = () => { try { return fs.existsSync(tmp) && fs.statSync(tmp).size > 1000; } catch (_) { return false; } };
+  const srcPath = await download.path().catch(() => null);
+  if (srcPath && fs.existsSync(srcPath) && path.resolve(srcPath) !== path.resolve(tmp)) {
+    try {
+      try { fs.renameSync(srcPath, tmp); }
+      catch (_) { fs.copyFileSync(srcPath, tmp); fs.rmSync(srcPath, { force: true }); }
+      if (sizeOk()) return true;
+    } catch (_) { /* rơi xuống saveAs bên dưới */ }
+  }
+  await download.saveAs(tmp);
+  // saveAs chép thêm một bản: xoá bản gốc ở thư mục tạm/Downloads để không tốn dung lượng thừa.
+  if (srcPath && path.resolve(srcPath) !== path.resolve(tmp)) {
+    try { fs.rmSync(srcPath, { force: true }); } catch (_) {}
+  }
+  return sizeOk();
+}
+
 async function download2kOnce({ url, flowRef, target, projectId, page: givenPage, isCanceled }) {
   const base = (url || '').replace(/\/$/, '');
   if (!base) throw new Error('Chưa có liên kết dự án Flow của ảnh này.');
@@ -1320,11 +1340,11 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
     fs.mkdirSync(path.dirname(target), { recursive: true });
     const tmp = target + '.part';
     let saved = false;
-    // Playwright ghi trực tiếp ra đĩa: nhanh hơn chuyển cả file qua CDP dưới dạng base64.
+    // File trình duyệt tải vào thư mục tạm dùng chung (cùng ổ đĩa với _tam): chuyển thẳng file đó
+    // vào đích, không chép thêm bản sao nào ở thư mục Downloads của trình duyệt/hệ thống.
     try {
-      await download.saveAs(tmp);
-      saved = fs.existsSync(tmp) && fs.statSync(tmp).size > 1000;
-    } catch (_) { /* thử đọc blob bên dưới */ }
+      saved = await moveDownload(download, tmp);
+    } catch (_) { /* thử blob bên dưới */ }
     if (!saved) {
       // Dự phòng: đọc thẳng blob trong trang (một số máy chặn thư mục tải của Chrome).
       try {
@@ -1353,6 +1373,7 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
       return final;
     } catch (error) {
       fs.rmSync(tmp, { force: true });
+      try { if (download.delete) await download.delete(); } catch (_) {}
       throw error;
     }
   } finally {
@@ -1362,4 +1383,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload } };

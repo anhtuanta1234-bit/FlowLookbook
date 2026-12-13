@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -170,6 +170,35 @@ test('findModelButton: bấm đúng nút mục model đang hiện, bỏ qua chip
   assert.equal(await findModelButton(page, 'Nano Banana 2.1'), 3);
   assert.equal(await findModelButton(page, 'Nano Banana 3'), 4);
   assert.equal(await findModelButton(page, 'Nano Banana 9'), -1);
+});
+
+test('moveDownload: chuyển thẳng file ở thư mục tạm vào đích, không giữ bản sao', async () => {
+  const os = require('node:os');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-movedl-'));
+  try {
+    const srcFile = path.join(dir, 'tai-pham-vi.png');
+    fs.writeFileSync(srcFile, Buffer.alloc(4096, 7));
+    const tmp = path.join(dir, 'dich.part');
+    const fakeDl = { path: async () => srcFile, saveAs: async () => { throw new Error('không được gọi'); } };
+    assert.equal(await moveDownload(fakeDl, tmp), true);
+    assert.equal(fs.existsSync(tmp), true, 'file đích đã có');
+    assert.equal(fs.existsSync(srcFile), false, 'bản tạm đã chuyển đi, không còn bản sao');
+    // Đường dự phòng saveAs: phải xoá file gốc sau khi chép.
+    const src2 = path.join(dir, 'goc2.png');
+    fs.writeFileSync(src2, Buffer.alloc(4096, 9));
+    const tmp2 = path.join(dir, 'dich2.part');
+    const fakeDl2 = {
+      path: async () => (fs.existsSync(src2) ? src2 : null),
+      saveAs: async (p) => { fs.copyFileSync(src2, p); },
+    };
+    // path() còn tồn tại nên ưu tiên chuyển thẳng; mô phỏng path() rỗng để ép saveAs:
+    const fakeDl3 = { path: async () => null, saveAs: async (p) => { fs.copyFileSync(src2, p); } };
+    assert.equal(await moveDownload(fakeDl3, tmp2), true);
+    assert.equal(fs.existsSync(tmp2), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('Flow báo không tăng được độ phân giải: giữ đúng câu của Flow', () => {

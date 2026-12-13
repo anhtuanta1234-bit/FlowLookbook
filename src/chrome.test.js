@@ -6,7 +6,10 @@ const path = require('node:path');
 const src = fs.readFileSync(path.join(__dirname, 'chrome.js'), 'utf8');
 
 test('Flow và Firefly dùng 2 cổng CDP + 2 profile Chrome riêng biệt', () => {
-  assert.match(src, /function createChrome\(\{ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate, findExe \}\)/, 'phải tạo được các bộ Chrome độc lập');
+  assert.match(src, /function createChrome\(\{ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate, findExe, stagingDownload \}\)/, 'phải tạo được các bộ Chrome độc lập');
+  assert.match(src, /Browser\.setDownloadBehavior/, 'file tải về thư mục tạm dùng chung qua CDP');
+  assert.match(src, /default_directory: downloadStagingDir\(\)/, 'hồ sơ trình duyệt đặt sẵn thư mục tải xuống là thư mục tạm');
+  assert.match(src, /'_tam-tai2k'/, 'thư mục tạm nằm trong thư mục lưu ảnh');
   assert.match(src, /profile: 'chrome-profile'/, 'Flow giữ profile cũ');
   assert.match(src, /profile: 'brave-profile'/, 'Brave có profile riêng');
   assert.match(src, /profile: 'coccoc-profile'/, 'Cốc Cốc có profile riêng');

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.9.4 - 2026-12-13
+- Tải ảnh 2K: file tải xuống chỉ đi qua thư mục tạm dùng chung trong thư mục lưu ảnh (`_tam-tai2k`) rồi chuyển thẳng vào `_tam` của dự án và xoá bản tạm — không còn bản sao nằm ở thư mục Downloads của trình duyệt gây tốn dung lượng ổ đĩa.
+
 ## v1.9.3 - 2026-12-13
 - Trình duyệt Flow: các dòng chữ trong tool (chip trạng thái Flow, nút Đăng nhập Flow, thông báo lỗi…) giờ hiện đúng tên trình duyệt đang chọn (Google Chrome / Brave / Cốc Cốc) thay vì mặc định là Chrome.
 

@@ -62,6 +62,39 @@ function listBrowsers() {
   });
 }
 
+// Thư mục tạm dùng chung cho file trình duyệt tải xuống: nằm ngay trong thư mục lưu ảnh
+// (cùng ổ đĩa) để tool chuyển file vào _tam của dự án tức thì, không còn bản sao ở Downloads.
+function downloadStagingDir() {
+  return path.join(cfg.get().outputRoot, '_tam-tai2k');
+}
+
+function cleanStagingDir() {
+  const dir = downloadStagingDir();
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const name of fs.readdirSync(dir)) {
+      try { fs.rmSync(path.join(dir, name), { recursive: true, force: true }); } catch (_) {}
+    }
+  } catch (_) {}
+}
+
+// Đặt thư mục Tải xuống mặc định của hồ sơ cho trình duyệt: file tải về thư mục tạm dùng chung
+// thay vì thư mục Downloads của hệ thống. Chỉ ghi khi trình duyệt chưa chạy (lúc khởi động).
+function setDownloadPrefs(profileDir) {
+  const file = path.join(profileDir, 'Default', 'Preferences');
+  try {
+    let j;
+    if (fs.existsSync(file)) {
+      try { j = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) { return; }
+    } else {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      j = {};
+    }
+    j.download = { ...(j.download || {}), default_directory: downloadStagingDir(), prompt_for_download: false };
+    fs.writeFileSync(file, JSON.stringify(j));
+  } catch (_) {}
+}
+
 function httpJson(port, p) {
   return new Promise((resolve) => {
     const req = http.get({ host: '127.0.0.1', port, path: p, timeout: 1500 }, (res) => {
@@ -112,7 +145,7 @@ function disableTranslatePrefs(dir) {
 }
 
 // Tạo một bộ Chrome độc lập. Flow và Firefly truyền cổng/profile/trang mở đầu khác nhau.
-function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate, findExe }) {
+function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate, findExe, stagingDownload }) {
   let browser = null;
   let starting = null;
   let chromePid = null; // PID của process Chrome mà bộ này đã spawn
@@ -133,6 +166,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
         const dir = profile();
         seedProfile(dir, seedFrom); // copy profile cũ trước khi Chrome khởi động
         fs.mkdirSync(dir, { recursive: true });
+        if (stagingDownload) { cleanStagingDir(); setDownloadPrefs(dir); }
         if (muteTranslate) disableTranslatePrefs(dir); // không hiện thanh/bong bóng Google Dịch
         const args = [
           `--remote-debugging-port=${p}`,
@@ -161,6 +195,14 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       }
       browser = await chromium.connectOverCDP(`http://127.0.0.1:${p}`);
       browser.on('disconnected', () => { browser = null; });
+      if (stagingDownload) {
+        // Ra lệnh qua CDP: mọi file tải xuống đều vào thư mục tạm dùng chung trong thư mục lưu ảnh.
+        try {
+          const s = await browser.newBrowserCDPSession();
+          try { await s.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadStagingDir(), eventsEnabled: true }); }
+          finally { await s.detach().catch(() => {}); }
+        } catch (_) {}
+      }
       // Firefly khởi động trong automation thì đẩy ra ngoài màn hình NGAY, không để ló lên dù 1 giây.
       if (maximized && !visible) await setOffscreen(browser).catch(() => {});
       return browser;
@@ -374,6 +416,7 @@ const flowChrome = createChrome({
   getPort: () => cfg.get().cdpPort,
   profileName: flowProfileName,
   startUrl: FLOW_HOME,
+  stagingDownload: true,
   // Trình duyệt Flow do người dùng chọn trong Cài đặt (Chrome mặc định).
   findExe: () => findBrowserExe(cfg.get().flowBrowser || 'chrome'),
 });
@@ -397,7 +440,7 @@ const fireflyChrome = createChrome({
 module.exports = {
   ...flowChrome,
   createChrome,
-  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS,
+  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS, downloadStagingDir, cleanStagingDir, setDownloadPrefs,
   flow: flowChrome,
   firefly: fireflyChrome,
   closeAll: async () => { await Promise.allSettled([flowChrome.close(), fireflyChrome.close()]); },
