@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.9.7 - 2026-12-13
+- Tải 2K song song đúng hạn mức đã đặt (tối đa 8): sửa lỗi các lượt tải bị xếp hàng một do khoá thư mục tải dùng chung, và chuyển vòng tải bản nét xem trước của một lượt (4 ảnh) sang chạy song song — tải xong ảnh nào hiện lên khung xem trước của cảnh ảnh đó.
+
 ## v1.9.6 - 2026-12-13
 - Tải 2K: thư mục tạm `_tam-tai2k` chuyển vào trong thư mục của từng dự án (ví dụ `output\<dự án>\_tam-tai2k`) thay vì dùng chung ở gốc thư mục lưu ảnh; tải xong ảnh chuyển thẳng vào `_tam` của dự án và hiện lên khung xem trước của cảnh để bấm Chọn/Làm lại.
 

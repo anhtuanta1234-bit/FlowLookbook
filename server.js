@@ -3198,20 +3198,22 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
       let failedCount = 0;
       const errors = [];
       const failedRefs = [];
-      for (const im of imagesToUpgrade) {
-        if (paused) break;
-        if (!im.flowRef) continue;
+      // Tải SONG SONG cả 4 ảnh của lượt (dlLock tự xếp hàng theo giới hạn tải cùng lúc trong Cài đặt),
+      // xong ảnh nào ghi lên khung xem trước ảnh đó ngay để người dùng xem/chọn.
+      await Promise.all(imagesToUpgrade.filter((im) => im.flowRef).map(async (im) => {
         try {
+          if (paused) throw new Error('Flow đang tạm dừng.');
           const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `up-${im.flowRef}.png`), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch) });
-          if (!final || !fs.existsSync(final)) continue;
+          if (!final || !fs.existsSync(final)) throw new Error('Flow không trả về file 2K.');
           const size = imageDimensions(final);
-          if (!is2kDimensions(size)) continue;
+          if (!is2kDimensions(size)) throw new Error(`File tải về ${size ? size.width + '×' + size.height : 'không đọc được'} chưa đạt 2K.`);
           const nf = store.saveAsset(projectId, fs.readFileSync(final), path.extname(final).slice(1) || 'jpg');
           await finish((run2, st2) => {
             const img = run2.images.find((x) => x.id === im.id); if (!img) return;
             const old = img.file; img.file = nf;
             if (st2.approved === old) { st2.approved = nf; if (st2.hq?.for === old) st2.hq = { status: 'done', for: old }; }
             run2.preview2kPending = (run2.preview2kPending || []).filter((r) => r !== im.flowRef);
+            run2.upgradeProgress = { done: okCount + failedCount + 1, total: imagesToUpgrade.length };
             okCount++;
           });
           fs.rmSync(final, { force: true });
@@ -3221,7 +3223,7 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
           if (im.flowRef) failedRefs.push(im.flowRef);
           /* ảnh lỗi thì giữ nguyên ảnh cũ */
         }
-      }
+      }));
       await finish((run2) => {
         run2.upgrading = false;
         delete run2.upgradeProgress;

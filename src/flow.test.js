@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, stagingDirFor } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, stagingDirFor, Semaphore } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -206,8 +206,23 @@ test('stagingDirFor: thư mục tạm tải xuống nằm trong thư mục của
   const p = path.join(os.tmpdir(), 'du-an-1', '_tam', 'prev-abc.png');
   assert.equal(stagingDirFor(null, p), path.join(os.tmpdir(), 'du-an-1', '_tam-tai2k'));
   const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
-  assert.match(src, /Browser\.setDownloadBehavior/, 'đặt thư mục tải qua CDP trước mỗi lượt tải');
-  assert.match(src, /withDownloadPathLock/, 'đặt thư mục tải nối tiếp để tải song song không giành nhau');
+  assert.match(src, /Page\.setDownloadBehavior/, 'đặt thư mục tải theo từng tab qua CDP trước mỗi lượt tải');
+  assert.doesNotMatch(src, /withDownloadPathLock/, 'không khoá nối tiếp đoạn chờ file về (sẽ hoá tuần tự mọi lượt tải)');
+});
+
+test('Semaphore tải 2K: chạy đúng giới hạn song song, không hoá tuần tự', async () => {
+  const sem = new Semaphore(4);
+  let active = 0;
+  let maxSeen = 0;
+  const task = () => sem.run(async () => {
+    active++;
+    maxSeen = Math.max(maxSeen, active);
+    await new Promise((r) => setTimeout(r, 60));
+    active--;
+  });
+  await Promise.all([task(), task(), task(), task(), task(), task(), task(), task()]);
+  assert.equal(maxSeen, 4, '8 việc với giới hạn 4 phải chạy 4 cùng lúc');
+  assert.equal(sem.active, 0);
 });
 
 test('Flow báo không tăng được độ phân giải: giữ đúng câu của Flow', () => {

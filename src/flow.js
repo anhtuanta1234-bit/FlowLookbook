@@ -1275,23 +1275,24 @@ function stagingDirFor(projectId, target) {
   return chrome.downloadStagingDir();
 }
 
-// Đặt thư mục tải xuống cho trình duyệt về thư mục tạm của dự án này qua CDP (trước khi bấm tải).
+// Đặt thư mục tải xuống cho RIÊNG tab này về thư mục tạm của dự án qua CDP (trước khi bấm tải),
+// để nhiều lượt tải cho nhiều dự án chạy song song không giành nhau một thư mục tải chung.
 async function setDownloadPath(page, stagingDir) {
   try {
     fs.mkdirSync(stagingDir, { recursive: true });
-    const browser = page.context().browser();
-    const s = await browser.newBrowserCDPSession();
-    try { await s.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: stagingDir, eventsEnabled: true }); }
+    const s = await page.context().newCDPSession(page);
+    try { await s.send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: stagingDir, eventsEnabled: true }); }
     finally { await s.detach().catch(() => {}); }
-  } catch (_) {}
-}
-// Nối tiếp đoạn “đặt thư mục tải + bấm tải + nhận sự kiện file bắt đầu về” để tải song song
-// nhiều dự án không giành nhau thư mục tải xuống ở giữa chừng.
-let dlPathChain = Promise.resolve();
-function withDownloadPathLock(fn) {
-  const r = dlPathChain.then(fn, fn);
-  dlPathChain = r.catch(() => {});
-  return r;
+  } catch (_) {
+    // Trình duyệt không nhận lệnh theo từng tab: đặt theo cả trình duyệt (vẫn đúng cho lượt tải này,
+    // các lượt song song của cùng dự án dùng chung thư mục tạm của dự án đó).
+    try {
+      const browser = page.context().browser();
+      const s2 = await browser.newBrowserCDPSession();
+      try { await s2.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: stagingDir, eventsEnabled: true }); }
+      finally { await s2.detach().catch(() => {}); }
+    } catch (_) {}
+  }
 }
 
 // Chuyển file vừa tải (đang nằm ở thư mục tạm của dự án) thẳng tới tmp đích rồi xoá bản tạm.
@@ -1380,17 +1381,15 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
     const noticeCheck = waitForUpscaleNotice(page, DL_DOWNLOAD_TIMEOUT_MS + 2000, () => settled || !!(isCanceled && isCanceled()));
     let download;
     try {
-      // Đặt thư mục tải xuống vào _tam-tai2k CỦA DỰ ÁN này, bấm tải và chờ file bắt đầu về — nối tiếp
-      // để lượt tải song song của dự án khác không đổi thư mục giữa chừng.
-      const first = await withDownloadPathLock(async () => {
-        await setDownloadPath(page, stagingDir);
-        await foundItem.click({ force: true }); // bấm bình thường: đợi menu hiện xong, tránh trượt
-        return Promise.race([
-          page.waitForEvent('download', { timeout: DL_DOWNLOAD_TIMEOUT_MS })
-            .then((d) => ({ download: d }), (error) => ({ error })),
-          noticeCheck.then((notice) => (notice ? { notice } : { noNotice: true })),
-        ]);
-      });
+      // Đặt thư mục tải xuống vào _tam-tai2k CỦA DỰ ÁN này cho riêng tab này rồi bấm tải:
+      // các lượt tải song song (kể cả khác dự án) không chờ nhau ở đoạn này.
+      await setDownloadPath(page, stagingDir);
+      await foundItem.click({ force: true }); // bấm bình thường: đợi menu hiện xong, tránh trượt
+      const first = await Promise.race([
+        page.waitForEvent('download', { timeout: DL_DOWNLOAD_TIMEOUT_MS })
+          .then((d) => ({ download: d }), (error) => ({ error })),
+        noticeCheck.then((notice) => (notice ? { notice } : { noNotice: true })),
+      ]);
       settled = true;
       if (first.notice) throw flowUpscaleError(first.notice);
       if (!first.download) {
@@ -1448,4 +1447,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, stagingDirFor } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, stagingDirFor, Semaphore } };
