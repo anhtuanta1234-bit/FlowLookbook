@@ -14,13 +14,47 @@ const CHROME_CANDIDATES = [
   path.join(process.env.LOCALAPPDATA || '', 'Google\\Chrome\\Application\\chrome.exe'),
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
+// Trình duyệt dùng để mở Flow (chọn trong Cài đặt). Đều là Chromium nên cùng cách điều khiển CDP.
+const FLOW_BROWSERS = [
+  {
+    id: 'chrome', label: 'Google Chrome', profile: 'chrome-profile',
+    candidates: CHROME_CANDIDATES,
+  },
+  {
+    id: 'brave', label: 'Brave', profile: 'brave-profile',
+    candidates: [
+      path.join(process.env.LOCALAPPDATA || '', 'BraveSoftware\\Brave-Browser\\Application\\brave.exe'),
+      'C:\\Program Files\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+      'C:\\Program Files (x86)\\BraveSoftware\\Brave-Browser\\Application\\brave.exe',
+    ],
+  },
+  {
+    id: 'coccoc', label: 'Cốc Cốc', profile: 'coccoc-profile',
+    candidates: [
+      'C:\\Program Files\\CocCoc\\Browser\\Application\\CocCocBrowser.exe',
+      'C:\\Program Files (x86)\\CocCoc\\Browser\\Application\\CocCocBrowser.exe',
+      path.join(process.env.LOCALAPPDATA || '', 'CocCoc\\Browser\\Application\\CocCocBrowser.exe'),
+    ],
+  },
+];
 const FLOW_HOME = 'https://flow.google.com/';
 const FIREFLY_HOME = 'https://firefly.adobe.com/';
 
-function findChrome() {
+function findBrowserExe(type) {
   const c = cfg.get();
-  if (c.chromePath && fs.existsSync(c.chromePath)) return c.chromePath;
-  return CHROME_CANDIDATES.find((p) => p && fs.existsSync(p));
+  const def = FLOW_BROWSERS.find((b) => b.id === type) || FLOW_BROWSERS[0];
+  // Đường dẫn tuỳ chỉnh trong Cài đặt chỉ áp cho Chrome (tránh áp nhầm sang Brave/Cốc Cốc).
+  if (def.id === 'chrome' && c.chromePath && fs.existsSync(c.chromePath)) return c.chromePath;
+  return def.candidates.find((p) => p && fs.existsSync(p)) || null;
+}
+
+function findChrome() { return findBrowserExe('chrome'); }
+
+function listBrowsers() {
+  return FLOW_BROWSERS.map((b) => {
+    const exe = findBrowserExe(b.id);
+    return { id: b.id, label: b.label, installed: !!exe, path: exe || '' };
+  });
 }
 
 function httpJson(port, p) {
@@ -73,13 +107,13 @@ function disableTranslatePrefs(dir) {
 }
 
 // Tạo một bộ Chrome độc lập. Flow và Firefly truyền cổng/profile/trang mở đầu khác nhau.
-function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate }) {
+function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, maximized, muteTranslate, findExe }) {
   let browser = null;
   let starting = null;
   let chromePid = null; // PID của process Chrome mà bộ này đã spawn
 
   const port = () => Math.max(1, Number(getPort()) || 9333);
-  const profile = () => path.join(cfg.dataDir, profileName);
+  const profile = () => path.join(cfg.dataDir, typeof profileName === 'function' ? profileName() : profileName);
 
   // visible=true chỉ khi người dùng chủ động mở để đăng nhập. Bộ Firefly (maximized) dùng cửa sổ lớn:
   // chạy ngầm thì mở NGAY ngoài màn hình, chỉ maximize khi người dùng bấm “Kết nối Firefly”.
@@ -89,8 +123,8 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     starting = (async () => {
       const p = port();
       if (!(await pingCdp(p))) {
-        const exe = findChrome();
-        if (!exe) throw new Error('Không tìm thấy Chrome. Hãy cài Google Chrome hoặc điền đường dẫn trong Cài đặt > Nâng cao.');
+        const exe = (findExe ? findExe() : findChrome());
+        if (!exe) throw new Error('Không tìm thấy trình duyệt đã chọn trên máy này. Hãy cài trình duyệt đó, hoặc chọn lại trong Cài đặt > Trình duyệt mở Flow.');
         const dir = profile();
         seedProfile(dir, seedFrom); // copy profile cũ trước khi Chrome khởi động
         fs.mkdirSync(dir, { recursive: true });
@@ -326,10 +360,17 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   return { ensureBrowser, getContext, findChrome, hideWindow, showWindow, newBackgroundPage, isRunning, findToolChromePids, close };
 }
 
+const flowProfileName = () => {
+  const t = (cfg.get().flowBrowser || 'chrome');
+  return (FLOW_BROWSERS.find((b) => b.id === t) || FLOW_BROWSERS[0]).profile;
+};
+
 const flowChrome = createChrome({
   getPort: () => cfg.get().cdpPort,
-  profileName: 'chrome-profile',
+  profileName: flowProfileName,
   startUrl: FLOW_HOME,
+  // Trình duyệt Flow do người dùng chọn trong Cài đặt (Chrome mặc định).
+  findExe: () => findBrowserExe(cfg.get().flowBrowser || 'chrome'),
 });
 
 const fireflyChrome = createChrome({
@@ -351,6 +392,7 @@ const fireflyChrome = createChrome({
 module.exports = {
   ...flowChrome,
   createChrome,
+  listBrowsers, findBrowserExe, FLOW_BROWSERS,
   flow: flowChrome,
   firefly: fireflyChrome,
   closeAll: async () => { await Promise.allSettled([flowChrome.close(), fireflyChrome.close()]); },

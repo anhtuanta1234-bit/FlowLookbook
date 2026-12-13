@@ -1,5 +1,5 @@
 {
-  "version": "1.9.1",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.9.1/Flow.Lookbook.Setup.1.9.1.exe",
-  "notes": "- Đổi tên dự án thì thư mục lưu ảnh 2K cũng đổi theo tên mới (chuyển cả thư mục thật trên ổ đĩa, giữ nguyên ảnh bên trong); dự án đang chạy sẽ được nhắc đợi chạy xong rồi mới đổi tên."
+  "version": "1.9.2",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.9.2/Flow.Lookbook.Setup.1.9.2.exe",
+  "notes": "- Cài đặt: thêm mục **Trình duyệt mở Flow** (Google Chrome / Brave / Cốc Cốc) — tích vào là tool tự đóng trình duyệt cũ, kết nối trình duyệt mới và mở tab Flow chạy ngầm như bình thường; mỗi trình duyệt có hồ sơ đăng nhập riêng."
 }

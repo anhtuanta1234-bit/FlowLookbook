@@ -20,6 +20,7 @@ function readConfig(env, action = '') {
       logoRemoveMask: cfg.get().logoRemoveMask,
       logoBrushSize: cfg.get().logoBrushSize,
       fireflyCdpPort: cfg.get().fireflyCdpPort,
+      flowBrowser: cfg.get().flowBrowser,
     }));
   `;
   return JSON.parse(execFileSync(process.execPath, ['-e', script], {
@@ -101,6 +102,19 @@ test('Firefly free 3 ảnh/ngày: đếm theo ngày, đổi mail thì reset', ()
     fs.writeFileSync(path.join(data, 'config.json'), JSON.stringify({ fireflyDailyUsed: { date: '2000-01-01', count: 3 } }));
     const nextDay = readDaily(env);
     assert.equal(nextDay.count, 0, 'qua nửa đêm tự reset, không cần bấm đổi mail');
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('flowBrowser: mặc định chrome, chỉ nhận chrome/brave/coccoc', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-config-browser-'));
+  const env = { FLOW_DATA_DIR: path.join(base, 'data'), FLOW_DISABLE_FIXED_OUTPUT: '1' };
+  try {
+    assert.equal(readConfig(env).flowBrowser, 'chrome');
+    assert.equal(readConfig(env, `cfg.set({ flowBrowser: 'brave' });`).flowBrowser, 'brave');
+    assert.equal(readConfig(env, `cfg.set({ flowBrowser: 'safari' });`).flowBrowser, 'brave', 'giá trị lạ bị bỏ qua, giữ nguyên lựa chọn trước');
+    assert.equal(readConfig(env, `cfg.set({ flowBrowser: 'coccoc' });`).flowBrowser, 'coccoc');
   } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }

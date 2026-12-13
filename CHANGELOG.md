@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.9.2 - 2026-12-13
+- Cài đặt: thêm mục **Trình duyệt mở Flow** (Google Chrome / Brave / Cốc Cốc) — tích vào là tool tự đóng trình duyệt cũ, kết nối trình duyệt mới và mở tab Flow chạy ngầm như bình thường; mỗi trình duyệt có hồ sơ đăng nhập riêng.
+
 ## v1.9.1 - 2026-12-13
 - Đổi tên dự án thì thư mục lưu ảnh 2K cũng đổi theo tên mới (chuyển cả thư mục thật trên ổ đĩa, giữ nguyên ảnh bên trong); dự án đang chạy sẽ được nhắc đợi chạy xong rồi mới đổi tên.
 

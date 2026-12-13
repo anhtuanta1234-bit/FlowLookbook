@@ -2682,6 +2682,12 @@ $('#btnSettings').onclick = async () => {
   S.cfg = await api('GET', '/api/config');
   try { const v = await api('GET', '/api/version'); if (v.version) { const el = $('#appVer'); if (el) el.textContent = 'v' + v.version; } } catch (_) {} const c = S.cfg;
   const fixed = !!c.fixedOutputRoot;
+  const browserList = Array.isArray(c.flowBrowsers) && c.flowBrowsers.length ? c.flowBrowsers : [
+    { id: 'chrome', label: 'Google Chrome', installed: true },
+    { id: 'brave', label: 'Brave', installed: false },
+    { id: 'coccoc', label: 'Cốc Cốc', installed: false },
+  ];
+  const browserRadios = browserList.map((b) => `<label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin:4px 0;${b.installed ? '' : 'opacity:.55'}" ${b.installed ? '' : 'data-tip="Chưa tìm thấy trình duyệt này trên máy"'}><input type="radio" name="flowBrowser" value="${esc(b.id)}" ${(c.flowBrowser || 'chrome') === b.id ? 'checked' : ''} ${b.installed ? '' : 'disabled'} style="margin-top:3px"><span><b>${esc(b.label)}</b> — ${b.installed ? 'Đã tìm thấy trên máy này' : 'Chưa tìm thấy trên máy này'}</span></label>`).join('');
   const m = modal(`<h3>Cài đặt</h3>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 12px">
       <span class="hint" style="margin:0">Phiên bản hiện tại: <b id="cVer">v${esc(CURRENT_VERSION || '...')}</b></span>
@@ -2699,6 +2705,11 @@ $('#btnSettings').onclick = async () => {
       : (c.outputRootChosen
         ? 'Nên để <b>mặc định</b> ở thư mục <b>output</b> trong thư mục tool. Chỉ đổi sang ổ khác khi bạn thật sự muốn (ví dụ ổ C sắp đầy). Tránh chọn ổ ngoài / USB vì rút ra giữa chừng có thể làm hỏng ảnh đang tải.'
         : '<b>Chưa chọn thư mục lưu ảnh.</b> Bấm “Chọn thư mục…” rồi Lưu để ảnh 2K đi đúng chỗ.')}</div>
+    <fieldset style="margin:12px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px">
+      <legend style="padding:0 6px;font-weight:600">Trình duyệt mở Flow</legend>
+      ${browserRadios}
+      <div class="hint" style="margin-top:6px">Tích vào một trình duyệt là tool <b>tự kết nối ngay</b>: đóng trình duyệt cũ, mở trình duyệt mới chạy ngầm với tab Flow. Mỗi trình duyệt cần đăng nhập Google/Flow riêng ở lần đầu dùng.</div>
+    </fieldset>
     <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;align-items:center">
       <button class="btn ghost sm" id="cBackup" type="button" data-tip="Sao lưu toàn bộ dữ liệu (dự án + ảnh) vào thư mục backups trong data/">Sao lưu dữ liệu</button>
       <span class="hint" style="margin:0;align-self:center">${c.lastBackupAt ? 'Lần sao lưu gần nhất: ' + new Date(c.lastBackupAt).toLocaleString('vi-VN') : 'Chưa sao lưu lần nào.'}</span>
@@ -2733,6 +2744,25 @@ $('#btnSettings').onclick = async () => {
       try { const dir = await window.flowBridge.pickFolder($('#cOut').value.trim()); if (dir) $('#cOut').value = dir; } catch (er) { fail(er); }
     };
   }
+  document.querySelectorAll('input[name="flowBrowser"]').forEach((r) => {
+    r.onchange = async () => {
+      if (!r.checked) return;
+      const prev = c.flowBrowser || 'chrome';
+      const label = browserList.find((b) => b.id === r.value)?.label || r.value;
+      try {
+        const res = await api('POST', '/api/flow/browser', { type: r.value });
+        S.cfg = { ...(S.cfg || {}), flowBrowser: r.value };
+        toast(res.loggedIn
+          ? `Đã kết nối ${label} — Flow đã sẵn sàng.`
+          : `Đã mở ${label} với tab Flow. Hãy đăng nhập Google/Flow trong cửa sổ đó nếu được hỏi.`, 'ok', { duration: 12000 });
+        refreshFlow();
+      } catch (er) {
+        const back = document.querySelector(`input[name="flowBrowser"][value="${prev}"]`);
+        if (back) back.checked = true;
+        fail(er);
+      }
+    };
+  });
   $('#cOutOpen').onclick = async () => {
     try { await api('POST', '/api/output/open', { dir: $('#cOut').value.trim() }); }
     catch (er) { fail(er); }

@@ -460,6 +460,7 @@ app.get('/api/config', (req, res) => {
     defaultOutputRoot: cfg.fixedOutputRoot || cfg.defaultOutputRoot,
     fixedOutputRoot: cfg.fixedOutputRoot || '',
     outputRootChosen: cfg.hasSavedOutputRoot(),
+    flowBrowsers: flow.listBrowsers ? flow.listBrowsers() : [],
   });
 });
 app.post('/api/config', (req, res) => {
@@ -539,6 +540,25 @@ app.get('/api/flow/status', async (req, res) => {
 });
 app.post('/api/auto', (req, res) => { setAuto(!!req.body.on); if (autoOn) resumeAuto(); res.json({ auto: autoOn }); });
 app.post('/api/flow/resume', (req, res) => { setPaused(null); pump(); resumePendingSharpUpgrades(); res.json({ ok: true }); });
+// Kết nối trình duyệt Flow đã chọn trong Cài đặt (Chrome/Brave/Cốc Cốc): đổi trình duyệt là đóng hẳn cái cũ.
+app.post('/api/flow/browser', async (req, res) => {
+  try {
+    const type = String(req.body?.type || '');
+    const found = (flow.listBrowsers ? flow.listBrowsers() : []).find((b) => b.id === type);
+    if (!found) return res.status(400).json({ error: 'Trình duyệt không hợp lệ.' });
+    if (!found.installed) return res.status(400).json({ error: `Chưa tìm thấy ${found.label} trên máy này. Hãy cài trình duyệt đó rồi thử lại.` });
+    let busy = queue.length > 0;
+    if (!busy) {
+      for (const meta of store.list()) {
+        const p = store.load(meta.id);
+        if (p && projectHasFlowWork(p)) { busy = true; break; }
+      }
+    }
+    if (busy) return res.status(400).json({ error: 'Đang có lượt Flow chạy. Đợi chạy xong rồi mới đổi trình duyệt.' });
+    const st = await flow.connectBrowser(type);
+    res.json({ ok: true, browser: type, label: found.label, ...st });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
 // Đọc danh sách model hiện có trên Flow để báo model mới (nút "Kiểm tra model mới" ở Bước 3).
 app.post('/api/flow/probe-models', async (req, res) => {
   try { res.json(await flow.probeModels()); } catch (e) { res.status(400).json({ error: e.message }); }

@@ -34,6 +34,8 @@ const defaults = {
   concurrent2k: 3, // số ảnh 2K tải cùng lúc (2–3 tab nền là an toàn; cao quá dễ bị Flow cảnh báo/treo)
   humanDelayMs: [250, 800], // trễ ngẫu nhiên giữa các thao tác, giống người thật
   imagesPerRun: 4,
+  // Trình duyệt mở Flow để tool điều khiển: 'chrome' | 'brave' | 'coccoc' (mặc định Chrome).
+  flowBrowser: 'chrome',
   // Model Flow dùng để tạo ảnh. Chọn theo TÊN (không theo vị trí) để Flow đổi giao diện
   // hay thêm model mới vẫn chọn đúng.
   flowModel: 'Nano Banana 2.1',
@@ -80,6 +82,7 @@ function get() {
   cache.flowDetectedModels = cleanModels(cache.flowDetectedModels);
   cache.flowModel = String(cache.flowModel || '').trim() || defaults.flowModel;
   if (!cache.flowModels.includes(cache.flowModel)) cache.flowModels.push(cache.flowModel);
+  if (!['chrome', 'brave', 'coccoc'].includes(cache.flowBrowser)) cache.flowBrowser = 'chrome';
   // Máy này có đường dẫn cố định → bỏ qua mọi giá trị đã lưu, không cho đổi ở Cài đặt.
   if (fixedOutputRoot) {
     cache.outputRoot = fixedOutputRoot;
@@ -110,6 +113,7 @@ function set(patch) {
     .filter((x) => x && x.length <= 60))];
   if (patch.flowModels !== undefined) next.flowModels = cleanModels(patch.flowModels);
   if (patch.flowDetectedModels !== undefined) next.flowDetectedModels = cleanModels(patch.flowDetectedModels);
+  if (patch.flowBrowser !== undefined) next.flowBrowser = ['chrome', 'brave', 'coccoc'].includes(patch.flowBrowser) ? patch.flowBrowser : get().flowBrowser;
   if (patch.flowModel !== undefined) {
     const v = String(patch.flowModel || '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (v) {

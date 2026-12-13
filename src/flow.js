@@ -104,6 +104,30 @@ async function open() {
   await chrome.showWindow({ maximize: true });
 }
 const hide = () => chrome.hideWindow().catch(() => {});
+
+// Kết nối trình duyệt Flow đã chọn trong Cài đặt (Chrome/Brave/Cốc Cốc):
+// đổi loại thì đóng hẳn trình duyệt cũ, mở trình duyệt mới chạy ngầm với tab Flow.
+async function connectBrowser(type) {
+  const want = ['chrome', 'brave', 'coccoc'].includes(type) ? type : (cfg.get().flowBrowser || 'chrome');
+  const found = (chrome.listBrowsers ? chrome.listBrowsers() : []).find((b) => b.id === want);
+  if (found && !found.installed) throw new Error(`Chưa tìm thấy ${found.label} trên máy này. Hãy cài trình duyệt đó rồi thử lại.`);
+  if (want !== (cfg.get().flowBrowser || 'chrome')) {
+    await chrome.close().catch(() => {});
+    cfg.set({ flowBrowser: want });
+    // Đợi cổng CDP trống hẳn rồi mới mở trình duyệt mới (tránh nối nhầm tiến trình cũ).
+    const t0 = Date.now();
+    while (Date.now() - t0 < 8000) {
+      const st = await status().catch(() => ({ browser: false }));
+      if (!st.browser) break;
+      await sleep(300);
+    }
+  } else {
+    cfg.set({ flowBrowser: want });
+  }
+  await chrome.ensureBrowser({ visible: false });
+  await chrome.hideWindow().catch(() => {});
+  return status();
+}
 // Hiện cửa sổ Chrome và đưa tới đúng dự án Flow (để người dùng tự xem/xử lý lỗi trực tiếp).
 async function reveal(url) {
   await chrome.ensureBrowser({ visible: true });
@@ -1334,4 +1358,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton } };
