@@ -482,6 +482,7 @@ app.post('/api/config', (req, res) => {
   if (typeof req.body.telegramChatId === 'string') patch.telegramChatId = req.body.telegramChatId.trim();
   if (typeof req.body.telegramAutoSend === 'boolean') patch.telegramAutoSend = req.body.telegramAutoSend;
   if (typeof req.body.autoDeleteSentProjects === 'boolean') patch.autoDeleteSentProjects = req.body.autoDeleteSentProjects;
+  if (['chrome', 'brave', 'coccoc'].includes(req.body.flowBrowser)) patch.flowBrowser = req.body.flowBrowser;
   // Model Flow: lưu theo tên; danh sách model dùng cho ô chọn ở Bước 3.
   if (typeof req.body.flowModel === 'string' && req.body.flowModel.trim()) {
     patch.flowModel = req.body.flowModel.replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -2363,11 +2364,12 @@ async function upgradeHq(projectId, stage, img) {
     await patch((st) => { st.hq = { status: 'error', for: img.file, error: friendlyHqError(e), detail: e.message }; }).catch(() => {});
   }
 }
+const flowBrowserLabel = () => ((flow.listBrowsers ? flow.listBrowsers() : []).find((b) => b.id === (cfg.get().flowBrowser || 'chrome')) || {}).label || 'Google Chrome';
 // Lý do lỗi lấy 2K nói bằng lời dễ hiểu (chi tiết kỹ thuật vẫn lưu ở "detail").
 function friendlyHqError(e) {
   const m = String(e?.message || e);
   if (isFatalHqError(e?.code)) return m;
-  if (/ENOENT|saveAs|artifact/i.test(m)) return 'Chrome của tool bị gián đoạn khi nhận file (thường do có chương trình khác cùng điều khiển Chrome). Bấm “Thử lại”.';
+  if (/ENOENT|saveAs|artifact/i.test(m)) return `${flowBrowserLabel()} của tool bị gián đoạn khi nhận file (thường do có chương trình khác cùng điều khiển ${flowBrowserLabel()}). Bấm “Thử lại”.`;
   if (/Timeout|timeout/.test(m)) return 'Flow xử lý quá lâu hoặc mạng chậm. Bấm “Thử lại”.';
   if (/tạm dừng/.test(m)) return m;
   if (/đăng nhập|login/i.test(m)) return 'Chưa đăng nhập Flow. Bấm “Đăng nhập Flow” rồi thử lại.';
@@ -2377,7 +2379,7 @@ function friendlyHqError(e) {
 function friendlySave2kError(e) {
   const m = String(e?.message || e);
   if (isFatalHqError(e?.code)) return m;
-  if (/ENOENT|saveAs|artifact/i.test(m)) return 'Chrome của tool bị gián đoạn khi nhận file (thường do có chương trình khác cùng điều khiển Chrome). Bấm “Lưu lại”.';
+  if (/ENOENT|saveAs|artifact/i.test(m)) return `${flowBrowserLabel()} của tool bị gián đoạn khi nhận file (thường do có chương trình khác cùng điều khiển ${flowBrowserLabel()}). Bấm “Lưu lại”.`;
   if (/Timeout|timeout|quá lâu/.test(m)) return 'Flow xử lý quá lâu hoặc mạng chậm. Bấm “Lưu lại”.';
   if (/đăng nhập|login/i.test(m)) return 'Chưa đăng nhập Flow. Bấm “Đăng nhập Flow” rồi lưu lại.';
   return 'Không lưu được ảnh 2K (' + m.slice(0, 90) + '). Bấm “Lưu lại”.';

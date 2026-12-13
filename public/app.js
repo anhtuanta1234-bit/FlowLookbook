@@ -449,6 +449,12 @@ async function connectFirefly(kind = 'reveal', checkDaily = true) {
   }
   syncFireflyChip();
 }
+// Tên trình duyệt đang mở Flow theo lựa chọn trong Cài đặt (không mặc định là Chrome).
+function flowBrowserLabel() {
+  const id = (S.cfg && S.cfg.flowBrowser) || (S.flow && S.flow.browserType) || (S.flow && S.flow.browserLabel) || 'chrome';
+  return ({ chrome: 'Google Chrome', brave: 'Brave', coccoc: 'Cốc Cốc' })[id] || (S.flow && S.flow.browserLabel) || 'Google Chrome';
+}
+
 async function refreshFlow() {
   const was = !!S.flow.paused;
   const wasAuto = S.flow.auto;
@@ -459,27 +465,27 @@ async function refreshFlow() {
   const bn = $('#pauseBanner');
   if (S.flow.paused && S.hidePause !== S.flow.paused.at) { bn.classList.remove('hidden'); bn.innerHTML = `<b>Đã tạm dừng.</b><span>${esc(S.flow.paused.message)} Hãy mở Flow bằng tay xem tài khoản có ổn không, nghỉ một lúc (vài giờ nếu có thể), rồi mới tiếp tục. “Tiếp tục chạy” chỉ gỡ tạm dừng; với lượt đã lỗi, bấm “Thử lại lượt” ngay trong thông báo lỗi.</span><span class="grow"></span><button class="btn sm" data-act="revealflow" data-tip="Mở Flow để xem tài khoản trực tiếp">Mở Flow</button><button class="btn sm" data-act="clearqueue">Hủy các lượt đang chờ</button><button class="btn sm primary" data-act="resume">Tiếp tục chạy</button><button class="tclose" data-act="dismisspause" aria-label="Tắt thông báo" data-tip="Tắt">×</button>`; } else bn.classList.add('hidden');
   const el = $('#flowStatus');
-  if (!S.flow.browser) { el.className = 'chip warn'; el.textContent = 'Flow: hãy kết nối với Flow'; }
-  else if (S.flow.loggedIn) { el.className = 'chip ok'; el.textContent = 'Flow: đã kết nối · chạy nền'; }
-  else { el.className = 'chip warn'; el.textContent = 'Flow: chưa đăng nhập'; }
+  if (!S.flow.browser) { el.className = 'chip warn'; el.textContent = `Flow · ${flowBrowserLabel()}: hãy kết nối`; }
+  else if (S.flow.loggedIn) { el.className = 'chip ok'; el.textContent = `Flow · ${flowBrowserLabel()}: đã kết nối · chạy nền`; }
+  else { el.className = 'chip warn'; el.textContent = `Flow · ${flowBrowserLabel()}: chưa đăng nhập`; }
   // Chip Flow chỉ nói chuyện Flow. Firefly hết lượt do syncFireflyChip() báo ở chip Firefly.
   syncFireflyChip();
   const ob = $('#btnOpenFlow');
   if (ob) {
     const logged = !!S.flow.loggedIn;
     ob.textContent = logged ? 'Xem cửa sổ Flow' : 'Đăng nhập Flow';
-    ob.dataset.tip = logged ? 'Tool đang chạy ngầm. Bấm để hiện cửa sổ Flow khi cần kiểm tra (tự ẩn lại ở lượt chạy sau)' : 'Mở cửa sổ Chrome để đăng nhập Google / Flow lần đầu. Sau đó tool tự chạy ngầm, không cần mở lại';
+    ob.dataset.tip = logged ? `Tool đang chạy ngầm trên ${flowBrowserLabel()}. Bấm để hiện cửa sổ Flow khi cần kiểm tra (tự ẩn lại ở lượt chạy sau)` : `Mở cửa sổ ${flowBrowserLabel()} để đăng nhập Google / Flow lần đầu. Sau đó tool tự chạy ngầm, không cần mở lại`;
   }
   const db = $('#btnDisconnectFlow');
   if (db) db.disabled = !S.flow.browser;
 }
 $('#btnAuto').onclick = async () => { try { const on = S.flow.auto === false; await api('POST', '/api/auto', { on }); toast(on ? 'Đã bật tự động. Tool kiểm tra các ảnh đã chọn và làm tiếp phần còn dở.' : 'Đã tắt tự động. Bạn thao tác bằng tay; bật lại thì tool tự làm tiếp.', 'ok'); refreshFlow(); } catch (e) { fail(e); } };
 $('#btnLogo').onclick = toggleLogo;
-$('#btnOpenFlow').onclick = () => api('POST', '/api/flow/open').then(() => { toast(S.flow.loggedIn ? 'Đã hiện cửa sổ Flow. Lượt chạy sau tool tự ẩn lại.' : 'Đã mở cửa sổ Chrome. Đăng nhập Google rồi tool tự ẩn đi và chạy ngầm.', 'ok'); refreshFlow(); }).catch(fail);
+$('#btnOpenFlow').onclick = () => api('POST', '/api/flow/open').then(() => { toast(S.flow.loggedIn ? 'Đã hiện cửa sổ Flow. Lượt chạy sau tool tự ẩn lại.' : `Đã mở cửa sổ ${flowBrowserLabel()}. Đăng nhập Google rồi tool tự ẩn đi và chạy ngầm.`, 'ok'); refreshFlow(); }).catch(fail);
 $('#btnDisconnectFlow').onclick = async () => {
   try {
     await api('POST', '/api/flow/close');
-    toast('Đã đóng toàn bộ cửa sổ Chrome của tool và xóa hàng đợi. Không tạo ảnh nữa.', 'ok');
+    toast(`Đã đóng toàn bộ cửa sổ ${flowBrowserLabel()} của tool và xóa hàng đợi. Không tạo ảnh nữa.`, 'ok');
     refreshFlow();
   } catch (e) { fail(e); }
 };
@@ -2608,7 +2614,7 @@ async function openFlowSettings() {
     <input id="fm2k" type="number" min="1" max="16" value="${c.concurrent2k ?? 3}">
     <div class="hint">Khuyên dùng 2–3. Cao quá (8+) dễ bị Flow cảnh báo, treo hoặc fail ảnh 2K; máy yếu càng nên để thấp.</div>
     <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="fmFast" type="checkbox" ${c.fastMode ? 'checked' : ''} style="margin-top:3px"><span><b>Chế độ nhanh</b>: giảm delay giữa thao tác và bỏ bước kiểm tra thứ tự ảnh trong Flow. Nhanh hơn ~10–20 s/lượt nhưng <b>tăng nguy cơ Flow cảnh báo spam</b>. Chỉ bật khi đã ổn định.</span></label>
-    <label class="lbl" for="fmTabs">Giới hạn tab Chrome đang mở cùng lúc</label>
+    <label class="lbl" for="fmTabs">Giới hạn tab ${esc(flowBrowserLabel())} đang mở cùng lúc</label>
     <input id="fmTabs" type="number" min="4" max="32" value="${c.maxChromeTabs ?? 12}">
     <div class="hint">Tránh hết RAM khi chạy nhiều cảnh + tải 2K song song. Khuyên dùng 12.</div>
     <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500"><input id="fmHq" type="checkbox" ${c.hqIntermediate !== false ? 'checked' : ''} style="margin-top:3px"><span>Lấy <b>bản 2K nét</b> cho ảnh đã chọn ở bước 1 và 2 trước khi dùng cho bước sau (ảnh đầu vào nét hơn, kết quả cuối nét hơn). Mỗi ảnh đã chọn tốn thêm vài giây.</span></label>
@@ -2731,7 +2737,7 @@ $('#btnSettings').onclick = async () => {
     </fieldset>
     <details class="adv"><summary>Nâng cao</summary>
       <label class="lbl" for="cChrome">Đường dẫn Chrome</label><input id="cChrome" style="width:100%" value="${esc(c.chromePath)}" placeholder="Để trống — tool tự tìm Chrome">
-      <div class="hint">Tool điều khiển Flow bằng một cửa sổ Chrome riêng. Bình thường bạn <b>để trống</b>. Chỉ điền khi Chrome cài ở chỗ không mặc định, ví dụ <code>D:&#92;Chrome&#92;chrome.exe</code>.</div>
+      <div class="hint">Tool điều khiển Flow bằng cửa sổ <b>${esc(flowBrowserLabel())}</b> riêng (theo lựa chọn ở mục Trình duyệt mở Flow phía trên). Bình thường bạn <b>để trống</b> — ô này chỉ áp cho Google Chrome khi Chrome cài ở chỗ không mặc định.</div>
     </details>
     <div class="foot"><button class="btn" id="sCancel">Đóng</button><button class="btn primary" id="sOk">Lưu</button></div>`, true);
   $('#sCancel').onclick = m.close;

@@ -50,6 +50,11 @@ function findBrowserExe(type) {
 
 function findChrome() { return findBrowserExe('chrome'); }
 
+function browserLabel(type) {
+  const t = type || cfg.get().flowBrowser || 'chrome';
+  return (FLOW_BROWSERS.find((b) => b.id === t) || FLOW_BROWSERS[0]).label;
+}
+
 function listBrowsers() {
   return FLOW_BROWSERS.map((b) => {
     const exe = findBrowserExe(b.id);
@@ -392,7 +397,7 @@ const fireflyChrome = createChrome({
 module.exports = {
   ...flowChrome,
   createChrome,
-  listBrowsers, findBrowserExe, FLOW_BROWSERS,
+  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS,
   flow: flowChrome,
   firefly: fireflyChrome,
   closeAll: async () => { await Promise.allSettled([flowChrome.close(), fireflyChrome.close()]); },

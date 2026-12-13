@@ -61,8 +61,12 @@ class Semaphore {
 }
 
 // ---------------- trạng thái ----------------
+const browserName = () => (chrome.browserLabel ? chrome.browserLabel() : 'Google Chrome');
+
 async function status() {
   const c = cfg.get();
+  const browserType = c.flowBrowser || 'chrome';
+  const browserLabel = browserName();
   const http = require('http');
   const up = await new Promise((res) => {
     const r = http.get({ host: '127.0.0.1', port: c.cdpPort, path: '/json/list', timeout: 1200 }, (resp) => {
@@ -70,11 +74,11 @@ async function status() {
     });
     r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); });
   });
-  if (!up) return { browser: false, loggedIn: false };
+  if (!up) return { browser: false, loggedIn: false, browserType, browserLabel };
   const pages = up.filter((t) => t.type === 'page');
   const loggedIn = pages.some((t) => /^https:\/\/flow\.google\.com\/(project|$|\?)/.test(t.url) && !/accounts\.google/.test(t.url));
   const onLogin = pages.some((t) => /accounts\.google\.com/.test(t.url));
-  return { browser: true, loggedIn, onLogin };
+  return { browser: true, loggedIn, onLogin, browserType, browserLabel };
 }
 
 // Đưa cửa sổ app lên trên mà không cần cướp focus khỏi Chrome:
@@ -156,7 +160,7 @@ const liveTabs = new WeakSet(); // các tab đang được một lượt chạy 
 async function newFlowProject(page) {
   await page.goto(FLOW_HOME, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2000);
-  if (!(await isLoggedIn(page))) throw new Error('Chưa đăng nhập Google trong Chrome của tool. Bấm "Mở Chrome / đăng nhập" ở góc trên rồi đăng nhập.');
+  if (!(await isLoggedIn(page))) throw new Error(`Chưa đăng nhập Google trong ${browserName()} của tool. Bấm "Đăng nhập Flow" ở góc trên rồi đăng nhập.`);
   await L.newProject(page).click({ force: true, timeout: 20000 });
   await page.waitForURL(/\/project\//, { timeout: 30000 });
   await L.composer(page).waitFor({ timeout: 30000 });
@@ -223,7 +227,7 @@ function getTab({ key, url, onUrl }) {
         } else if (state === 'ready') {
           t.url = page.url();
         } else {
-          if (!(await isLoggedIn(page))) throw new Error('Chưa đăng nhập Google trong Chrome của tool.');
+          if (!(await isLoggedIn(page))) throw new Error(`Chưa đăng nhập Google trong ${browserName()} của tool.`);
           throw new Error('Không mở được dự án Flow. Thử lại.');
         }
       } else {
@@ -311,7 +315,7 @@ async function probeModels() {
     page = await chrome.newBackgroundPage();
     await page.goto(FLOW_HOME, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
-    if (!(await isLoggedIn(page))) throw new Error('Chưa đăng nhập Google trong Chrome của tool. Bấm “Đăng nhập Flow” ở góc trên rồi thử lại.');
+    if (!(await isLoggedIn(page))) throw new Error(`Chưa đăng nhập Google trong ${browserName()} của tool. Bấm “Đăng nhập Flow” ở góc trên rồi thử lại.`);
     await L.newProject(page).click({ force: true, timeout: 20000 });
     await page.waitForURL(/\/project\//, { timeout: 30000 });
     await L.composer(page).waitFor({ timeout: 30000 });

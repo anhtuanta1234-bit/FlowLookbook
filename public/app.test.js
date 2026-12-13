@@ -498,7 +498,7 @@ test('Kết nối Firefly: Gmail đã hết lượt ở ngoài tool vẫn báo, 
 
 test('header Flow chỉ báo Flow; hết lượt Firefly không dán vào chip “Flow: đã kết nối”', () => {
   const flow = src.slice(src.indexOf("const el = $('#flowStatus')"), src.indexOf("const el = $('#flowStatus')") + 900);
-  assert.match(flow, /Flow: đã kết nối · chạy nền/, 'chip Flow vẫn báo kết nối bình thường');
+  assert.match(flow, /Flow · \$\{flowBrowserLabel\(\)\}: đã kết nối · chạy nền/, 'chip Flow vẫn báo kết nối bình thường, kèm tên trình duyệt đã chọn');
   assert.ok(!/fireflyQuotaPaused/.test(flow), 'chip Flow không đọc trạng thái hết lượt Firefly');
   assert.ok(!/lượt free\/ngày/.test(flow), 'chip Flow không hiện chữ hết lượt free/ngày');
   assert.match(flow, /syncFireflyChip\(\)/, 'chỉ gọi chip Firefly để báo riêng');
