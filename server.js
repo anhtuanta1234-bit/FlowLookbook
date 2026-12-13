@@ -961,8 +961,15 @@ app.patch('/api/projects/:id', async (req, res) => {
         const raw = b.name.trim();
         if (!raw) return { code: 400, error: 'Vui lòng nhập tên sản phẩm.' };
         if (store.nameExists(raw, p.id)) return { code: 400, error: `Tên sản phẩm "${store.safeName(raw)}" đã tồn tại. Vui lòng đặt tên khác.` };
-        if (!p.outputFolder) p.outputFolder = store.outputFolderFor(p);
-        p.name = store.safeName(raw);
+        const newName = store.safeName(raw);
+        if (newName !== p.name) {
+          if (store.hasActiveWork(p)) return { code: 400, error: 'Dự án đang có lượt chạy. Đợi chạy xong rồi đổi tên để thư mục ảnh được chuyển theo tên mới.' };
+          let moved;
+          try { moved = store.moveProjectOutputFolder(p, raw); }
+          catch (e) { return { code: 400, error: `Không chuyển được thư mục ảnh 2K theo tên mới: ${e.message}` }; }
+          p.outputFolder = moved.folder;
+        } else if (!p.outputFolder) p.outputFolder = store.outputFolderFor(p);
+        p.name = newName;
       }
       if (b.stage === 4) {
         // Bước 4 là bước thật, nối ngay sau Bước 3 nhưng chỉ mở sau khi đã tải/dọn xong.

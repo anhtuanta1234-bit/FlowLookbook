@@ -92,6 +92,26 @@ test('xóa dự án là bỏ luôn bộ đệm: không còn ảnh cũ hiện l�
   assert.equal(fs.existsSync(path.join(dataDir, 'projects', p.id)), false, 'thư mục dự án cũng bị xóa');
 });
 
+test('đổi tên dự án: thư mục ảnh 2K chuyển theo tên mới, giữ nguyên file bên trong', () => {
+  const p = store.createProject('Áo cũ đổi tên');
+  store.save(p);
+  const dir = store.outputDirFor(p);
+  fs.mkdirSync(path.join(dir, 'anhdaxoalogo'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'anhdaxoalogo', 'anh-sach.png'), 'x');
+  const { folder, moved } = store.moveProjectOutputFolder(p, 'Áo mới đổi tên');
+  assert.equal(moved, true);
+  assert.equal(folder, 'Áo mới đổi tên');
+  assert.equal(fs.existsSync(path.join(dir, 'anhdaxoalogo', 'anh-sach.png')), false, 'thư mục cũ đã chuyển đi');
+  assert.equal(fs.readFileSync(path.join(path.dirname(dir), folder, 'anhdaxoalogo', 'anh-sach.png'), 'utf8'), 'x', 'file còn nguyên trong thư mục mới');
+  // Đổi hoa/thường cùng một thư mục thì giữ nguyên, không tạo thư mục hậu tố.
+  const q = store.createProject('Quần jean đổi tên');
+  store.save(q);
+  store.outputDirFor(q);
+  const same = store.moveProjectOutputFolder(q, 'QUẦN JEAN ĐỔI TÊN');
+  assert.equal(same.moved, false);
+  assert.equal(same.folder.toLowerCase(), 'quần jean đổi tên');
+});
+
 test('dự án cũ thiếu trường vẫn được chuẩn hóa và giữ mốc ngày gửi Telegram', () => {
   const p = store.normalizeProject({
     id: 'abcdef1234', name: 'DA1', createdAt: 1, stage: 4, telegramSentDay: '2026-12-06', s3: {},

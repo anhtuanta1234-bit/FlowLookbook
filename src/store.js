@@ -130,6 +130,28 @@ function allocateOutputFolder(name, id) {
   return candidate;
 }
 
+// Đổi tên dự án thì thư mục ảnh 2K cũng đổi theo tên mới: tính tên thư mục đích
+// (tránh trùng thư mục của dự án khác / thư mục mồ côi trên ổ), rồi chuyển thư mục thật.
+function planRenamedFolder(proj, newName) {
+  const oldFolder = outputFolderFor(proj);
+  const base = safeName(newName);
+  if (base.toLowerCase() === oldFolder.toLowerCase()) return oldFolder;
+  return allocateOutputFolder(newName, proj.id);
+}
+
+function moveProjectOutputFolder(proj, newName) {
+  const oldFolder = outputFolderFor(proj);
+  const target = planRenamedFolder(proj, newName);
+  if (target.toLowerCase() === oldFolder.toLowerCase()) return { folder: oldFolder, moved: false };
+  const root = cfg.get().outputRoot;
+  const oldPath = path.join(root, oldFolder);
+  const newPath = path.join(root, target);
+  if (!fs.existsSync(oldPath)) return { folder: target, moved: false };
+  if (fs.existsSync(newPath)) throw new Error(`Thư mục “${target}” đã tồn tại trong thư mục lưu ảnh.`);
+  fs.renameSync(oldPath, newPath);
+  return { folder: target, moved: true };
+}
+
 function newRuns() { return []; }
 
 // So tên dự án không phân biệt hoa/thường, bỏ khoảng trắng thừa — dùng để chặn trùng tên.
@@ -412,7 +434,7 @@ module.exports = {
   uid, safeName, templates, saveTemplates,
   createProject, nameExists, save, load, list, remove, assetPath, saveAsset, migrateProjects,
   listKoc, saveKoc, kocPath, removeKoc, outputDirFor, pdir,
-  outputFolderFor, hasActiveWork, hasFlowWork, sceneOrder, normalizeProject, isValidProjectId, cleanOldLogoWordingIn,
+  outputFolderFor, allocateOutputFolder, planRenamedFolder, moveProjectOutputFolder, hasActiveWork, hasFlowWork, sceneOrder, normalizeProject, isValidProjectId, cleanOldLogoWordingIn,
   flushAll,
   _test: { legacyOutputFolder, suffixedFolder },
 };

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.9.1 - 2026-12-13
+- Đổi tên dự án thì thư mục lưu ảnh 2K cũng đổi theo tên mới (chuyển cả thư mục thật trên ổ đĩa, giữ nguyên ảnh bên trong); dự án đang chạy sẽ được nhắc đợi chạy xong rồi mới đổi tên.
+
 ## v1.8.10 - 2026-12-12
 - Tên dự án: chuyển hình cây bút vào danh sách dự án ở cột trái — bấm bút cạnh tên dự án sẽ hiện ô nhỏ sửa tên, bấm **Lưu** thì đổi tên.
 

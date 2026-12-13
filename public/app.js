@@ -618,7 +618,7 @@ function openRenameProject(pid) {
   const m = modal(`<h3>Đổi tên dự án</h3>
     <label class="lbl" for="renameInput">Tên dự án</label>
     <input id="renameInput" style="width:100%" value="${esc(proj.name)}" maxlength="80" spellcheck="false">
-    <div class="hint" style="margin-top:6px">Thư mục lưu ảnh 2K giữ nguyên: <code>${esc(proj.outputFolder || proj.name)}</code></div>
+    <div class="hint" style="margin-top:6px">Thư mục lưu ảnh 2K hiện tại: <code>${esc(proj.outputFolder || proj.name)}</code> — thư mục này cũng đổi theo tên mới khi bạn bấm Lưu.</div>
     <div class="foot"><button class="btn" id="renameCancel">Huỷ</button><button class="btn primary" id="renameSave">Lưu</button></div>`, true);
   const input = $('#renameInput');
   input.focus(); input.select();
@@ -745,7 +745,7 @@ function renderMain() {
   document.title = `${p.name} — Flow Lookbook`;
   $('#main').innerHTML = `
     <div class="phead">
-      <input class="pname" id="pname" value="${esc(p.name)}" aria-label="Tên sản phẩm" data-tip="Tên hiển thị của sản phẩm. Thư mục lưu ảnh 2K: ${esc(p.outputFolder || p.name)} (giữ nguyên khi đổi tên để không mất liên kết ảnh).">
+      <input class="pname" id="pname" value="${esc(p.name)}" aria-label="Tên sản phẩm" data-tip="Tên hiển thị của sản phẩm. Thư mục lưu ảnh 2K: ${esc(p.outputFolder || p.name)} — đổi tên dự án thì thư mục này cũng đổi theo tên mới.">
       <div class="steps" id="steps" role="tablist" aria-label="Các bước"></div>
       <div class="grow"></div>
       <button class="btn sm" data-act="openout" data-tip="Mở thư mục chứa ảnh 2K của sản phẩm này">${I.folder} Mở thư mục kết quả</button>
