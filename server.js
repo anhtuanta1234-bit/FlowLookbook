@@ -2662,16 +2662,24 @@ function setDailyQuotaOn(lr) {
 function markSceneDailyQuota(projectId, sceneId) {
   return writeLock.run(() => {
     const p = store.load(projectId); const sc = p?.s3?.scenes?.find((s) => s.id === sceneId);
-    if (!sc?.logoRemoval || !setDailyQuotaOn(sc.logoRemoval)) return;
+    if (!sc) return;
+    // Cảnh chưa từng vào hàng đợi xóa logo vẫn phải được đánh dấu hết lượt để nút Đổi Gmail hiện ngay.
+    if (!sc.logoRemoval) sc.logoRemoval = normalizeLogoRemoval({ status: 'queued', sourceTarget: sc.chosen?.target || '', createdAt: Date.now() });
+    if (!setDailyQuotaOn(sc.logoRemoval)) return;
     pushProject(p);
   });
 }
 // Đạt 3 ảnh thì đánh dấu ảnh kế tiếp (nếu có) để banner đổi mail hiện ngay trên giao diện.
+// Ảnh kế tiếp kể cả chưa từng xếp hàng (chưa có logoRemoval) và chưa tới lượt chạy.
 function blockNextQueuedForDaily(p, doneSceneId) {
   const next = (p?.s3?.scenes || [])
-    .filter((s) => s.id !== doneSceneId && ['queued', 'retrying'].includes(s.logoRemoval?.status))
+    .filter((s) => s.id !== doneSceneId && !s.logoRemoval?.status
+      ? true
+      : s.id !== doneSceneId && !['approved', 'skipped'].includes(s.logoRemoval?.status) && ['queued', 'retrying'].includes(s.logoRemoval?.status))
     .sort((a, b) => sceneNo(p, a.id) - sceneNo(p, b.id))[0];
-  return setDailyQuotaOn(next?.logoRemoval);
+  if (!next) return false;
+  if (!next.logoRemoval) next.logoRemoval = normalizeLogoRemoval({ status: 'queued', sourceTarget: next.chosen?.target || '', createdAt: Date.now() });
+  return setDailyQuotaOn(next.logoRemoval);
 }
 
 // Một thời điểm chỉ có ĐÚNG 1 cảnh được mở trên Firefly. Ảnh đang chờ bấm Chọn / đang tải
