@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.5 - 2026-12-14
+- Giao diện Bước 4: bỏ dòng chữ tiêu đề “Bước 4 — Xóa logo” ở khung trái và “Bước 4 (x/y)” ở khung kết quả.
+
 ## v1.10.4 - 2026-12-14
 - Hàng đợi Flow: tăng hạn mức “Số lượt chạy cùng lúc” trong lúc đang có lượt xếp hàng thì các lượt chờ chạy ngay, không phải đợi lượt đang chạy xong.
 

@@ -1,5 +1,5 @@
 {
-  "version": "1.10.4",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.10.4/Flow.Lookbook.Setup.1.10.4.exe",
-  "notes": "- Hàng đợi Flow: tăng hạn mức “Số lượt chạy cùng lúc” trong lúc đang có lượt xếp hàng thì các lượt chờ chạy ngay, không phải đợi lượt đang chạy xong."
+  "version": "1.10.5",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.10.5/Flow.Lookbook.Setup.1.10.5.exe",
+  "notes": "- Giao diện Bước 4: bỏ dòng chữ tiêu đề “Bước 4 — Xóa logo” ở khung trái và “Bước 4 (x/y)” ở khung kết quả."
 }

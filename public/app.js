@@ -1056,7 +1056,6 @@ function buildLogoCtl(p) {
   const lr = currentLogoState();
   $('#ctl').innerHTML = `
     <div class="sec">
-      <h3>Bước 4 — Xóa logo</h3>
       <div class="hint" id="logoNow">${esc(on ? (logoText(lr?.note) || 'Chưa bắt đầu xóa logo.') : 'Bước 4 đang TẮT. Bấm “Xóa logo: Tắt” trên thanh công cụ để bật.')}</div>
       ${logoFlowHtml(lr)}
       <div id="logoQueue">${logoQueueHtml(p)}</div>
@@ -1489,7 +1488,7 @@ function logoResultsHtml(p) {
   const scenes = p.s3.scenes || [];
   const on = !!S.cfg?.removeLogoEnabled;
   const done = scenes.filter((s) => ['approved', 'skipped'].includes(s.logoRemoval?.status)).length;
-  let h = `<div class="rhead"><h3>Bước 4 (${done}/${scenes.length})</h3><span class="grow"></span><button class="btn sm" data-act="openlogoout" data-tip="Mở thư mục ảnh đã xóa logo (anhdaxoalogo)">${I.folder} Thư mục ảnh đã xóa logo</button></div>`;
+  let h = `<div class="rhead"><span class="grow"></span><button class="btn sm" data-act="openlogoout" data-tip="Mở thư mục ảnh đã xóa logo (anhdaxoalogo)">${I.folder} Thư mục ảnh đã xóa logo</button></div>`;
   if (!p.cleaned) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 3 chưa dọn xong. Về Bước 3 bấm “Tải hết ảnh về &amp; Dọn dẹp” rồi tool mới bắt đầu Bước 4. <button class="btn sm" data-act="goto" data-stage="3">Về Bước 3</button></div>`;
   if (!on) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 4 đang TẮT. Bấm nút “Xóa logo: Tắt” trên thanh công cụ để bật; không cần vào Cài đặt.</div>`;
   const quotaIndex = scenes.findIndex((s) => s.logoRemoval?.status === 'quota_blocked');
