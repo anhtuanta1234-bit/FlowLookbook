@@ -2735,8 +2735,8 @@ $('#btnSettings').onclick = async () => {
       <div class="hint" style="margin-top:6px">Để trống Bot Token/Chat ID nếu chưa muốn gửi. Ảnh gửi dạng Document nên không bị Telegram nén; mỗi album tối đa 10 ảnh.</div>
     </fieldset>
     <details class="adv"><summary>Nâng cao</summary>
-      <label class="lbl" for="cChrome">Đường dẫn Chrome</label><input id="cChrome" style="width:100%" value="${esc(c.chromePath)}" placeholder="Để trống — tool tự tìm Chrome">
-      <div class="hint">Tool điều khiển Flow bằng cửa sổ <b>${esc(flowBrowserLabel())}</b> riêng (theo lựa chọn ở mục Trình duyệt mở Flow phía trên). Bình thường bạn <b>để trống</b> — ô này chỉ áp cho Google Chrome khi Chrome cài ở chỗ không mặc định.</div>
+      <label class="lbl" for="cChrome">Đường dẫn ${esc(flowBrowserLabel())}</label><input id="cChrome" style="width:100%" value="${esc(c.chromePath)}" placeholder="Để trống — tool tự tìm ${esc(flowBrowserLabel())}" ${(c.flowBrowser || 'chrome') === 'chrome' ? '' : 'disabled'}>
+      <div class="hint">Tool điều khiển Flow bằng cửa sổ <b>${esc(flowBrowserLabel())}</b> riêng (theo lựa chọn ở mục Trình duyệt mở Flow phía trên). Bình thường bạn <b>để trống</b> — ô đường dẫn này chỉ áp cho Google Chrome khi Chrome cài ở chỗ không mặc định${(c.flowBrowser || 'chrome') === 'chrome' ? '' : '; trình duyệt đang chọn không phải Chrome nên ô này tạm khoá'}.</div>
     </details>
     <div class="foot"><button class="btn" id="sCancel">Đóng</button><button class="btn primary" id="sOk">Lưu</button></div>`, true);
   $('#sCancel').onclick = m.close;

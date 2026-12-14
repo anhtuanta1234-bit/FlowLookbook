@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.8 - 2026-12-14
+- Trình duyệt Cốc Cốc: sửa đường tìm file exe (bản Cốc Cốc trên máy dùng tên `browser.exe`) nên mục Cốc Cốc trong Cài đặt không còn bị mờ và kết nối được như Chrome/Brave; mọi dòng chữ trong tool hiện đúng tên trình duyệt đang chọn thay vì mặc định Chrome.
+
 ## v1.10.7 - 2026-12-14
 - Bước 4: bỏ toàn bộ phần làm ảnh IG — quay lại như trước: chọn ảnh cuối cùng xong là tự gửi Telegram cả bộ ảnh trong `anhdaxoalogo` theo album 10 ảnh, gửi song song có giới hạn để nhanh và đỡ bị Telegram chặn tốc độ.
 

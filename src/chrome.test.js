@@ -66,6 +66,11 @@ test('mỗi bộ Chrome chỉ tự đóng process của chính nó', () => {
   assert.doesNotMatch(src, /CommandLine -like '\*--remote-debugging-port=/, 'không đóng tiến trình theo cổng (có thể là của tool khác)');
 });
 
+test('Cốc Cốc cài trên máy dùng tên file browser.exe nên phải nằm trong danh sách tìm', () => {
+  assert.match(src, /CocCoc.*browser\.exe/, 'tìm thấy Cốc Cốc thật trên máy');
+  assert.match(src, /'browser\.exe'/, 'nhận diện tiến trình Cốc Cốc theo tên file thật khi đóng đúng hồ sơ');
+});
+
 test('mỗi trình duyệt mở Flow có cổng điều khiển riêng', () => {
   assert.match(src, /FLOW_BROWSER_PORTS = \{ chrome: 9333, brave: 19334, coccoc: 19335 \}/);
   assert.match(src, /getPort: \(\) => FLOW_BROWSER_PORTS\[cfg\.get\(\)\.flowBrowser \|\| 'chrome'\]/);

@@ -1,5 +1,5 @@
 {
-  "version": "1.10.7",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.10.7/Flow.Lookbook.Setup.1.10.7.exe",
-  "notes": "- Bước 4: bỏ toàn bộ phần làm ảnh IG — quay lại như trước: chọn ảnh cuối cùng xong là tự gửi Telegram cả bộ ảnh trong `anhdaxoalogo` theo album 10 ảnh, gửi song song có giới hạn để nhanh và đỡ bị Telegram chặn tốc độ."
+  "version": "1.10.8",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.10.8/Flow.Lookbook.Setup.1.10.8.exe",
+  "notes": "- Trình duyệt Cốc Cốc: sửa đường tìm file exe (bản Cốc Cốc trên máy dùng tên `browser.exe`) nên mục Cốc Cốc trong Cài đặt không còn bị mờ và kết nối được như Chrome/Brave; mọi dòng chữ trong tool hiện đúng tên trình duyệt đang chọn thay vì mặc định Chrome."
 }

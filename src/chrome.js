@@ -31,6 +31,10 @@ const FLOW_BROWSERS = [
   {
     id: 'coccoc', label: 'Cốc Cốc', profile: 'coccoc-profile',
     candidates: [
+      // Bản Cốc Cốc cài trên máy dùng tên file browser.exe (không phải CocCocBrowser.exe).
+      'C:\\Program Files\\CocCoc\\Browser\\Application\\browser.exe',
+      'C:\\Program Files (x86)\\CocCoc\\Browser\\Application\\browser.exe',
+      path.join(process.env.LOCALAPPDATA || '', 'CocCoc\\Browser\\Application\\browser.exe'),
       'C:\\Program Files\\CocCoc\\Browser\\Application\\CocCocBrowser.exe',
       'C:\\Program Files (x86)\\CocCoc\\Browser\\Application\\CocCocBrowser.exe',
       path.join(process.env.LOCALAPPDATA || '', 'CocCoc\\Browser\\Application\\CocCocBrowser.exe'),
@@ -176,7 +180,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   function ownChromeCmdlines() {
     return new Promise((resolve) => {
       const dir = profile().replace(/'/g, "''");
-      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('chrome.exe','brave.exe','CocCocBrowser.exe') -and $_.CommandLine -like '*${dir}*' } | Select-Object -ExpandProperty CommandLine`;
+      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('chrome.exe','brave.exe','CocCocBrowser.exe','browser.exe') -and $_.CommandLine -like '*${dir}*' } | Select-Object -ExpandProperty CommandLine`;
       execFile('powershell.exe', ['-NoProfile', '-Command', ps], (err, stdout) => {
         if (err) return resolve([]);
         resolve(String(stdout).split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
@@ -429,7 +433,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   function findToolChromePids() {
     return new Promise((resolve) => {
       const dir = profile().replace(/'/g, "''");
-      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('chrome.exe','brave.exe','CocCocBrowser.exe') -and $_.CommandLine -like '*${dir}*' } | Select-Object -ExpandProperty ProcessId`;
+      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('chrome.exe','brave.exe','CocCocBrowser.exe','browser.exe') -and $_.CommandLine -like '*${dir}*' } | Select-Object -ExpandProperty ProcessId`;
       execFile('powershell.exe', ['-NoProfile', '-Command', ps], (err, stdout) => {
         if (err) return resolve([]);
         const ids = String(stdout).split(/\s+/).map((s) => parseInt(s.trim(), 10)).filter((n) => n > 0);
