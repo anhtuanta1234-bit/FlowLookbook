@@ -376,3 +376,10 @@ test('Flow báo không tăng được độ phân giải: giữ lỗi rõ, khôn
   assert.match(app, /\/upgrade-run/, 'nút Thử lại 2K gọi đúng API upgrade-run');
   assert.match(app, /\$\{esc\(r\.upgradeError\)\}/, 'câu lỗi 2K phải hiện thành chữ, không chỉ tooltip');
 });
+
+test('hạn mức lượt Flow chạy cùng lúc là toàn cục: tăng hạn mức thì hàng đợi chạy ngay', () => {
+  const pump = slice('function pump() {', 'async function execute(');
+  assert.match(pump, /while \(active < max && queue\.length\)/, 'chỉ chạy tối đa hạn mức lượt, còn lại xếp hàng');
+  const cfgPost = slice("app.post('/api/config'", "app.get('/api/templates'");
+  assert.match(cfgPost, /if \(patch\.maxParallelRuns !== undefined\) pump\(\);/, 'đổi hạn mức xong phải đánh thức hàng đợi ngay');
+});

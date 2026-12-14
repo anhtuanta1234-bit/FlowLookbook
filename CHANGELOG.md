@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.4 - 2026-12-14
+- Hàng đợi Flow: tăng hạn mức “Số lượt chạy cùng lúc” trong lúc đang có lượt xếp hàng thì các lượt chờ chạy ngay, không phải đợi lượt đang chạy xong.
+
 ## v1.10.3 - 2026-12-14
 Bản cập nhật 1.10.3.
 

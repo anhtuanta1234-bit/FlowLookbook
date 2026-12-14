@@ -1,5 +1,5 @@
 {
-  "version": "1.10.3",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.10.3/Flow.Lookbook.Setup.1.10.3.exe",
-  "notes": "Bản cập nhật 1.10.3."
+  "version": "1.10.4",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.10.4/Flow.Lookbook.Setup.1.10.4.exe",
+  "notes": "- Hàng đợi Flow: tăng hạn mức “Số lượt chạy cùng lúc” trong lúc đang có lượt xếp hàng thì các lượt chờ chạy ngay, không phải đợi lượt đang chạy xong."
 }

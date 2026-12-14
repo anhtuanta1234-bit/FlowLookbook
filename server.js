@@ -513,6 +513,8 @@ app.post('/api/config', (req, res) => {
   if (Number.isInteger(req.body.concurrent2k)) patch.concurrent2k = Math.min(16, Math.max(1, req.body.concurrent2k));
   const logoJustEnabled = patch.removeLogoEnabled === true && !cfg.get().removeLogoEnabled;
   cfg.set(patch);
+  // Tăng hạn mức lượt chạy Flow cùng lúc thì đánh thức hàng đợi ngay (không phải chờ lượt đang chạy xong).
+  if (patch.maxParallelRuns !== undefined) pump();
   res.json({ ok: true });
   if (logoJustEnabled) {
     for (const meta of store.list()) queueLogoRemoval(meta.id).catch((e) => appendLog('logo remove enable queue err: ' + (e?.message || e)));

@@ -309,7 +309,7 @@ test('tăng tốc bằng chờ theo điều kiện thật, không sleep cố đ�
   assert.match(src, /async function waitClickable\(page, locators,/);
   assert.match(src, /async function dismissFireflyDialogs\(page, graceMs = 400\)/);
   assert.ok(!/await sleep\((?:600|800|900|1000|1200|1500)\)/.test(src), 'Không được ngủ cố định các mốc cũ');
-  assert.match(src, /const remain = minWaitMs - \(Date\.now\(\) - start\);[\s\S]*?return true;\n\}/, 'Editor không cộng thêm 5s sau khi đã chờ lúc mở tab');
+  assert.match(src, /const remain = minWaitMs - \(Date\.now\(\) - start\);[\s\S]*?return true;\r?\n\}/, 'Editor không cộng thêm 5s sau khi đã chờ lúc mở tab');
   assert.match(src, /await waitClickable\(page, \[L\.removeBtn, L\.removeBtnText\], \{ timeout: 2500/, 'Chờ cọ được Firefly ghi nhận thay vì sleep 900ms');
   assert.match(src, /await sleep\(400\);\n  \}\n  throw new Error\('Firefly chưa báo/);
 });
