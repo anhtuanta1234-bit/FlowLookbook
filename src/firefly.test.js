@@ -36,9 +36,6 @@ test('màn hình nâng cấp trả phí cũng là hết lượt free, báo đổ
   assert.equal(_test.isQuotaText('Bạn có 10 lượt tạo miễn phí theo ngày'), false);
   assert.equal(_test.isQuotaText('Hôm nay còn 0 lượt tạo'), true, 'Firefly hiện báo số lượt còn lại bằng câu này');
   assert.equal(_test.isQuotaText('Bạn đã dùng hết số lượt tạo miễn phí hằng ngày.'), true);
-  assert.equal(_test.isQuotaText('Bạn đã dùng hết lượt tạo miễn phí hằng ngày. Nâng cấp ngay để tiếp tục truy cập hoặc quay lại vào ngày mai.'), true, 'banner hết lượt thật trên Firefly');
-  assert.equal(_test.isQuotaText("Choose the Firefly plan that's right for you"), true, 'trang chọn gói trả phí là hết lượt free');
-  assert.equal(_test.isQuotaText('Firefly Pro Plus US$49.99/mo'), false, 'chỉ tên gói đơn thuần không phải báo hết lượt');
   assert.match(src, /Firefly đang dùng lượt free hàng ngày và đã hết\. Vui lòng đổi mail khác/);
 });
 

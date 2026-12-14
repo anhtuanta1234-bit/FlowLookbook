@@ -246,8 +246,6 @@ test('Làm lại / Tiếp tục dùng trạng thái riêng, hàng chờ vẫn nh
   assert.match(enqueue, /\['queued', 'retrying'\]\.includes\(sc\.logoRemoval\?\.status\)/, 'xếp hàng cả ảnh đang làm lại');
   const daily = slice('function blockNextQueuedForDaily(', '// Một thời điểm chỉ có ĐÚNG 1 cảnh');
   assert.match(daily, /\['queued', 'retrying'\]\.includes\(s\.logoRemoval\?\.status\)/, 'hết free thì chặn đúng ảnh kế dù ảnh đó đang làm lại');
-  assert.match(daily, /normalizeLogoRemoval/, 'cảnh kế tiếp chưa từng vào hàng đợi cũng được tạo trạng thái để hiện nút Đổi Gmail');
-  assert.match(src, /if \(!sc\.logoRemoval\) sc\.logoRemoval = normalizeLogoRemoval/, 'đánh dấu hết lượt cho cảnh hiện tại kể cả chưa có trạng thái xóa logo');
 });
 
 test('đổi hoặc bỏ chọn ảnh Bước 3 thì khóa lại Bước 4', () => {

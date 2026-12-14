@@ -692,17 +692,16 @@ async function applyBrush(page, mask, imagePath, brushSize, cropped = true) {
 
 // Firefly hết free có 2 dạng: banner “hết lượt” hoặc màn hình mời “nâng cấp gói trả phí”.
 // Cả hai đều là hết lượt free hàng ngày, không phải lỗi và không nên tự mua gói.
-const QUOTA_TEXT_RE = /đã hết lượt|hết lượt (?:tạo|miễn phí|free|generative)|hôm nay còn 0 lượt|đã dùng hết (?:số lượt|lượt) tạo|đã đạt giới hạn|nâng cấp ngay để tiếp tục|nâng cấp để tiếp tục tạo|nâng cấp[^.]{0,40}(?:trả phí|premium|pro|paid|để tiếp tục)|mua thêm lượt|mua thêm credit|out of generative credits|no generative credits|generation limit reached|daily limit reached|insufficient credits|quota exceeded|upgrade[^.]{0,40}(?:paid|premium|pro) plan|subscribe to continue|buy more credits|get more (?:generative )?credits|choose the firefly plan|firefly plan that's right for you|chọn gói firefly|gói firefly phù hợp/i;
+const QUOTA_TEXT_RE = /đã hết lượt|hết lượt (?:tạo|miễn phí|free|generative)|hôm nay còn 0 lượt|đã dùng hết số lượt tạo|đã đạt giới hạn|nâng cấp để tiếp tục tạo|nâng cấp[^.]{0,40}(?:trả phí|premium|pro|paid|để tiếp tục)|mua thêm lượt|mua thêm credit|out of generative credits|no generative credits|generation limit reached|daily limit reached|insufficient credits|quota exceeded|upgrade[^.]{0,40}(?:paid|premium|pro) plan|subscribe to continue|buy more credits|get more (?:generative )?credits/i;
 const QUOTA_LOCATOR_RES = [
-  /đã hết lượt|hết lượt|hôm nay còn 0 lượt|đã dùng hết (?:số lượt|lượt) tạo/i,
+  /đã hết lượt|hết lượt|hôm nay còn 0 lượt|đã dùng hết số lượt tạo/i,
   /đã đạt giới hạn/i,
-  /nâng cấp ngay để tiếp tục|nâng cấp[^.]{0,40}(?:trả phí|premium|pro|paid|để tiếp tục)/i,
+  /nâng cấp[^.]{0,40}(?:trả phí|premium|pro|paid|để tiếp tục)/i,
   /mua thêm lượt|mua thêm credit/i,
   /out of generative credits|no generative credits|insufficient credits/i,
   /generation limit reached|daily limit reached|quota exceeded/i,
   /upgrade[^.]{0,40}(?:paid|premium|pro) plan/i,
   /subscribe to continue|buy more credits|get more (?:generative )?credits/i,
-  /choose the firefly plan|firefly plan that's right for you|chọn gói firefly/i,
 ];
 
 function isQuotaText(text) {
@@ -716,12 +715,6 @@ function stateHasQuota(state) {
 }
 
 async function detectQuotaBlock(page, state) {
-  // Màn hình chọn gói / mời nâng cấp (vd trang /plans của Firefly) cũng là hết lượt free:
-  // tool không tự mua gói, báo đổi Gmail cho đúng cảnh đang làm.
-  try {
-    const u = typeof page.url === 'function' ? page.url() : '';
-    if (/\/(?:plans?|upgrade)(?:[/?#]|$)/i.test(u)) return true;
-  } catch (_) {}
   const st = state || await readPageState(page);
   // Banner quota nằm trong shadow DOM nên body.innerText thường không thấy: dùng locator,
   // nhưng phải kiểm tra TỪNG kết quả có isVisible() thật — không được đếm tooltip ẩn.

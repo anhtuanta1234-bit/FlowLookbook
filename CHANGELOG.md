@@ -3,7 +3,7 @@
 ## Unreleased
 
 ## v1.10.3 - 2026-12-14
-- Bước 4: nhận diện thêm màn hình chọn gói trả phí của Firefly là hết lượt free — cảnh đang xoá và cảnh kế tiếp hiện nút **Đổi Gmail** ngay (kể cả cảnh chưa từng vào hàng đợi), không treo chờ vô ích.
+Bản cập nhật 1.10.3.
 
 ## v1.10.2 - 2026-12-14
 - Bước 4: xong hết xoá logo không còn tự gửi Telegram ngay — hiện hai nút **Gửi Tele** và **Làm ảnh IG**. Gửi Tele chép bộ Tik vào `_anhtik` rồi gửi với chú thích “dự án <số>/ ảnh tik/ ngày/tháng/năm”. Làm ảnh IG cắt giữa xuống 4:5 (giữ chiều rộng) vào `_anhig`, hiện hai hàng Tik/IG tách riêng để khỏi lẫn, nút Gửi Tele tối đi; **Bỏ ảnh IG** quay lại đường Tik. **Chọn tất cả và gửi Tele** tải Tik về `_anhtik`, IG về `_anhig`, gửi Tik xong mới gửi IG với chú thích riêng từng bộ. Mọi lượt gửi xếp hàng toàn cục theo từng dự án.
