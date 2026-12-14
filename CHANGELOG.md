@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.6 - 2026-12-14
+- Bước 4: đổi chữ ở thanh chọn cách gửi thành “Đã xong bước xóa logo. Chọn cách thực hiện:”.
+
 ## v1.10.5 - 2026-12-14
 - Giao diện Bước 4: bỏ dòng chữ tiêu đề “Bước 4 — Xóa logo” ở khung trái và “Bước 4 (x/y)” ở khung kết quả.
 

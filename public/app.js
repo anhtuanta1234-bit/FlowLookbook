@@ -1524,7 +1524,7 @@ function logoResultsHtml(p) {
         </div>`;
       } else {
         h += `<div class="banner sendbar" style="margin:10px 0;border-radius:8px">
-          <span><b>Đã xong hết Bước 4.</b> Chọn cách gửi ảnh lên Telegram:</span><span class="grow"></span>
+          <span><b>Đã xong bước xóa logo.</b> Chọn cách thực hiện:</span><span class="grow"></span>
           <button class="btn sm primary" data-act="sendtik" data-tip="Chép ảnh Tik (9:16) vào _anhtik rồi gửi bộ Tik lên Telegram">Gửi Tele</button>
           <button class="btn sm" data-act="makeig" data-tip="Cắt các ảnh đã Chọn xuống 4:5 thành bộ IG xem trước bên cạnh ảnh Tik">Làm ảnh IG</button>
         </div>`;
