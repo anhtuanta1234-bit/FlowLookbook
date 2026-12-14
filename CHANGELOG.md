@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.2 - 2026-12-14
+- Bước 4: xong hết xoá logo không còn tự gửi Telegram ngay — hiện hai nút **Gửi Tele** và **Làm ảnh IG**. Gửi Tele chép bộ Tik vào `_anhtik` rồi gửi với chú thích “dự án <số>/ ảnh tik/ ngày/tháng/năm”. Làm ảnh IG cắt giữa xuống 4:5 (giữ chiều rộng) vào `_anhig`, hiện hai hàng Tik/IG tách riêng để khỏi lẫn, nút Gửi Tele tối đi; **Bỏ ảnh IG** quay lại đường Tik. **Chọn tất cả và gửi Tele** tải Tik về `_anhtik`, IG về `_anhig`, gửi Tik xong mới gửi IG với chú thích riêng từng bộ. Mọi lượt gửi xếp hàng toàn cục theo từng dự án.
+
 ## v1.10.1 - 2026-12-14
 - Trình duyệt của tool có cổng điều khiển riêng bắt buộc theo từng trình duyệt (Chrome 9333, Brave 19334, Cốc Cốc 19335): nếu cổng bị trình duyệt của tool khác chiếm, tool tự chuyển cổng trống tiếp theo và chỉ nối/đóng đúng tiến trình thuộc hồ sơ riêng của Flow Lookbook — không còn nối nhầm hay tắt nhầm trình duyệt của tool khác trên cùng máy.
 
