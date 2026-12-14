@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.1 - 2026-12-14
+- Trình duyệt của tool có cổng điều khiển riêng bắt buộc theo từng trình duyệt (Chrome 9333, Brave 19334, Cốc Cốc 19335): nếu cổng bị trình duyệt của tool khác chiếm, tool tự chuyển cổng trống tiếp theo và chỉ nối/đóng đúng tiến trình thuộc hồ sơ riêng của Flow Lookbook — không còn nối nhầm hay tắt nhầm trình duyệt của tool khác trên cùng máy.
+
 ## v1.9.10 - 2026-12-14
 - Sửa lỗi tải ảnh tham chiếu lên Flow đứng im rồi báo không xác minh được ảnh: bản Flow mới bỏ thẻ ảnh trong hộp chọn nên link đối chiếu bị trống dù ảnh đã vào ô nhập; tool giờ đối chiếu thứ tự bằng vân tay ảnh gốc với thumbnail trong ô nhập.
 

@@ -69,7 +69,7 @@ async function status() {
   const browserLabel = browserName();
   const http = require('http');
   const up = await new Promise((res) => {
-    const r = http.get({ host: '127.0.0.1', port: c.cdpPort, path: '/json/list', timeout: 1200 }, (resp) => {
+    const r = http.get({ host: '127.0.0.1', port: chrome.currentPort ? chrome.currentPort() : c.cdpPort, path: '/json/list', timeout: 1200 }, (resp) => {
       let d = ''; resp.on('data', (x) => (d += x)); resp.on('end', () => { try { res(JSON.parse(d)); } catch (_) { res(null); } });
     });
     r.on('error', () => res(null)); r.on('timeout', () => { r.destroy(); res(null); });

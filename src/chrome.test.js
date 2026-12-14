@@ -61,6 +61,12 @@ test('Chrome chạy như app: tắt Google Dịch và bubble tải xuống', () 
 });
 
 test('mỗi bộ Chrome chỉ tự đóng process của chính nó', () => {
-  assert.match(src, /const port = \(\) => Math\.max\(1, Number\(getPort\(\)\) \|\| 9333\)/);
-  assert.match(src, /Where-Object \{ \$_\.CommandLine -like '\*--remote-debugging-port=\$\{p\}\*' -or \$_\.CommandLine -like '\*\$\{dir\}\*' \}/);
+  assert.match(src, /const port = \(\) => Math\.max\(1, Number\(runtimePort \|\| getPort\(\)\) \|\| 9333\)/);
+  assert.match(src, /\$_\.CommandLine -like '\*\$\{dir\}\*'/);
+  assert.doesNotMatch(src, /CommandLine -like '\*--remote-debugging-port=/, 'không đóng tiến trình theo cổng (có thể là của tool khác)');
+});
+
+test('mỗi trình duyệt mở Flow có cổng điều khiển riêng', () => {
+  assert.match(src, /FLOW_BROWSER_PORTS = \{ chrome: 9333, brave: 19334, coccoc: 19335 \}/);
+  assert.match(src, /getPort: \(\) => FLOW_BROWSER_PORTS\[cfg\.get\(\)\.flowBrowser \|\| 'chrome'\]/);
 });

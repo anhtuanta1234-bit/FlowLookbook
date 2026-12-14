@@ -39,6 +39,9 @@ const FLOW_BROWSERS = [
 ];
 const FLOW_HOME = 'https://flow.google.com/';
 const FIREFLY_HOME = 'https://firefly.adobe.com/';
+// Cổng điều khiển CDP RIÊNG cho từng trình duyệt mở Flow — không dùng chung một cổng cho mọi trình duyệt
+// (tránh nối nhầm/đóng nhầm trình duyệt của tool khác đang chạy trên máy). Firefly giữ cổng riêng như cũ.
+const FLOW_BROWSER_PORTS = { chrome: 9333, brave: 19334, coccoc: 19335 };
 
 function findBrowserExe(type) {
   const c = cfg.get();
@@ -164,8 +167,31 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   let starting = null;
   let chromePid = null; // PID của process Chrome mà bộ này đã spawn
 
-  const port = () => Math.max(1, Number(getPort()) || 9333);
+  let runtimePort = null; // cổng thực tế sau khi quét tránh trùng với trình duyệt của tool khác
+  const port = () => Math.max(1, Number(runtimePort || getPort()) || 9333);
   const profile = () => path.join(cfg.dataDir, typeof profileName === 'function' ? profileName() : profileName);
+
+  // Tiến trình trình duyệt CỦA RIÊNG bộ này: khớp theo thư mục hồ sơ riêng, không khớp theo cổng
+  // (cổng có thể bị tool khác trên máy chiếm — đóng/nối theo cổng sẽ đụng nhầm trình duyệt của họ).
+  function ownChromeCmdlines() {
+    return new Promise((resolve) => {
+      const dir = profile().replace(/'/g, "''");
+      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('chrome.exe','brave.exe','CocCocBrowser.exe') -and $_.CommandLine -like '*${dir}*' } | Select-Object -ExpandProperty CommandLine`;
+      execFile('powershell.exe', ['-NoProfile', '-Command', ps], (err, stdout) => {
+        if (err) return resolve([]);
+        resolve(String(stdout).split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
+      });
+    });
+  }
+
+  async function findOwnPort() {
+    const lines = await ownChromeCmdlines();
+    for (const line of lines) {
+      const m = /--remote-debugging-port=(\d+)/.exec(line);
+      if (m) return Number(m[1]);
+    }
+    return null;
+  }
 
   // visible=true chỉ khi người dùng chủ động mở để đăng nhập. Bộ Firefly (maximized) dùng cửa sổ lớn:
   // chạy ngầm thì mở NGAY ngoài màn hình, chỉ maximize khi người dùng bấm “Kết nối Firefly”.
@@ -173,7 +199,24 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     if (browser && browser.isConnected()) return Promise.resolve(browser);
     if (starting) return starting;
     starting = (async () => {
-      const p = port();
+      let p = port();
+      // Đã có trình duyệt của chính bộ này chạy ngầm từ trước (kể cả ở cổng đã quét tránh trùng lần trước)?
+      // Nối lại đúng cổng đó thay vì mở thêm một tiến trình trùng hồ sơ.
+      if (!runtimePort) {
+        const ownPort = await findOwnPort().catch(() => null);
+        if (ownPort) { runtimePort = ownPort; p = port(); }
+      }
+      if (await pingCdp(p)) {
+        // Cổng riêng bị trình duyệt KHÁC (tool khác trên máy) chiếm: tự tìm cổng trống tiếp theo
+        // rồi mở trình duyệt của tool này ở cổng mới — không bao giờ nối nhầm vào phiên của họ.
+        const own = (await ownChromeCmdlines().catch(() => [])).length > 0;
+        if (!own) {
+          let q = p;
+          while (q < p + 50 && (await pingCdp(q))) q++;
+          runtimePort = q;
+          p = q;
+        }
+      }
       if (!(await pingCdp(p))) {
         const exe = (findExe ? findExe() : findChrome());
         if (!exe) throw new Error('Không tìm thấy trình duyệt đã chọn trên máy này. Hãy cài trình duyệt đó, hoặc chọn lại trong Cài đặt > Trình duyệt mở Flow.');
@@ -381,12 +424,12 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
 
   const isRunning = () => pingCdp(port());
 
-  // Tìm process Chrome CỦA BỘ NÀY (theo cổng hoặc profile riêng) — không đụng Chrome của bộ kia.
+  // Tìm process trình duyệt CỦA BỘ NÀY: chỉ theo thư mục hồ sơ riêng — không theo cổng
+  // (cổng có thể trùng với trình duyệt của tool khác; đóng theo cổng sẽ tắt nhầm máy của họ).
   function findToolChromePids() {
     return new Promise((resolve) => {
-      const p = port();
       const dir = profile().replace(/'/g, "''");
-      const ps = `Get-CimInstance Win32_Process -Filter "name='chrome.exe'" | Where-Object { $_.CommandLine -like '*--remote-debugging-port=${p}*' -or $_.CommandLine -like '*${dir}*' } | Select-Object -ExpandProperty ProcessId`;
+      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('chrome.exe','brave.exe','CocCocBrowser.exe') -and $_.CommandLine -like '*${dir}*' } | Select-Object -ExpandProperty ProcessId`;
       execFile('powershell.exe', ['-NoProfile', '-Command', ps], (err, stdout) => {
         if (err) return resolve([]);
         const ids = String(stdout).split(/\s+/).map((s) => parseInt(s.trim(), 10)).filter((n) => n > 0);
@@ -408,6 +451,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     }
     starting = null;
     openPages = 0;
+    runtimePort = null;
     const killed = new Set();
     if (chromePid) { await killTree(chromePid); killed.add(chromePid); chromePid = null; }
     const leftovers = await findToolChromePids();
@@ -416,7 +460,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     }
   }
 
-  return { ensureBrowser, getContext, findChrome, hideWindow, showWindow, newBackgroundPage, isRunning, findToolChromePids, close };
+  return { ensureBrowser, getContext, findChrome, hideWindow, showWindow, newBackgroundPage, isRunning, findToolChromePids, close, currentPort: () => port() };
 }
 
 const flowProfileName = () => {
@@ -425,7 +469,8 @@ const flowProfileName = () => {
 };
 
 const flowChrome = createChrome({
-  getPort: () => cfg.get().cdpPort,
+  // Cổng RIÊNG theo trình duyệt đã chọn: Chrome 9333, Brave 19334, Cốc Cốc 19335.
+  getPort: () => FLOW_BROWSER_PORTS[cfg.get().flowBrowser || 'chrome'] || cfg.get().cdpPort || 9333,
   profileName: flowProfileName,
   startUrl: FLOW_HOME,
   stagingDownload: true,
@@ -452,7 +497,7 @@ const fireflyChrome = createChrome({
 module.exports = {
   ...flowChrome,
   createChrome,
-  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS, downloadStagingDir, cleanStagingDir, sweepStagingDir, setDownloadPrefs,
+  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS, FLOW_BROWSER_PORTS, downloadStagingDir, cleanStagingDir, sweepStagingDir, setDownloadPrefs,
   flow: flowChrome,
   firefly: fireflyChrome,
   closeAll: async () => { await Promise.allSettled([flowChrome.close(), fireflyChrome.close()]); },
