@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.9.10 - 2026-12-14
+- Sửa lỗi tải ảnh tham chiếu lên Flow đứng im rồi báo không xác minh được ảnh: bản Flow mới bỏ thẻ ảnh trong hộp chọn nên link đối chiếu bị trống dù ảnh đã vào ô nhập; tool giờ đối chiếu thứ tự bằng vân tay ảnh gốc với thumbnail trong ô nhập.
+
 ## v1.9.9 - 2026-12-13
 - Tải 2K đơn giản hoá: bỏ thư mục tạm trung gian `_tam-tai2k`, bấm tải trên Flow rồi chuyển thẳng file vào `_tam` của dự án (chờ file ghi xong mới chép để không hụt file); ảnh nào tải xong hiện lên khung xem trước của cảnh ngay ảnh đó.
 

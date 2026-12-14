@@ -1,5 +1,5 @@
 {
-  "version": "1.9.9",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.9.9/Flow.Lookbook.Setup.1.9.9.exe",
-  "notes": "- Tải 2K đơn giản hoá: bỏ thư mục tạm trung gian `_tam-tai2k`, bấm tải trên Flow rồi chuyển thẳng file vào `_tam` của dự án (chờ file ghi xong mới chép để không hụt file); ảnh nào tải xong hiện lên khung xem trước của cảnh ngay ảnh đó."
+  "version": "1.9.10",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.9.10/Flow.Lookbook.Setup.1.9.10.exe",
+  "notes": "- Sửa lỗi tải ảnh tham chiếu lên Flow đứng im rồi báo không xác minh được ảnh: bản Flow mới bỏ thẻ ảnh trong hộp chọn nên link đối chiếu bị trống dù ảnh đã vào ô nhập; tool giờ đối chiếu thứ tự bằng vân tay ảnh gốc với thumbnail trong ô nhập."
 }

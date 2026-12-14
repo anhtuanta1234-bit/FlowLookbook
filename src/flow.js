@@ -557,10 +557,18 @@ async function closePicker(p) {
 const pickerItem = (p, name) => p.locator('button:visible', { hasText: name }).filter({ hasText: 'Hình ảnh' }).first();
 
 // Link ảnh trong hộp chọn: lấy currentSrc (ảnh đang hiển thị) thay vì thuộc tính src thô.
+// Bản Flow mới có mục ảnh không chứa thẻ <img> bên trong nút — đọc nhanh vài lần rồi thôi,
+// phần đối chiếu thứ tự sẽ dùng vân tay ảnh dự phòng (verifyByFingerprint) khi không đọc được link.
 async function pickerImgSrc(item) {
   const img = item.locator('img').first();
-  return img.evaluate((el) => el.currentSrc || el.src || el.getAttribute('src') || '').catch(async () =>
-    img.getAttribute('src').catch(() => null));
+  for (let i = 0; i < 12; i++) {
+    const n = await img.count().catch(() => 0);
+    if (!n) return '';
+    const src = await img.evaluate((el) => el.currentSrc || el.src || el.getAttribute('src') || '').catch(() => '');
+    if (src && !/^data:/i.test(src)) return src;
+    await sleep(250);
+  }
+  return '';
 }
 
 // Sau khi bấm 1 mục ảnh: Flow có lúc thêm luôn vào câu lệnh, có lúc cần bấm "Thêm vào câu lệnh". Xử lý cả hai.
@@ -720,7 +728,34 @@ async function attachFiles(t, files) {
     await closePicker(p);
   }
   if (cfg.get().fastMode) return { verified: true, count: items.length, skipped: true };
-  return verifyComposerOrder(p, expected);
+  return verifyAttachOrder(p, files, expected);
+}
+
+// Đối chiếu thứ tự ảnh đính kèm: ưu tiên so link (nhanh), không đọc được link hộp chọn
+// (bản Flow mới bỏ thẻ <img> trong mục ảnh) thì đối chiếu vân tay ảnh gốc với thumbnail trong ô nhập.
+async function verifyByFingerprint(p, files) {
+  let thumbs = [];
+  const t0 = Date.now();
+  while (Date.now() - t0 < 20000) {
+    thumbs = await composerThumbSrcs(p).catch(() => []);
+    if (thumbs.length >= files.length) break;
+    await sleep(400);
+  }
+  if (thumbs.length < files.length) return null;
+  const mine = thumbs.slice(-files.length); // ảnh vừa đính nằm ở cuối ô nhập, đúng thứ tự thêm vào
+  const fp = await fingerprints(p.context(), p, files, mine).catch(() => null);
+  return fp ? matchOrder(fp) : null;
+}
+
+async function verifyAttachOrder(p, files, expected) {
+  try {
+    return await verifyComposerOrder(p, expected);
+  } catch (e) {
+    const order = await verifyByFingerprint(p, files).catch(() => null);
+    if (order && order.every((v, i) => v === i)) return { verified: true, count: files.length, byFingerprint: true };
+    if (order) throw new Error('Thứ tự ảnh trong ô nhập của Flow bị lệch. Tool đã dừng để không gửi sai thứ tự.');
+    throw e;
+  }
 }
 
 // ---------------- KÉO-THẢ ảnh thẳng vào khung nhập (nhanh hơn bấm dấu +) ----------------
@@ -983,7 +1018,7 @@ async function generate({ key, url, files, prompt, rerunRef, isCanceled, onUrl, 
           if (e.message !== 'MULTI_UNSUPPORTED') throw e;
           const expected = [];
           for (const f of files) { expected.push(await attachFile(t, f)); await human(); }
-          await verifyComposerOrder(p, expected);
+          await verifyAttachOrder(p, files, expected);
         }
         // Gõ prompt đúng từng chữ (xóa ô trước, gõ xong đọc lại đối chiếu; lệch thì dừng, không gửi sai).
         await setPromptVerified(p, prompt);
