@@ -1503,57 +1503,13 @@ function logoResultsHtml(p) {
   // Bấm “Kết nối” mà phát hiện Gmail đã hết lượt (dù tool chưa chạy ảnh) thì hiện ngay banner.
   const liveKey = S.fireflyQuota?.quota ? `live:${S.fireflyQuota.checkedAt || 0}` : '';
   if (liveKey && !S.quotaHidden.has(liveKey)) h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span>Gmail này hôm nay đã hết ${+(S.flow?.fireflyDaily?.limit || 3)} lượt free. Đổi Gmail rồi bấm “Tiếp tục” — làm lại đúng ảnh chưa bấm Chọn; ảnh đã Chọn giữ nguyên.</span><button class="tclose" data-act="dismissquota" data-key="${esc(liveKey)}" aria-label="Tắt thông báo" data-tip="Tắt">×</button></div>`;
-  // Xong hết Bước 4: KHÔNG tự gửi Telegram — người dùng chốt bằng 2 nút dưới đây.
-  {
-    const now = new Date();
-    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-    const allDone = scenes.length > 0 && scenes.every((s) => ['approved', 'skipped'].includes(s.logoRemoval?.status));
-    const sentToday = p.telegramSentDay === todayKey;
-    if (allDone && sentToday) {
-      h += `<div class="banner ok" style="margin:10px 0;border-radius:8px"><span><b>Đã gửi Telegram hôm nay</b> cho dự án này${p.telegramError ? ` — lỗi lần gửi gần nhất: ${esc(p.telegramError)}` : ''}.</span></div>`;
-    } else if (allDone && p.telegramError) {
-      h += `<div class="banner" style="margin:10px 0;border-radius:8px"><span>Gửi Telegram lần trước lỗi: ${esc(p.telegramError)}</span></div>`;
-    }
-    if (allDone && !sentToday) {
-      if (p.igMode === 'ig') {
-        h += `<div class="banner sendbar" style="margin:10px 0;border-radius:8px">
-          <span><b>Đường ảnh IG đã bật:</b> ảnh Tik (9:16) và ảnh IG (4:5) hiện tách riêng bên dưới. Bấm <b>Chọn tất cả</b> để tải Tik về <code>_anhtik</code>, IG về <code>_anhig</code> rồi gửi cả hai bộ lên Telegram (Tik trước, IG sau).</span><span class="grow"></span>
-          <button class="btn sm" disabled title="Đã chọn đường IG — bấm Bỏ ảnh IG để quay lại đường Tik">Gửi Tele (Tik)</button>
-          <button class="btn sm danger" data-act="cancelig" data-tip="Bỏ bộ ảnh IG, quay lại gửi riêng ảnh Tik như thường">Bỏ ảnh IG</button>
-          <button class="btn sm primary" data-act="sendallig" data-tip="Tải Tik về _anhtik + IG về _anhig rồi gửi cả hai bộ lên Telegram">Chọn tất cả và gửi Tele</button>
-        </div>`;
-      } else {
-        h += `<div class="banner sendbar" style="margin:10px 0;border-radius:8px">
-          <span><b>Đã xong bước xóa logo.</b> Chọn cách thực hiện:</span><span class="grow"></span>
-          <button class="btn sm primary" data-act="sendtik" data-tip="Chép ảnh Tik (9:16) vào _anhtik rồi gửi bộ Tik lên Telegram">Gửi Tele</button>
-          <button class="btn sm" data-act="makeig" data-tip="Cắt các ảnh đã Chọn xuống 4:5 thành bộ IG xem trước bên cạnh ảnh Tik">Làm ảnh IG</button>
-        </div>`;
-      }
-    }
-    if (p.igMode === 'ig') {
-      const approvedScenes = scenes.filter((s) => s.logoRemoval?.status === 'approved' && s.logoRemoval?.cleanFile);
-      const tikThumbs = approvedScenes.map((s) => {
-        const src = `/files/saved/${p.id}/${s.id}?clean=1&t=${s.logoRemoval.updatedAt || ''}`;
-        return `<figure class="igset-item"><img src="${src}" data-zoom="${src}" alt="Ảnh Tik ${esc(s.label || '')}" loading="lazy"><figcaption>${esc(s.label || '')} · Tik 9:16</figcaption></figure>`;
-      }).join('');
-      const igThumbs = approvedScenes.map((s) => {
-        const n = String(s.logoRemoval.cleanFile).split(/[\\/]/).pop();
-        const src = `/files/logo-set/${p.id}/ig/${encodeURIComponent(n)}`;
-        return `<figure class="igset-item"><img src="${src}" data-zoom="${src}" alt="Ảnh IG ${esc(s.label || '')}" loading="lazy"><figcaption>${esc(s.label || '')} · IG 4:5</figcaption></figure>`;
-      }).join('');
-      h += `<div class="igsets">
-        <h4>Ảnh TikTok (9:16)</h4><div class="igset-grid tik">${tikThumbs || '<span class="hint">Chưa có ảnh Tik nào.</span>'}</div>
-        <h4>Ảnh IG (4:5)</h4><div class="igset-grid ig">${igThumbs || '<span class="hint">Đang làm ảnh IG…</span>'}</div>
-      </div>`;
-    }
-  }
   h += scenes.map(logoSceneHtml).join('') || `<div class="drop" data-act="goto" data-stage="3" role="button" tabindex="0">Chưa có cảnh nào. Về Bước 3 thêm ảnh cảnh người thật.</div>`;
   return h;
 }
 
 const runSig = (r) => [r.note, r.inputNote, r.id, r.status, r.images.map((i) => i.file).join(), r.chosen, r.error, r.errorCode, r.abuseReopens, !!S.flow.paused, S.dismissed.has(r.id), r.rerunOf, r.upgrading, JSON.stringify(r.upgradeProgress || null), r.upgradeError];
 function resultsSig(p) {
-  if (S.stage === 4) return JSON.stringify(['step4', !!S.cfg?.removeLogoEnabled, !!p.cleaned, p.igMode || '', p.telegramSentDay || '', p.telegramError || '', [...S.quotaHidden].join(','), S.fireflyQuota?.quota ? (S.fireflyQuota.checkedAt || 0) : '', p.s3.scenes.map((s) => [s.id, s.label, s.chosen?.status, s.logoRemoval])]);
+  if (S.stage === 4) return JSON.stringify(['step4', !!S.cfg?.removeLogoEnabled, !!p.cleaned, p.telegramSentDay || '', p.telegramError || '', [...S.quotaHidden].join(','), S.fireflyQuota?.quota ? (S.fireflyQuota.checkedAt || 0) : '', p.s3.scenes.map((s) => [s.id, s.label, s.chosen?.status, s.logoRemoval])]);
   if (S.stage === 3) return JSON.stringify([!!p.cleaned, p.s3.scenes.map((s) => [s.id, s.file, s.label, s.chosen, s.runs.slice(0, 6).map(runSig)])]);
   const st = p[PK[S.stage]];
   return JSON.stringify([st.approved, st.hq, p.s1.approved, st.runs.slice(0, 6).map(runSig)]);
@@ -1750,33 +1706,6 @@ async function act(b) {
   if (a === 'retrysave') return api('POST', `/api/projects/${p.id}/retry-save`, { sceneId: b.dataset.sid });
   if (a === 'opensaved') { const sid = b.dataset.sid; return openLightboxList([`/files/saved/${p.id}/${sid}?t=${Date.now()}`], 0); }
   if (a === 'openclean') { const sid = b.dataset.sid; return openLightboxList([`/files/saved/${p.id}/${sid}?clean=1&t=${Date.now()}`], 0); }
-  if (a === 'sendtik') {
-    if (!confirm('Gửi bộ ảnh Tik (9:16) lên Telegram ngay? Ảnh sẽ được chép vào thư mục _anhtik của dự án.')) return;
-    b.disabled = true;
-    await api('POST', `/api/projects/${p.id}/telegram/send-tik`);
-    toast('Đã gửi bộ ảnh Tik lên Telegram.', 'ok');
-    return refresh();
-  }
-  if (a === 'makeig') {
-    b.disabled = true;
-    await api('POST', `/api/projects/${p.id}/logo-remove/make-ig`);
-    toast('Đã làm ảnh IG (4:5) — xem bộ IG ngay bên dưới ảnh Tik.', 'ok');
-    return refresh();
-  }
-  if (a === 'cancelig') {
-    if (!confirm('Bỏ bộ ảnh IG? Thư mục _anhig sẽ bị xoá và quay lại gửi riêng ảnh Tik như thường.')) return;
-    b.disabled = true;
-    await api('POST', `/api/projects/${p.id}/logo-remove/cancel-ig`);
-    toast('Đã bỏ ảnh IG — quay lại đường gửi Tik như thường.', 'ok');
-    return refresh();
-  }
-  if (a === 'sendallig') {
-    if (!confirm('Tải ảnh Tik về _anhtik, ảnh IG về _anhig rồi gửi cả hai bộ lên Telegram (Tik trước, IG sau)?')) return;
-    b.disabled = true;
-    await api('POST', `/api/projects/${p.id}/telegram/send-all`);
-    toast('Đã gửi xong cả hai bộ Tik và IG lên Telegram.', 'ok');
-    return refresh();
-  }
   if (a === 'logook') return api('POST', `/api/projects/${p.id}/logo-remove/ok`, { sceneId: b.dataset.sid });
   if (a === 'logoretry') return api('POST', `/api/projects/${p.id}/logo-remove/retry`, { sceneId: b.dataset.sid });
   if (a === 'logoskip') { if (!confirm('Bỏ qua xóa logo cho cảnh này? Ảnh gốc có logo sẽ được giữ lại để bạn tự xử lý.')) return; return api('POST', `/api/projects/${p.id}/logo-remove/skip`, { sceneId: b.dataset.sid }); }
@@ -2801,7 +2730,7 @@ $('#btnSettings').onclick = async () => {
       <input id="cTgToken" style="width:100%" value="${esc(c.telegramBotToken || '')}" spellcheck="false" autocomplete="off" placeholder="123456789:AA... (lấy từ @BotFather)">
       <label class="lbl" for="cTgChatId">Chat ID</label>
       <input id="cTgChatId" style="width:100%" value="${esc(c.telegramChatId || '')}" spellcheck="false" autocomplete="off" placeholder="Ví dụ 123456789 hoặc -1001234567890">
-      <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAuto" type="checkbox" ${c.telegramAutoSend !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Cho phép gửi Telegram ở Bước 4</b>: xong hết Bước 4, bạn bấm <b>Gửi Tele</b> (bộ Tik vào <code>_anhtik</code>) hoặc <b>Làm ảnh IG</b> rồi Chọn tất cả để gửi cả hai bộ. Chú thích dạng <code>dự án &lt;số&gt;/ ảnh tik/ ngày/tháng/năm</code>. Mỗi dự án chỉ gửi 1 lần/ngày, các dự án xếp hàng gửi lần lượt.</span></label>
+      <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAuto" type="checkbox" ${c.telegramAutoSend !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự gửi khi dự án xong</b>: chọn ảnh cuối cùng là gửi <b>toàn bộ ảnh trong <code>anhdaxoalogo</code></b> lên Telegram theo album 10 ảnh (tệp giữ nguyên 2K) với chú thích <code>dự án &lt;số&gt; - ngày/tháng/năm</code>. Mỗi dự án chỉ gửi 1 lần/ngày, các dự án xếp hàng gửi lần lượt.</span></label>
       <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAutoDelete" type="checkbox" ${c.autoDeleteSentProjects !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Sang ngày mới tự xóa dự án đã gửi</b>: ví dụ dự án gửi xong ngày 6/12 thì sang 7/12 tool tự xóa dự án khỏi tool và xóa thư mục ảnh trong <code>output</code>. Chỉ áp dụng cho dự án đã gửi Telegram và đã xong Bước 4.</span></label>
       <div class="hint" style="margin-top:6px">Để trống Bot Token/Chat ID nếu chưa muốn gửi. Ảnh gửi dạng Document nên không bị Telegram nén; mỗi album tối đa 10 ảnh.</div>
     </fieldset>

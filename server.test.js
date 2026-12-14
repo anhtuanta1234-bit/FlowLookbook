@@ -331,18 +331,15 @@ test('nút Tiếp tục chạy Bước 4: chỉ đưa ảnh đã dừng về hà
   assert.ok(!/quota_blocked|waiting_ok/.test(resume), 'không đụng ảnh hết lượt hoặc đang chờ Chọn');
 });
 
-test('Telegram Bước 4: gửi theo hàng đợi toàn cục, giữ thư mục tới khi sang ngày mới', () => {
-  const tg = slice('async function sendTikSet(', 'async function autoDeleteSentProjects()');
+test('Telegram Bước 4: tự gửi khi xong hết theo hàng đợi toàn cục, giữ thư mục tới khi sang ngày mới', () => {
+  const tg = slice('function maybeAutoSendTelegram(', 'async function autoDeleteSentProjects()');
   assert.match(tg, /telegram\.sendProjectImages\(\{/, 'gửi cả thư mục trong một lượt');
   assert.match(tg, /files,/, 'truyền đủ danh sách ảnh (album), không gửi lẻ');
   assert.ok(!/fs\.rmSync\(dir,/.test(tg), 'không xóa thư mục ảnh ngay sau khi gửi');
   assert.match(src, /latest\.telegramSentDay = today/, 'ghi mốc ngày đã gửi để sang ngày mới tự xóa');
-  assert.match(tg, /telegramSending\.add\(projectId\)/, 'chặn gửi trùng khi nhiều cảnh xong cùng lúc');
+  assert.match(src, /telegramSending\.add\(projectId\)/, 'chặn gửi trùng khi nhiều cảnh xong cùng lúc');
   assert.match(tg, /enqueueTelegramSend/, 'mọi dự án xếp hàng gửi lần lượt, không gửi song song');
-  assert.match(src, /TIK_DIRNAME = '_anhtik'/, 'bộ Tik vào thư mục _anhtik của dự án');
-  assert.match(src, /IG_DIRNAME = '_anhig'/, 'bộ IG vào thư mục _anhig của dự án');
-  assert.match(src, /telegramCaption\(project, 'tik'\)/, 'chú thích bộ Tik riêng');
-  assert.match(src, /telegramCaption\(project, 'ig'\)/, 'chú thích bộ IG riêng');
+  assert.ok(!/make-ig|_anhig|_anhtik/.test(src), 'không còn phần làm ảnh IG');
 });
 
 test('sang ngày mới tự xóa dự án + thư mục output của dự án đã gửi Telegram hôm trước', () => {

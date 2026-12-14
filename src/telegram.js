@@ -85,8 +85,10 @@ async function sendMediaGroup({ token, chatId, files, caption, withCaption }) {
     return item;
   });
   form.append('media', JSON.stringify(media));
-  files.forEach((file, i) => {
-    form.append(`file${i}`, new Blob([fs.readFileSync(file)]), path.basename(file));
+  // Đọc file bất đồng bộ song song: tránh đọc đồng bộ từng file ~10MB chặn luồng của cả tool.
+  const bufs = await Promise.all(files.map((f) => fs.promises.readFile(f)));
+  bufs.forEach((buf, i) => {
+    form.append(`file${i}`, new Blob([buf]), path.basename(files[i]));
   });
   await withRateLimitRetry(() => callApi(token, 'sendMediaGroup', form));
 }
@@ -96,7 +98,7 @@ async function sendDocumentsOneByOne({ token, chatId, files, caption, withCaptio
   for (let i = 0; i < files.length; i++) {
     const form = new FormData();
     form.append('chat_id', String(chatId));
-    form.append('document', new Blob([fs.readFileSync(files[i])]), path.basename(files[i]));
+    form.append('document', new Blob([await fs.promises.readFile(files[i])]), path.basename(files[i]));
     if (withCaption && i === 0 && caption) form.append('caption', caption);
     await withRateLimitRetry(() => callApi(token, 'sendDocument', form));
   }
@@ -123,20 +125,28 @@ async function sendDocumentGroup({ token, chatId, files, caption, withCaption })
 }
 
 // Gửi TOÀN BỘ ảnh của thư mục trong một lượt: gom thành các album 10 ảnh (documents).
-// Gửi các album song song để nhanh hơn; ảnh trong cùng album vẫn giữ đúng thứ tự.
+// Gửi tối đa 3 album cùng lúc: nhanh gần bằng gửi hết song song nhưng đỡ bị Telegram
+// chặn tốc độ (429) vì dồn cả chục album nặng cùng lúc. Ảnh trong album giữ đúng thứ tự.
+const GROUP_CONCURRENCY = 3;
 async function sendProjectImages({ token, chatId, files, caption, onProgress }) {
   if (!token || !chatId) throw new Error('Chưa nhập Bot Token / Chat ID Telegram trong Cài đặt.');
   if (!files.length) return { sent: 0, groups: 0 };
   const groups = chunkFiles(files, MEDIA_GROUP_LIMIT);
   let sent = 0;
+  let next = 0;
   const progress = () => {
     if (onProgress) { try { onProgress(sent, files.length); } catch (_) {} }
   };
-  await Promise.all(groups.map(async (group, gi) => {
-    await sendDocumentGroup({ token, chatId, files: group, caption, withCaption: gi === 0 });
-    sent += group.length;
-    progress();
-  }));
+  const workers = Array.from({ length: Math.min(GROUP_CONCURRENCY, groups.length) }, async () => {
+    while (true) {
+      const gi = next++;
+      if (gi >= groups.length) return;
+      await sendDocumentGroup({ token, chatId, files: groups[gi], caption, withCaption: gi === 0 });
+      sent += groups[gi].length;
+      progress();
+    }
+  });
+  await Promise.all(workers);
   return { sent, groups: groups.length };
 }
 

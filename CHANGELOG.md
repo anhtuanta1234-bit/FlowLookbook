@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.7 - 2026-12-14
+- Bước 4: bỏ toàn bộ phần làm ảnh IG — quay lại như trước: chọn ảnh cuối cùng xong là tự gửi Telegram cả bộ ảnh trong `anhdaxoalogo` theo album 10 ảnh, gửi song song có giới hạn để nhanh và đỡ bị Telegram chặn tốc độ.
+
 ## v1.10.6 - 2026-12-14
 - Bước 4: đổi chữ ở thanh chọn cách gửi thành “Đã xong bước xóa logo. Chọn cách thực hiện:”.
 

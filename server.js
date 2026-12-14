@@ -11,7 +11,6 @@ const { viToEn } = require('./src/translate');
 const flow = require('./src/flow');
 const firefly = require('./src/firefly');
 const telegram = require('./src/telegram');
-const sharp = require('sharp');
 const social = require('./src/social');
 const { sceneNo, sceneFileBase, logoSceneDone, nextLogoScene } = require('./src/logo-order');
 
@@ -19,9 +18,6 @@ const PORT = Number(process.env.PORT) || 4177;
 const APP_ID = 'flow-lookbook';
 // Ảnh sạch sau khi xóa logo Firefly: output/<dự án>/anhdaxoalogo/
 const LOGO_OUTPUT_DIRNAME = 'anhdaxoalogo';
-// Bộ ảnh gửi Telegram ở Bước 4: TikTok giữ 9:16 trong _anhtik, IG cắt 4:5 trong _anhig (cùng thư mục dự án).
-const TIK_DIRNAME = '_anhtik';
-const IG_DIRNAME = '_anhig';
 // Link file version.json dùng để báo cập nhật cho người dùng. Sửa 1 dòng này khi đổi repo,
 // rồi build installer mới — mọi app đã cài sẽ tự nhận diện bản mới (không cần cấu hình trong UI).
 const UPDATE_MANIFEST_URL = process.env.FLOW_UPDATE_URL
@@ -2038,9 +2034,7 @@ function cleanupLogoPreviewIfComplete(p) {
   if (!allLogoRemovalDone(p)) return false;
   return firefly.removePreviewDir(p.id);
 }
-// ---------- Telegram: gửi ảnh Bước 4 theo lựa chọn của người dùng khi dự án xong ----------
-// Xong hết Bước 4 KHÔNG tự gửi nữa: người dùng bấm “Gửi Tele” (chỉ bộ Tik) hoặc “Làm ảnh IG”
-// (xem trước ảnh IG 4:5 bên cạnh ảnh Tik, bấm Chọn tất cả mới tải về _anhtik/_anhig rồi gửi cả hai bộ).
+// ---------- Telegram: gửi ảnh Bước 4 khi cả dự án đã xong ----------
 // Mọi lượt gửi (mọi dự án) xếp hàng TOÀN CỤC: một dự án đang gửi thì dự án khác chờ, gửi xong mới tới lượt.
 const telegramSending = new Set();
 let telegramSendChain = Promise.resolve();
@@ -2049,25 +2043,12 @@ function enqueueTelegramSend(projectId, job) {
   telegramSendChain = run.catch(() => {});
   return run;
 }
-function telegramCaption(p, kind) {
+function telegramCaption(p) {
   const m = String(p?.name || '').match(/(\d+)\s*$/);
   const no = m ? m[1] : String(store.list().findIndex((x) => x.id === p.id) + 1);
   const d = new Date();
   const day = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
-  return `dự án ${no}/ ảnh ${kind === 'ig' ? 'ig' : 'tik'}/ ${day}`;
-}
-const tikDirFor = (p) => path.join(store.outputDirFor(p), TIK_DIRNAME);
-const igDirFor = (p) => path.join(store.outputDirFor(p), IG_DIRNAME);
-// Chép bộ ảnh sạch Tik (anhdaxoalogo) sang _anhtik của dự án; trả danh sách file trong _anhtik.
-function syncTikFolder(project) {
-  const srcDir = path.join(store.outputDirFor(project), LOGO_OUTPUT_DIRNAME);
-  const dstDir = tikDirFor(project);
-  fs.mkdirSync(dstDir, { recursive: true });
-  for (const f of telegram.imageFilesIn(srcDir)) {
-    const dest = path.join(dstDir, path.basename(f));
-    if (!fs.existsSync(dest)) fs.copyFileSync(f, dest);
-  }
-  return telegram.imageFilesIn(dstDir);
+  return `dự án ${no} - ${day}`;
 }
 async function markTelegramSent(projectId) {
   const today = cfg.todayKey();
@@ -2089,42 +2070,31 @@ async function recordTelegramError(projectId, e) {
     pushProject(latest);
   }).catch(() => {});
 }
-function telegramCreds() {
+// Chỉ gửi khi: bật tự gửi, đã nhập Bot Token + Chat ID, mọi cảnh đã Chọn/Bỏ qua,
+// hôm nay chưa gửi dự án này, và thư mục anhdaxoalogo còn ảnh.
+// Chọn ảnh cuối cùng xong là xếp hàng gửi ngay (album 10 ảnh một lượt như trước).
+function maybeAutoSendTelegram(projectId) {
   const c = cfg.get();
-  if (!c.telegramBotToken || !c.telegramChatId) throw new Error('Chưa nhập Bot Token / Chat ID Telegram trong Cài đặt.');
-  return c;
-}
-// Gửi bộ Tik vào _anhtik (chép từ anhdaxoalogo trước). Trả số ảnh đã gửi.
-async function sendTikSet(projectId) {
-  const c = telegramCreds();
+  if (!c.telegramAutoSend || !c.telegramBotToken || !c.telegramChatId) return Promise.resolve();
   const project = store.load(projectId);
-  if (!project) throw new Error('Dự án không còn tồn tại.');
-  const files = syncTikFolder(project);
-  if (!files.length) throw new Error('Chưa có ảnh Tik nào trong thư mục _anhtik để gửi.');
-  await telegram.sendProjectImages({
-    token: c.telegramBotToken,
-    chatId: c.telegramChatId,
-    files,
-    caption: telegramCaption(project, 'tik'),
-  });
-  appendLog(`telegram: đã gửi ${files.length} ảnh Tik của dự án "${project.name}".`);
-  return files.length;
-}
-// Gửi bộ IG trong _anhig. Trả số ảnh đã gửi.
-async function sendIgSet(projectId) {
-  const c = telegramCreds();
-  const project = store.load(projectId);
-  if (!project) throw new Error('Dự án không còn tồn tại.');
-  const files = telegram.imageFilesIn(igDirFor(project));
-  if (!files.length) throw new Error('Chưa có ảnh IG nào trong thư mục _anhig để gửi.');
-  await telegram.sendProjectImages({
-    token: c.telegramBotToken,
-    chatId: c.telegramChatId,
-    files,
-    caption: telegramCaption(project, 'ig'),
-  });
-  appendLog(`telegram: đã gửi ${files.length} ảnh IG của dự án "${project.name}".`);
-  return files.length;
+  if (!project || !allLogoRemovalDone(project)) return Promise.resolve();
+  if (project.telegramSentDay === cfg.todayKey()) return Promise.resolve();
+  if (telegramSending.has(projectId)) return Promise.resolve();
+  return enqueueTelegramSend(projectId, () => runTelegramJob(projectId, 'bộ ảnh', async () => {
+    const fresh = store.load(projectId);
+    if (!fresh || fresh.telegramSentDay === cfg.todayKey()) return 0;
+    const dir = path.join(store.outputDirFor(fresh), LOGO_OUTPUT_DIRNAME);
+    const files = telegram.imageFilesIn(dir);
+    if (!files.length) return 0;
+    await telegram.sendProjectImages({
+      token: c.telegramBotToken,
+      chatId: c.telegramChatId,
+      files,
+      caption: telegramCaption(fresh),
+    });
+    appendLog(`telegram: đã gửi ${files.length} ảnh của dự án "${fresh.name}".`);
+    return files.length;
+  }));
 }
 // Chạy một lượt gửi trong hàng đợi toàn cục; ghi mốc đã gửi trong ngày khi thành công hết.
 async function runTelegramJob(projectId, label, job) {
@@ -2142,112 +2112,6 @@ async function runTelegramJob(projectId, label, job) {
     telegramSending.delete(projectId);
   }
 }
-
-// ---------- Bước 4: gửi Telegram theo lựa chọn của người dùng (Tik / cả Tik+IG) ----------
-function logoSetPrecheck(project) {
-  if (!project) return 'Dự án không còn tồn tại.';
-  if (!allLogoRemovalDone(project)) return 'Chưa xong hết Bước 4. Hãy Chọn/Bỏ qua hết các cảnh rồi mới gửi.';
-  if (project.telegramSentDay === cfg.todayKey()) return 'Hôm nay đã gửi Telegram cho dự án này rồi.';
-  return null;
-}
-// Làm ảnh IG: từ các ảnh sạch đã Chọn, cắt giữa trên/dưới xuống tỉ lệ 4:5 (giữ nguyên chiều rộng)
-// vào _anhig của dự án và đánh dấu igMode để giao diện hiện ảnh IG bên cạnh ảnh Tik.
-app.post('/api/projects/:id/logo-remove/make-ig', async (req, res) => {
-  if (rejectInvalidProjectId(req, res)) return;
-  try {
-    const project = store.load(req.params.id);
-    const bad = logoSetPrecheck(project);
-    if (bad) return res.status(400).json({ error: bad });
-    const logoDir = path.join(store.outputDirFor(project), LOGO_OUTPUT_DIRNAME);
-    const jobs = [];
-    for (const sc of project.s3.scenes || []) {
-      if (sc.logoRemoval?.status !== 'approved') continue;
-      let src = sc.logoRemoval.cleanFile;
-      if (!src || !fs.existsSync(src)) src = path.join(logoDir, path.basename(String(sc.logoRemoval.cleanFile || '')));
-      if (!fs.existsSync(src)) continue;
-      jobs.push({ src, name: path.basename(src) });
-    }
-    if (!jobs.length) return res.status(400).json({ error: 'Chưa có ảnh sạch nào đã Chọn để làm ảnh IG.' });
-    const igDir = igDirFor(project);
-    fs.mkdirSync(igDir, { recursive: true });
-    await Promise.all(jobs.map(async ({ src, name }) => {
-      const meta = await sharp(src).metadata();
-      const w = meta.width; const h = meta.height;
-      const targetH = Math.min(h, Math.round((w * 5) / 4));
-      const top = Math.max(0, Math.floor((h - targetH) / 2));
-      await sharp(src).extract({ left: 0, top, width: w, height: targetH }).toFile(path.join(igDir, name));
-    }));
-    await writeLock.run(() => {
-      const latest = store.load(req.params.id);
-      if (!latest) return;
-      latest.igMode = 'ig';
-      pushProject(latest);
-    });
-    res.json({ ok: true, files: jobs.map((j) => j.name) });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-// Bỏ ảnh IG: quay lại đường chỉ gửi Tik như thường (xoá thư mục _anhig, gỡ igMode).
-app.post('/api/projects/:id/logo-remove/cancel-ig', async (req, res) => {
-  if (rejectInvalidProjectId(req, res)) return;
-  try {
-    const project = store.load(req.params.id);
-    if (!project) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
-    fs.rmSync(igDirFor(project), { recursive: true, force: true });
-    await writeLock.run(() => {
-      const latest = store.load(req.params.id);
-      if (!latest) return;
-      latest.igMode = null;
-      pushProject(latest);
-    });
-    res.json({ ok: true });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-// Gửi Tele đường Tik: chép bộ ảnh sạch sang _anhtik rồi gửi, chú thích "dự án <số>/ ảnh tik/ ngày/tháng/năm".
-app.post('/api/projects/:id/telegram/send-tik', async (req, res) => {
-  if (rejectInvalidProjectId(req, res)) return;
-  const projectId = req.params.id;
-  const bad = logoSetPrecheck(store.load(projectId));
-  if (bad) return res.status(400).json({ error: bad });
-  try {
-    const r = await enqueueTelegramSend(projectId, () => runTelegramJob(projectId, 'bộ ảnh Tik', async () => {
-      const fresh = store.load(projectId);
-      if (fresh?.telegramSentDay === cfg.todayKey()) throw new Error('Hôm nay đã gửi dự án này rồi.');
-      return sendTikSet(projectId);
-    }));
-    res.json({ ok: true, sent: r.sent });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-// Gửi cả hai bộ IG-flow: Tik vào _anhtik gửi trước, gửi xong hết Tik mới tiếp tục gửi IG trong _anhig.
-app.post('/api/projects/:id/telegram/send-all', async (req, res) => {
-  if (rejectInvalidProjectId(req, res)) return;
-  const projectId = req.params.id;
-  const project = store.load(projectId);
-  const bad = logoSetPrecheck(project);
-  if (bad) return res.status(400).json({ error: bad });
-  if (project.igMode !== 'ig') return res.status(400).json({ error: 'Chưa bấm “Làm ảnh IG” cho dự án này.' });
-  try {
-    const r = await enqueueTelegramSend(projectId, () => runTelegramJob(projectId, 'hai bộ ảnh Tik + IG', async () => {
-      const fresh = store.load(projectId);
-      if (fresh?.telegramSentDay === cfg.todayKey()) throw new Error('Hôm nay đã gửi dự án này rồi.');
-      const tik = await sendTikSet(projectId);
-      const ig = await sendIgSet(projectId);
-      return tik + ig;
-    }));
-    res.json({ ok: true, sent: r.sent });
-  } catch (e) { res.status(400).json({ error: e.message }); }
-});
-// Xem ảnh trong hai bộ _anhtik / _anhig ngay trong tool (khung xem trước Bước 4).
-app.get('/files/logo-set/:id/:kind/:name', (req, res) => {
-  const p = store.load(req.params.id);
-  if (!p) return res.sendStatus(404);
-  const kind = req.params.kind === 'ig' ? 'ig' : 'tik';
-  const name = path.basename(String(req.params.name || ''));
-  if (!/\.(png|jpe?g|webp)$/i.test(name)) return res.sendStatus(404);
-  const file = path.join(kind === 'ig' ? igDirFor(p) : tikDirFor(p), name);
-  if (!fs.existsSync(file)) return res.sendStatus(404);
-  res.set('Cache-Control', 'no-store');
-  res.sendFile(file);
-});
 
 // ---------- Sang ngày mới: tự xóa dự án + thư mục output đã gửi Telegram hôm trước ----------
 // Ví dụ dự án xong và gửi Telegram ngày 6/12 → sang 7/12 tự xóa khỏi tool và xóa
@@ -2879,6 +2743,7 @@ async function downloadLogoRemoval(projectId, sceneId) {
   if (prep.ready) {
     await firefly.discardScene({ projectId, sceneId }).catch(() => {});
     releaseLogoJob(projectId, sceneId);
+    maybeAutoSendTelegram(projectId).catch(() => {});
     return { ok: true };
   }
   try {
@@ -2935,7 +2800,8 @@ async function downloadLogoRemoval(projectId, sceneId) {
     await firefly.discardScene({ projectId, sceneId }).catch(() => {});
     // Ảnh này đã xong: mới được mở ảnh kế tiếp trong hàng đợi.
     releaseLogoJob(projectId, sceneId);
-    // Cả dự án vừa xong ảnh cuối: KHÔNG tự gửi nữa — giao diện hiện 2 nút Gửi Tele / Làm ảnh IG.
+    // Cả dự án vừa xong ảnh cuối → tự gửi Telegram (nếu đã bật và nhập Chat ID).
+    maybeAutoSendTelegram(projectId).catch(() => {});
     return { ok: true };
   } catch (e) {
     const quota = e?.code === 'FIREFLY_QUOTA' || /hết lượt|quota|generative credits|limit reached|nâng cấp.*(?:trả phí|premium|paid)|upgrade.*paid plan/i.test(String(e?.message || ''));
@@ -3268,6 +3134,7 @@ app.post('/api/projects/:id/logo-remove/skip', async (req, res) => {
     if (out.code) return res.status(out.code).json({ error: out.error });
     // Bỏ qua ảnh đang chờ Chọn thì mới được mở ảnh kế tiếp.
     releaseLogoJob(req.params.id, sceneId);
+    maybeAutoSendTelegram(req.params.id).catch(() => {});
     await queueLogoRemoval(req.params.id);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
