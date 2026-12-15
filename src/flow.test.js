@@ -222,6 +222,12 @@ test('Semaphore tải 2K: chạy đúng giới hạn song song, không hoá tu�
   assert.equal(sem.active, 0);
 });
 
+test('trang chủ Flow mới: phải bấm tab Dự án trước thì nút Dự án mới mới hiện', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  assert.match(src, /getByRole\('tab', \{ name: \/Dự án\/ \}\)/, 'bấm tab Dự án ở hàng Quy trình nhanh/Dự án/Học viện');
+  assert.match(src, /async function openProjectsTab\(page\)[\s\S]*?await openProjectsTab\(page\);/, 'newFlowProject qua tab Dự án trước khi bấm Dự án mới');
+});
+
 test('Flow báo không tăng được độ phân giải: giữ đúng câu của Flow', () => {
   const notice = upscaleNotice('Rất tiếc, không thể tăng độ phân giải cho ảnh này.\nThử ảnh khác.');
   assert.equal(notice, 'Rất tiếc, không thể tăng độ phân giải cho ảnh này.');

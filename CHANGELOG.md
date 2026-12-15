@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.10 - 2026-12-15
+- Flow đổi giao diện trang chủ: tool bấm tab “Dự án” ở hàng Quy trình nhanh/Dự án/Học viện trước, nút “Dự án mới” hiện ra rồi mới bấm như thao tác cũ; chờ tín hiệu đăng nhập lâu hơn cho trang chủ mới.
+
 ## v1.10.9 - 2026-12-15
 - Rà soát giao diện toàn tool: rút gọn dòng trạng thái dự án ở cột trái cho không bị cắt chữ, chỉnh thẻ hướng dẫn ở trang đầu và câu giới thiệu Bước 0 cho ngay ngắn, dọn mã CSS không còn dùng.
 

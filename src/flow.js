@@ -157,10 +157,34 @@ async function isLoggedIn(page) {
 const tabs = new Map(); // key -> Promise<tab>
 const liveTabs = new WeakSet(); // các tab đang được một lượt chạy dùng (không tự bấm "Quay lại dự án" trên đó)
 
+// Giao diện Flow mới ở trang chủ: phải bấm tab “Dự án” trước thì nút “Dự án mới” mới hiện ra.
+// Giao diện cũ thì nút “Dự án mới” có sẵn — kiểm tra thấy thì bấm luôn, khỏi cần qua tab.
+async function openProjectsTab(page) {
+  const np = L.newProject(page);
+  if (await np.isVisible().catch(() => false)) return;
+  const tab = page.getByRole('tab', { name: /Dự án/ }).first();
+  if (await tab.count().catch(() => 0)) {
+    await tab.click({ force: true }).catch(() => {});
+    await human();
+  }
+  await np.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+}
+
+// Trang chủ Flow mới tải chậm hơn: chờ tín hiệu đăng nhập hiện ra (tối đa ~20 giây) thay vì kết luận sau 2 giây.
+async function waitLoggedIn(page, timeoutMs = 20000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    if (await isLoggedIn(page)) return true;
+    await sleep(500);
+  }
+  return isLoggedIn(page);
+}
+
 async function newFlowProject(page) {
   await page.goto(FLOW_HOME, { waitUntil: 'domcontentloaded' });
   await page.waitForTimeout(2000);
-  if (!(await isLoggedIn(page))) throw new Error(`Chưa đăng nhập Google trong ${browserName()} của tool. Bấm "Đăng nhập Flow" ở góc trên rồi đăng nhập.`);
+  if (!(await waitLoggedIn(page))) throw new Error(`Chưa đăng nhập Google trong ${browserName()} của tool. Bấm "Đăng nhập Flow" ở góc trên rồi đăng nhập.`);
+  await openProjectsTab(page);
   await L.newProject(page).click({ force: true, timeout: 20000 });
   await page.waitForURL(/\/project\//, { timeout: 30000 });
   await L.composer(page).waitFor({ timeout: 30000 });
@@ -315,7 +339,8 @@ async function probeModels() {
     page = await chrome.newBackgroundPage();
     await page.goto(FLOW_HOME, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
-    if (!(await isLoggedIn(page))) throw new Error(`Chưa đăng nhập Google trong ${browserName()} của tool. Bấm “Đăng nhập Flow” ở góc trên rồi thử lại.`);
+    if (!(await waitLoggedIn(page))) throw new Error(`Chưa đăng nhập Google trong ${browserName()} của tool. Bấm “Đăng nhập Flow” ở góc trên rồi thử lại.`);
+    await openProjectsTab(page);
     await L.newProject(page).click({ force: true, timeout: 20000 });
     await page.waitForURL(/\/project\//, { timeout: 30000 });
     await L.composer(page).waitFor({ timeout: 30000 });
@@ -1447,4 +1472,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject } };
