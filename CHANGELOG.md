@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.11.2 - 2026-12-15
+- Các nút Làm lại/Chạy lại: bấm liên tiếp nhiều lần chỉ tạo đúng một lượt — nút bị khoá ngay khi bấm và server bỏ qua các lần bấm trùng (đặc biệt xoá logo không còn chạy vòng lặp tốn lượt free). Nút Tiếp tục đổi Gmail chỉ reset bộ đếm lượt khi thật sự mở lại một cảnh.
+
 ## v1.11.1 - 2026-12-15
 - Bước 0: sửa lỗi đưa ảnh vào Bước 1/Bước 2 lần nữa sau khi đã xoá ảnh ở bước đích — giờ chọn lại rồi bấm Đưa sang là đưa vào được như thường. Riêng Bước 3: bấm đưa thêm lần nữa sẽ hiện xác nhận “Có chắc muốn đưa thêm vào Bước 3 không?” trước khi thêm cảnh mới.
 

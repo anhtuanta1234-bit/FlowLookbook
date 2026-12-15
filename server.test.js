@@ -374,6 +374,15 @@ test('Flow báo không tăng được độ phân giải: giữ lỗi rõ, khôn
   assert.match(app, /\$\{esc\(r\.upgradeError\)\}/, 'câu lỗi 2K phải hiện thành chữ, không chỉ tooltip');
 });
 
+test('bấm Làm lại xoá logo nhiều lần liên tiếp chỉ chạy một lần, không tốn lượt free vòng lặp', () => {
+  const retry = slice("app.post('/api/projects/:id/logo-remove/retry'", "app.post('/api/projects/:id/logo-remove/skip'");
+  assert.match(retry, /\['preparing', 'downloading', 'queued', 'retrying'\]\.includes\(sc\.logoRemoval\?\.status\)/, 'cảnh đang xử lý thì bỏ qua lần bấm trùng');
+  assert.match(retry, /ignored: true/, 'lần bấm trùng được bỏ qua êm, không huỷ tab đang chạy');
+  assert.match(retry, /if \(out\.ignored\) return/, 'bỏ qua thì không xếp lại hàng đợi');
+  const resume = slice("app.post('/api/projects/:id/logo-remove/resume'", "app.post('/api/projects/:id/open-logo-output'");
+  assert.match(resume, /if \(allowed\.changed\) cfg\.resetFireflyDailyFree\(\)/, 'chỉ reset bộ đếm lượt khi thật sự mở lại cảnh');
+});
+
 test('hạn mức lượt Flow chạy cùng lúc là toàn cục: tăng hạn mức thì hàng đợi chạy ngay', () => {
   const pump = slice('function pump() {', 'async function execute(');
   assert.match(pump, /while \(active < max && queue\.length\)/, 'chỉ chạy tối đa hạn mức lượt, còn lại xếp hàng');

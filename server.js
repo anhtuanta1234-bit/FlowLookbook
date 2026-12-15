@@ -3097,6 +3097,9 @@ app.post('/api/projects/:id/logo-remove/retry', async (req, res) => {
       const sc = findLogoRemovalScene(p, sceneId); if (!sc) return { code: 404, error: 'Không tìm thấy cảnh.' };
       if (!sc.chosen?.target || !fs.existsSync(sc.chosen.target)) return { code: 400, error: 'Không tìm thấy ảnh 2K Bước 3 để xóa logo.' };
       if (sc.logoRemoval?.status === 'approved') return { code: 400, error: 'Cảnh này đã có ảnh sạch được xác nhận.' };
+      // Chống bấm Làm lại nhiều lần liên tiếp: cảnh đang xếp hàng/đang xử lý thì bỏ qua lần bấm trùng,
+      // không huỷ tab đang chạy rồi xếp lại từ đầu (tốn lượt free Firefly theo vòng lặp).
+      if (['preparing', 'downloading', 'queued', 'retrying'].includes(sc.logoRemoval?.status)) return { ok: true, ignored: true };
       // Trạng thái RIÊNG để giao diện báo “đang làm lại” thay vì “chờ hàng đợi” như lần đầu.
       sc.logoRemoval = { status: 'retrying', code: '', error: '', note: 'Đang làm lại: chờ đến lượt xóa logo', sourceTarget: sc.chosen.target, cleanFile: '', prepared: false, createdAt: Date.now(), updatedAt: Date.now() };
       logoRemovePausedQuota = null;
@@ -3105,6 +3108,7 @@ app.post('/api/projects/:id/logo-remove/retry', async (req, res) => {
       return { ok: true };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
+    if (out.ignored) return res.json({ ok: true, ignored: true });
     // Làm lại từ waiting_ok: nhả khóa cũ trước khi xếp lại hàng đợi.
     releaseLogoJob(req.params.id, sceneId, false);
     firefly.discardScene({ projectId: req.params.id, sceneId }).catch(() => {});
@@ -3142,8 +3146,8 @@ app.post('/api/projects/:id/logo-remove/skip', async (req, res) => {
 
 app.post('/api/projects/:id/logo-remove/resume', async (req, res) => {
   try {
-    // Người dùng xác nhận đã đổi Gmail: mở một lượt free mới (3 ảnh) cho tài khoản mới.
-    cfg.resetFireflyDailyFree();
+    // Người dùng xác nhận đã đổi Gmail: mở một lượt free mới (3 ảnh) cho tài khoản mới —
+    // chỉ reset bộ đếm khi thật sự có cảnh được mở lại (bấm trùng nhiều lần không xoá số lượt đã dùng).
     logoRemovePausedQuota = null;
     const allowed = await writeLock.run(() => {
       const p = store.load(req.params.id); if (!p) return false;
@@ -3167,9 +3171,10 @@ app.post('/api/projects/:id/logo-remove/resume', async (req, res) => {
         changed = true;
       }
       if (changed) pushProject(p);
-      return true;
+      return { allowed: true, changed };
     });
     if (!allowed) return res.status(400).json({ error: 'Hãy hoàn tất Bước 3: bấm “Tải hết ảnh về & Dọn dẹp” rồi mới xóa logo.' });
+    if (allowed.changed) cfg.resetFireflyDailyFree();
     await queueLogoRemoval(req.params.id);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }

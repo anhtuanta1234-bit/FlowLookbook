@@ -1617,6 +1617,13 @@ async function showStep4IfReady() {
 
 async function act(b) {
   const p = S.p; const a = b.dataset.act; const g = b.dataset.group; const f = b.dataset.file;
+  // Các nút chạy/làm lại: khoá ngay khi bấm (kể cả các nút giống hệt trong cùng thẻ) để bấm
+  // liên tiếp 2-3 lần chỉ tạo đúng MỘT lượt — server cũng từ chối lượt trùng tương ứng.
+  const REDO_ACTS = ['rerun', 'logoretry', 'logoresume', 'logoall', 'retryrun', 'retry2k', 'retryhq', 'run', 'runscene'];
+  if (REDO_ACTS.includes(a)) {
+    b.disabled = true;
+    if (b.dataset.sid) document.querySelectorAll(`[data-act="${a}"][data-sid="${b.dataset.sid}"]`).forEach((x) => { x.disabled = true; });
+  }
   if (a === 'usemine') return pickFiles(false, async ([f]) => {
     if (!f) return;
     await api('POST', `/api/projects/${p.id}/manual-hq?stage=${S.stage}`, undefined, await normalizedBlob(f));

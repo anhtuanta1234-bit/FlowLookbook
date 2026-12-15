@@ -614,3 +614,8 @@ test('giao diện nhận dự án bị tự xóa khi sang ngày mới và không
   assert.match(src, /id="cTgAutoDelete"/, 'Cài đặt có công tắc tự xóa dự án đã gửi khi sang ngày mới');
   assert.match(src, /autoDeleteSentProjects: \$\('#cTgAutoDelete'\)\.checked/, 'lưu công tắc vào cấu hình');
 });
+
+test('bấm Làm lại/Chạy nhiều lần liên tiếp chỉ tạo một lượt', () => {
+  assert.match(src, /const REDO_ACTS = \['rerun', 'logoretry', 'logoresume', 'logoall', 'retryrun', 'retry2k', 'retryhq', 'run', 'runscene'\]/, 'các nút chạy/làm lại đều bị khoá ngay khi bấm');
+  assert.match(src, /if \(REDO_ACTS\.includes\(a\)\) \{\s*b\.disabled = true;/, 'khoá nút ngay từ đầu hàm act, trước mọi await');
+});
