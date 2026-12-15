@@ -2168,11 +2168,12 @@ function socialCtl() {
     });
     updateBar();
   };
-  const importIndexes = async (list, target = 's1') => {
+  const importIndexes = async (list, target = 's1', opts = {}) => {
     const t = ['s1', 's2', 's3'].includes(target) ? target : 's1';
+    // allowAgain: đưa lại ảnh đã từng đưa vào bước này (ví dụ lỡ xoá ở Bước 1 rồi quay lại chọn đưa nữa).
     const todo = [...new Set(list)].filter((i) => {
       const it = state.items.find((x) => x.index === i);
-      return it && !normalizeGot(it)[t] && !it.busy;
+      return it && !it.busy && (opts.allowAgain || !normalizeGot(it)[t]);
     });
     if (!todo.length || !state.sessionId) return;
     todo.forEach((i) => { const it = state.items.find((x) => x.index === i); if (it) it.busy = true; });
@@ -2331,11 +2332,11 @@ function socialCtl() {
       };
     });
   };
-  const importCaptures = async (names, target = 's1') => {
+  const importCaptures = async (names, target = 's1', opts = {}) => {
     const t = ['s1', 's2', 's3'].includes(target) ? target : 's1';
     const todo = [...new Set(names)].filter((n) => {
       const c = state.captures.find((x) => x.name === n);
-      return c && !normalizeGot(c)[t] && !c.busy;
+      return c && !c.busy && (opts.allowAgain || !normalizeGot(c)[t]);
     });
     if (!todo.length) return;
     todo.forEach((n) => { const c = state.captures.find((x) => x.name === n); if (c) c.busy = true; });
@@ -2426,38 +2427,29 @@ function socialCtl() {
       tmr = setTimeout(() => saveSocialLink(), 500);
     };
   }
+  // Bước 1/2: đưa lại được kể cả ảnh đã từng đưa (ví dụ lỡ xoá ở bước đích rồi quay lại chọn đưa nữa).
   const sendSelectedImages = (t) => {
     if (!state.items.some((x) => x.sel)) { toast(`Hãy bấm “Chọn ảnh này” ở từng ảnh trước, rồi bấm Đưa vào ${STEP_LABEL[t]}.`, 'warn'); return; }
-    const todo = state.items.filter((x) => x.sel && !normalizeGot(x)[t]).map((x) => x.index);
-    if (!todo.length) { toast(`Các ảnh đã chọn đều đã ở ${STEP_LABEL[t]} rồi.`, 'ok'); return; }
-    importIndexes(todo, t);
+    const todo = state.items.filter((x) => x.sel).map((x) => x.index);
+    importIndexes(todo, t, { allowAgain: true });
   };
   const sendSelectedCaptures = (t) => {
     if (!state.captures.some((x) => x.sel)) { toast(`Hãy bấm “Chọn cảnh này” ở từng cảnh trước, rồi bấm Đưa vào ${STEP_LABEL[t]}.`, 'warn'); return; }
-    const todo = state.captures.filter((x) => x.sel && !normalizeGot(x)[t]).map((x) => x.name);
-    if (!todo.length) { toast(`Các cảnh đã chọn đều đã ở ${STEP_LABEL[t]} rồi.`, 'ok'); return; }
-    importCaptures(todo, t);
+    const todo = state.captures.filter((x) => x.sel).map((x) => x.name);
+    importCaptures(todo, t, { allowAgain: true });
   };
   const to1Btn = document.getElementById('socialTo1');
   if (to1Btn) to1Btn.onclick = () => sendSelectedImages('s1');
   const to2Btn = document.getElementById('socialTo2');
   if (to2Btn) to2Btn.onclick = () => sendSelectedImages('s2');
   const to3Btn = document.getElementById('socialTo3');
-  if (to3Btn) to3Btn.onclick = async () => {
-    const todo = state.items.filter((x) => !normalizeGot(x).s3).map((x) => x.index);
-    if (!todo.length) { toast(state.items.length ? 'Đã đưa hết ảnh vào Bước 3 rồi. Vẫn chọn tiếp sang Bước 1/2 được.' : 'Chưa có ảnh nào để đưa sang Bước 3.', 'ok'); return; }
-    try {
-      const r = await api('POST', `/api/projects/${S.p.id}/social/import`, { sessionId: state.sessionId, indexes: todo, target: 's3' });
-      const ok = new Set(r.indexes || []);
-      for (const it of state.items) if (ok.has(it.index)) markGot(it, 's3');
-      if (r.project) S.p = r.project;
-      S.p = await api('PATCH', `/api/projects/${S.p.id}`, { social: { url: state.url || '', platform: state.platform, done: true }, stage: 3 }).catch(() => S.p);
-      if (r.added?.length) {
-        S.stage = 3; S.socialTab = false;
-        renderMain();
-        toast(`Đã đưa ${r.added.length} ảnh vào Bước 3 (ảnh cảnh) — đang ở Bước 3.`, 'ok');
-      } else renderGrid();
-    } catch (er) { fail(er); }
+  if (to3Btn) to3Btn.onclick = () => {
+    if (!state.items.length) { toast('Chưa có ảnh nào để đưa sang Bước 3.', 'ok'); return; }
+    // Đã đưa vào Bước 3 rồi mà bấm nữa là THÊM các cảnh mới vào Bước 3: phải xác nhận trước để khỏi trùng cảnh.
+    const already = state.items.some((x) => normalizeGot(x).s3);
+    if (already && !confirm('Các ảnh này đã được đưa vào Bước 3 rồi. Có chắc muốn đưa thêm vào Bước 3 nữa không?')) return;
+    const todo = (already ? state.items : state.items.filter((x) => !normalizeGot(x).s3)).map((x) => x.index);
+    importIndexes(todo, 's3', { allowAgain: already });
   };
   const skipBtn = document.getElementById('socialSkip');
   if (skipBtn) skipBtn.onclick = async () => {
@@ -2536,9 +2528,11 @@ function socialCtl() {
   if (capTo2Btn) capTo2Btn.onclick = () => sendSelectedCaptures('s2');
   const videoTo3Btn = document.getElementById('videoTo3');
   if (videoTo3Btn) videoTo3Btn.onclick = () => {
-    const todo = state.captures.filter((c) => !normalizeGot(c).s3).map((c) => c.name);
-    if (!todo.length) { toast(state.captures.length ? 'Đã đưa hết cảnh vào Bước 3 rồi. Vẫn chọn tiếp sang Bước 1/2 được.' : 'Chưa có cảnh chụp nào để đưa sang Bước 3.', 'ok'); return; }
-    importCaptures(todo, 's3');
+    if (!state.captures.length) { toast('Chưa có cảnh chụp nào để đưa sang Bước 3.', 'ok'); return; }
+    const already = state.captures.some((c) => normalizeGot(c).s3);
+    if (already && !confirm('Các cảnh này đã được đưa vào Bước 3 rồi. Có chắc muốn đưa thêm vào Bước 3 nữa không?')) return;
+    const todo = (already ? state.captures : state.captures.filter((c) => !normalizeGot(c).s3)).map((c) => c.name);
+    importCaptures(todo, 's3', { allowAgain: already });
   };
 
   // Khôi phục trạng thái đã có (nếu vừa refresh xong) để không mất lưới ảnh đã đọc.

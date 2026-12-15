@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.11.1 - 2026-12-15
+- Bước 0: sửa lỗi đưa ảnh vào Bước 1/Bước 2 lần nữa sau khi đã xoá ảnh ở bước đích — giờ chọn lại rồi bấm Đưa sang là đưa vào được như thường. Riêng Bước 3: bấm đưa thêm lần nữa sẽ hiện xác nhận “Có chắc muốn đưa thêm vào Bước 3 không?” trước khi thêm cảnh mới.
+
 ## v1.10.10 - 2026-12-15
 - Flow đổi giao diện trang chủ: tool bấm tab “Dự án” ở hàng Quy trình nhanh/Dự án/Học viện trước, nút “Dự án mới” hiện ra rồi mới bấm như thao tác cũ; chờ tín hiệu đăng nhập lâu hơn cho trang chủ mới.
 
