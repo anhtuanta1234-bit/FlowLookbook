@@ -1,5 +1,5 @@
 {
-  "version": "1.10.8",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.10.8/Flow.Lookbook.Setup.1.10.8.exe",
-  "notes": "- Trình duyệt Cốc Cốc: sửa đường tìm file exe (bản Cốc Cốc trên máy dùng tên `browser.exe`) nên mục Cốc Cốc trong Cài đặt không còn bị mờ và kết nối được như Chrome/Brave; mọi dòng chữ trong tool hiện đúng tên trình duyệt đang chọn thay vì mặc định Chrome."
+  "version": "1.10.9",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.10.9/Flow.Lookbook.Setup.1.10.9.exe",
+  "notes": "- Rà soát giao diện toàn tool: rút gọn dòng trạng thái dự án ở cột trái cho không bị cắt chữ, chỉnh thẻ hướng dẫn ở trang đầu và câu giới thiệu Bước 0 cho ngay ngắn, dọn mã CSS không còn dùng."
 }

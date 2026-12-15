@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.10.9 - 2026-12-15
+- Rà soát giao diện toàn tool: rút gọn dòng trạng thái dự án ở cột trái cho không bị cắt chữ, chỉnh thẻ hướng dẫn ở trang đầu và câu giới thiệu Bước 0 cho ngay ngắn, dọn mã CSS không còn dùng.
+
 ## v1.10.8 - 2026-12-14
 - Trình duyệt Cốc Cốc: sửa đường tìm file exe (bản Cốc Cốc trên máy dùng tên `browser.exe`) nên mục Cốc Cốc trong Cài đặt không còn bị mờ và kết nối được như Chrome/Brave; mọi dòng chữ trong tool hiện đúng tên trình duyệt đang chọn thay vì mặc định Chrome.
 

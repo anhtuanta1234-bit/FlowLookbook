@@ -500,7 +500,7 @@ $('#newProjectForm').onsubmit = async (e) => {
 function projectSummary(p) {
   const saved = p.s3.scenes.filter((s) => s.chosen?.status === 'saved').length;
   const busy = projectHasActiveWork(p);
-  return `${busy ? '⏳ đang xử lý · ' : ''}Bước ${p.stage} · ${saved}/${p.s3.scenes.length} cảnh đã lưu`;
+  return busy ? `⏳ đang xử lý · ${saved}/${p.s3.scenes.length} cảnh` : `Bước ${p.stage} · ${saved}/${p.s3.scenes.length} cảnh đã lưu`;
 }
 function projectHasActiveWork(p) {
   // Khớp với server: chỉ tính là đang bận khi thực sự có tác vụ chạy/đang chờ tự thử lại.
@@ -1127,7 +1127,7 @@ function buildSocialCtl() {
   $('#ctl').innerHTML = `<div class="sec step0sec">
     <h3>Bước 0 — Lấy ảnh / video từ link</h3>
     <div class="step0row">
-      <span class="hint" id="step0Intro">Dán link bài đăng ảnh công khai TikTok / Instagram. Ảnh gốc được tải về <code>_tamanhgoc</code> rồi đưa vào Bước 1, Bước 2 (chọn từng ảnh) hoặc Bước 3 (đưa tất cả).</span>
+      <span class="hint" id="step0Intro">Dán link bài đăng ảnh công khai TikTok / Instagram. Bấm chọn từng ảnh rồi bấm Đưa sang Bước 1/2 để đưa vào khung đầu vào, hoặc Đưa sang Bước 3 để đưa tất cả.</span>
       <span class="grow"></span>
       <label class="switch" data-tip="Bật để lấy video từ link Instagram/TikTok, tua và chụp cảnh làm ảnh cho Bước 1">
         <input type="checkbox" id="socialVideoMode"><span class="track"><span class="knob"></span></span><span>Chế độ video</span>
@@ -1487,7 +1487,6 @@ function startFireflyPreview() {
 function logoResultsHtml(p) {
   const scenes = p.s3.scenes || [];
   const on = !!S.cfg?.removeLogoEnabled;
-  const done = scenes.filter((s) => ['approved', 'skipped'].includes(s.logoRemoval?.status)).length;
   let h = `<div class="rhead"><span class="grow"></span><button class="btn sm" data-act="openlogoout" data-tip="Mở thư mục ảnh đã xóa logo (anhdaxoalogo)">${I.folder} Thư mục ảnh đã xóa logo</button></div>`;
   if (!p.cleaned) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 3 chưa dọn xong. Về Bước 3 bấm “Tải hết ảnh về &amp; Dọn dẹp” rồi tool mới bắt đầu Bước 4. <button class="btn sm" data-act="goto" data-stage="3">Về Bước 3</button></div>`;
   if (!on) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 4 đang TẮT. Bấm nút “Xóa logo: Tắt” trên thanh công cụ để bật; không cần vào Cài đặt.</div>`;
