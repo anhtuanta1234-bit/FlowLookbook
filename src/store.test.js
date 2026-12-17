@@ -127,4 +127,11 @@ test('dự án cũ thiếu trường vẫn được chuẩn hóa và giữ mốc
   });
   assert.equal(p.telegramSentDay, '2026-12-06', 'mốc ngày gửi phải còn để sang ngày mới tự xóa');
   assert.deepEqual(p.s3.scenes, [], 'dự án thiếu s3 vẫn có mảng cảnh rỗng, không crash');
+  assert.equal(p.stage, 4, 'dự án đang ở Bước 4 phải giữ Bước 4 khi mở lại');
+  assert.equal(p.maxStage, 4, 'bước cao nhất cũng phải giữ Bước 4');
+});
+
+test('dự án có stage lạ (không phải 1-4) được đưa về Bước 1', () => {
+  const p = store.normalizeProject({ id: 'abcdef1234', name: 'DA2', stage: 9, s3: {} });
+  assert.equal(p.stage, 1);
 });

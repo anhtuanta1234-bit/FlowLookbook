@@ -274,7 +274,9 @@ function normalizeProject(p) {
   // Bộ đếm chỉ tăng: xóa cảnh cuối rồi thêm cảnh mới KHÔNG được dùng lại số cũ (tránh ghi đè ảnh đã lưu).
   const maxOrder = p.s3.scenes.reduce((m, s) => Math.max(m, s.order || 0), 0);
   if (!Number.isInteger(p.s3.nextOrder) || p.s3.nextOrder <= maxOrder) p.s3.nextOrder = maxOrder + 1;
-  p.stage = [1, 2, 3].includes(p.stage) ? p.stage : 1;
+  // Bước 4 (xóa logo) cũng là bước thật: giữ nguyên khi mở lại app, không để dự án
+  // đang ở Bước 4 bị đẩy về Bước 1 sau khi khởi động lại.
+  p.stage = [1, 2, 3, 4].includes(p.stage) ? p.stage : 1;
   p.maxStage = Math.max(p.maxStage || 1, p.stage);
   // Ảnh cắt gọn từ bản 2K trước đây bị gắn "chưa đạt 2K" ở ngưỡng cạnh ngắn 1024px.
   // Theo chuẩn ảnh tham chiếu mới (≥512px) ảnh đó hợp lệ → bỏ lỗi cũ ngay khi đọc dự án.

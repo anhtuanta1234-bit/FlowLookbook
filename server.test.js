@@ -416,3 +416,43 @@ test('hạn mức lượt Flow chạy cùng lúc là toàn cục: tăng hạn m�
   const cfgPost = slice("app.post('/api/config'", "app.get('/api/templates'");
   assert.match(cfgPost, /if \(patch\.maxParallelRuns !== undefined\) pump\(\);/, 'đổi hạn mức xong phải đánh thức hàng đợi ngay');
 });
+
+test('tạo cảnh Bước 3 bắt buộc có ảnh thật trong dự án (không tạo cảnh trỏ file rỗng)', () => {
+  const create = slice("app.post('/api/projects/:id/scenes'", "app.patch('/api/projects/:id/scenes/:sid'");
+  assert.match(create, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'phải kiểm tra ảnh cảnh có thật trong dự án');
+  assert.match(create, /res\.status\(out\.code\)\.json\(\{ error: out\.error/, 'trả lỗi 400 kèm câu giải thích, không trả 200 với cảnh rỗng');
+  const patch = slice("app.patch('/api/projects/:id/scenes/:sid'", "app.post('/api/projects/:id/scenes/:sid/multipick'");
+  assert.match(patch, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'đổi ảnh cảnh cũng phải kiểm tra file thật');
+});
+
+test('tạo cảnh Bước 3 bắt buộc có ảnh thật trong dự án (không tạo cảnh trỏ file rỗng)', () => {
+  const create = slice("app.post('/api/projects/:id/scenes'", "app.patch('/api/projects/:id/scenes/:sid'");
+  assert.match(create, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'phải kiểm tra ảnh cảnh có thật trong dự án');
+  assert.match(create, /res\.status\(out\.code\)\.json\(\{ error: out\.error/, 'trả lỗi 400 kèm câu giải thích, không trả 200 với cảnh rỗng');
+  const patch = slice("app.patch('/api/projects/:id/scenes/:sid'", "app.post('/api/projects/:id/scenes/:sid/multipick'");
+  assert.match(patch, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'đổi ảnh cảnh cũng phải kiểm tra file thật');
+});
+
+test('tạo cảnh Bước 3 bắt buộc có ảnh thật trong dự án (không tạo cảnh trỏ file rỗng)', () => {
+  const create = slice("app.post('/api/projects/:id/scenes'", "app.patch('/api/projects/:id/scenes/:sid'");
+  assert.match(create, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'phải kiểm tra ảnh cảnh có thật trong dự án');
+  assert.match(create, /res\.status\(out\.code\)\.json\(\{ error: out\.error/, 'trả lỗi 400 kèm câu giải thích, không trả 200 với cảnh rỗng');
+  const patch = slice("app.patch('/api/projects/:id/scenes/:sid'", "app.post('/api/projects/:id/scenes/:sid/multipick'");
+  assert.match(patch, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'đổi ảnh cảnh cũng phải kiểm tra file thật');
+});
+
+test('tạo cảnh Bước 3 bắt buộc có ảnh thật trong dự án (không tạo cảnh trỏ file rỗng)', () => {
+  const create = slice("app.post('/api/projects/:id/scenes'", "app.patch('/api/projects/:id/scenes/:sid'");
+  assert.match(create, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'phải kiểm tra ảnh cảnh có thật trong dự án');
+  assert.match(create, /res\.status\(out\.code\)\.json\(\{ error: out\.error/, 'trả lỗi 400 kèm câu giải thích, không trả 200 với cảnh rỗng');
+  const patch = slice("app.patch('/api/projects/:id/scenes/:sid'", "app.post('/api/projects/:id/scenes/:sid/multipick'");
+  assert.match(patch, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'đổi ảnh cảnh cũng phải kiểm tra file thật');
+});
+
+test('tạo cảnh Bước 3 bắt buộc có ảnh thật trong dự án (không tạo cảnh trỏ file rỗng)', () => {
+  const create = slice("app.post('/api/projects/:id/scenes'", "app.patch('/api/projects/:id/scenes/:sid'");
+  assert.match(create, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'phải kiểm tra ảnh cảnh có thật trong dự án');
+  assert.match(create, /res\.status\(out\.code\)\.json\(\{ error: out\.error/, 'trả lỗi 400 kèm câu giải thích, không trả 200 với cảnh rỗng');
+  const patch = slice("app.patch('/api/projects/:id/scenes/:sid'", "app.post('/api/projects/:id/scenes/:sid/multipick'");
+  assert.match(patch, /fs\.existsSync\(store\.assetPath\(p\.id, file\)\)/, 'đổi ảnh cảnh cũng phải kiểm tra file thật');
+});

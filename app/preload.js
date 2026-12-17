@@ -9,7 +9,12 @@ contextBridge.exposeInMainWorld('flowBridge', {
   downloadUpdate: (url) => ipcRenderer.invoke('flow:download-update', url),
   // Khởi cài installer đã tải. Gọi ngay sau khi tải xong từ nút "Tải về và cập nhật".
   installUpdate: (file, version) => ipcRenderer.invoke('flow:install-update', file, version),
-  onUpdateProgress: (cb) => ipcRenderer.on('flow:update-progress', (_e, percent) => cb(percent)),
+  // Trả về hàm huỷ nghe: bấm "Tải về và cập nhật" lại sau lỗi không chồng thêm listener.
+  onUpdateProgress: (cb) => {
+    const handler = (_e, percent) => cb(percent);
+    ipcRenderer.on('flow:update-progress', handler);
+    return () => ipcRenderer.removeListener('flow:update-progress', handler);
+  },
   // App mới đọc marker này lúc khởi động để báo cập nhật thành công đúng tên phiên bản.
   consumeUpdateSuccess: () => ipcRenderer.invoke('flow:consume-update-success'),
   // Lỗi installer thật (exit≠0 / UAC) được helper ghi lại, báo ở lần mở app tiếp theo.

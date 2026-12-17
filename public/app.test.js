@@ -630,3 +630,49 @@ test('bấm Làm lại/Chạy nhiều lần liên tiếp chỉ tạo một lư�
   assert.match(src, /const REDO_ACTS = \['rerun', 'logoretry', 'logoresume', 'logoall', 'retryrun', 'retry2k', 'retryhq', 'run', 'runscene'\]/, 'các nút chạy/làm lại đều bị khoá ngay khi bấm');
   assert.match(src, /if \(REDO_ACTS\.includes\(a\)\) \{\s*b\.disabled = true;/, 'khoá nút ngay từ đầu hàm act, trước mọi await');
 });
+
+test('chuyển dự án/bước an toàn: không ghi nhầm dự án, không ghi nhầm prompt, không giữ ảnh xem trước dự án cũ', () => {
+  assert.match(src, /const my = \+\+selectSeq;[\s\S]{0,200}if \(my !== selectSeq\) return;/, 'chỉ mở dự án được chọn sau cùng, phản hồi cũ không ghi đè');
+  assert.match(src, /S\.preview\.clear\(\); S\.liveDot\.clear\(\); preparedRetry\.clear\(\);/, 'dọn dữ liệu xem trước khi đổi dự án');
+  assert.match(src, /try \{ localStorage\.setItem\('lastProject', id\); \} catch \(_\) \{\}/, 'localStorage bị chặn vẫn phải vẽ giao diện');
+  assert.match(src, /if \(x\.timer\) \{ clearTimeout\(x\.timer\); x\.timer = null; \}/, 'đổi bước phải huỷ hẹn giờ tự dịch của bước cũ');
+  assert.match(src, /S\.p\?\.id !== projectId\) return;/, 'dịch xong không ghi prompt vào dự án khác');
+});
+
+test('Bước 3 chỉ tích xong khi ảnh đã chọn không bị lỗi', () => {
+  assert.match(src, /every\(\(s\) => s\.chosen && s\.chosen\.status !== 'error'\)/, 'ảnh chọn lỗi không được tính là hoàn tất Bước 3');
+});
+
+test('đóng Cài đặt khi còn sửa dở phải hỏi; ô số sai bị chặn', () => {
+  assert.match(src, /if \(String\(val\('cTgToken'/, 'Token Telegram cũng tính là thay đổi chưa lưu');
+  assert.match(src, /activeModalClose = closeSettings;/, 'phím Esc cũng hỏi xác nhận như nút Đóng');
+  assert.match(src, /if \(!raw \|\| !Number\.isFinite\(n\) \|\| n < min \|\| n > max\)/, 'ô số trống/chữ/sai khoảng bị chặn kèm câu giải thích');
+  assert.match(src, /catch \(er\) \{ toast\(er\.message, 'err'\); return; \}/, 'báo lỗi ngay, không báo "đã lưu" sai');
+});
+
+test('xóa KOC cảnh báo khi ảnh đang được dự án dùng', () => {
+  assert.match(src, /const used = \(S\.projects \|\| \[\]\)\.filter\(\(x\) => x\.s2\?\.kocId === id\)/, 'đếm số dự án đang dùng KOC trước khi xóa');
+  assert.match(src, /Xóa xong các dự án đó sẽ mất ảnh KOC ở Bước 2/, 'nói rõ hậu quả cho người dùng');
+});
+
+test('Bước 4 hiện kết quả gửi Telegram; ảnh lỗi khi phóng to báo rõ', () => {
+  assert.match(src, /Đã gửi toàn bộ ảnh trong <code>anhdaxoalogo<\/code> lên Telegram/, 'hiện ngày/giờ đã gửi');
+  assert.match(src, /Gửi Telegram thất bại:/, 'hiện lỗi gửi Telegram thay vì im lặng');
+  assert.match(src, /im\.onerror = \(\) => \{/, 'lightbox báo khi ảnh không tải được');
+  assert.match(src, /Không tải được ảnh \(file có thể đã bị xóa\)/, 'câu báo rõ nguyên nhân');
+});
+
+test('kéo thả/dán ảnh và chuột phải không phá thao tác đang làm', () => {
+  assert.match(src, /if \(!S\.p \|\| !\$\('#modal'\)\.classList\.contains\('hidden'\)\) return; \/\/ đang mở hộp thoại thì không nhận ảnh/, 'đang mở hộp thoại không nhận ảnh kéo thả');
+  assert.match(src, /const typing = e\.target\?\.closest\?\.\('input, textarea, \[contenteditable="true"\]'\)/, 'đang gõ trong ô chữ thì ưu tiên dán chữ');
+  assert.match(src, /if \(e\.target\.closest\?\.\('input, textarea, \[contenteditable="true"\], img'\)\) return;/, 'ô nhập/ảnh giữ menu chuột phải của trình duyệt');
+  assert.match(src, /const isCb = \(n\) => n\.nodeName === 'INPUT' && n\.type === 'checkbox';/, 'đồng bộ trạng thái tick của checkbox khi vẽ lại danh sách');
+});
+
+test('nghe tiến độ tải bản mới chỉ đăng ký một lần, đóng hộp thoại thì huỷ', () => {
+  assert.match(src, /let offUpdateProgress = null;/, 'giữ hàm huỷ listener của hộp thoại cập nhật');
+  assert.match(src, /if \(offUpdateProgress\) offUpdateProgress\(\);/, 'bấm tải lại không chồng listener cũ');
+  assert.match(src, /if \(offUpdateProgress\) \{ offUpdateProgress\(\); offUpdateProgress = null; \}/, 'đóng hộp thoại thì huỷ listener');
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'app', 'preload.js'), 'utf8');
+  assert.match(preload, /return \(\) => ipcRenderer\.removeListener\('flow:update-progress', handler\);/, 'preload trả hàm huỷ để giao diện gọi');
+});

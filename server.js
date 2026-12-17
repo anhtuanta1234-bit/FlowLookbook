@@ -1081,16 +1081,22 @@ app.post('/api/projects/:id/scenes', async (req, res) => {
     const out = await writeLock.run(() => {
       const p = store.load(req.params.id);
       if (!p) return { code: 404 };
+      // Ảnh cảnh phải là file có thật trong dự án; thiếu/sai tên thì báo lỗi rõ ràng,
+      // không tạo "cảnh ma" trỏ tới file không tồn tại (ảnh vỡ, chạy Flow bằng ảnh rỗng).
+      const file = typeof req.body?.file === 'string' ? req.body.file.trim() : '';
+      if (!file || file !== path.basename(file) || !fs.existsSync(store.assetPath(p.id, file))) {
+        return { code: 400, error: 'Ảnh của cảnh không hợp lệ hoặc không còn tồn tại. Hãy tải lại ảnh và thử lại.' };
+      }
       const maxOrder = p.s3.scenes.reduce((m, s) => Math.max(m, Number.isInteger(s.order) ? s.order : 0), 0);
       const order = Number.isInteger(p.s3.nextOrder) && p.s3.nextOrder > maxOrder ? p.s3.nextOrder : maxOrder + 1;
       p.s3.nextOrder = order + 1;
-      const scene = { id: store.uid(4), order, file: req.body.file, label: `Cảnh ${order}`, runs: [], chosen: null, flowUrl: null };
+      const scene = { id: store.uid(4), order, file, label: `Cảnh ${order}`, runs: [], chosen: null, flowUrl: null };
       p.s3.scenes.push(scene);
       delete p.cleaned;
       pushProject(p);
       return { scene };
     });
-    if (out.code) return res.sendStatus(out.code);
+    if (out.code) return res.status(out.code).json({ error: out.error || 'Không tạo được cảnh.' });
     res.json(out.scene);
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -1100,12 +1106,18 @@ app.patch('/api/projects/:id/scenes/:sid', async (req, res) => {
       const p = store.load(req.params.id);
       const s = p?.s3.scenes.find((x) => x.id === req.params.sid);
       if (!s) return { code: 404 };
-      if (typeof req.body.file === 'string') { s.file = req.body.file; delete p.cleaned; }
+      if (req.body.file !== undefined) {
+        const file = typeof req.body.file === 'string' ? req.body.file.trim() : '';
+        if (!file || file !== path.basename(file) || !fs.existsSync(store.assetPath(p.id, file))) {
+          return { code: 400, error: 'Ảnh của cảnh không hợp lệ hoặc không còn tồn tại.' };
+        }
+        s.file = file; delete p.cleaned;
+      }
       if (typeof req.body.label === 'string') s.label = req.body.label.slice(0, 40);
       pushProject(p);
       return { s };
     });
-    if (out.code) return res.sendStatus(out.code);
+    if (out.code) return res.status(out.code).json({ error: out.error || 'Không lưu được cảnh.' });
     res.json(out.s);
   } catch (e) { res.status(400).json({ error: e.message }); }
 });

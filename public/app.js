@@ -1,6 +1,6 @@
 /* Flow Lookbook — giao diện. JS thuần, không cần build. */
 const $ = (s, r = document) => r.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Dự án cũ có thể còn lưu nhật ký “bấm Ổn”: đổi ngay khi hiển thị, không đợi migrate ở server.
 const logoText = (s) => String(s ?? '').replace(/Ổn/g, 'Chọn');
 // Link manifest cập nhật do server cung cấp (đặt trong server.js, không cần người dùng điền).
@@ -29,7 +29,9 @@ const sortedProjects = () => [...S.projects].sort((a, b) => {
   if (na !== nb) return na - nb;
   return ((a.createdAt || 0) - (b.createdAt || 0)) || projectNameOrder.compare(a.name || '', b.name || '');
 });
-const normName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+// Giống quy tắc safeName ở server: bỏ ký tự cấm trong tên thư mục rồi mới so trùng,
+// để "a/b" và "a b" được coi là cùng một tên ngay trên giao diện.
+const normName = (s) => String(s ?? '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
 const duplicateName = (name, excludeId) => S.projects.some((p) => p.id !== excludeId && normName(p.name) === normName(name));
 // Hết lượt Firefly: bấm “Đổi Gmail” thì nhớ lại để nút chuyển thành “Tiếp tục”.
 const gmailKey = (sid) => `flb:gmail:${S.p?.id}:${sid}`;
@@ -155,7 +157,11 @@ function showCtx(x, y) {
   ctxEl.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 8)) + 'px';
   ctxEl.style.top = Math.max(4, Math.min(y, innerHeight - r.height - 8)) + 'px';
 }
-document.addEventListener('contextmenu', (e) => { e.preventDefault(); showCtx(e.clientX, e.clientY); });
+document.addEventListener('contextmenu', (e) => {
+  // Ô nhập liệu / ảnh giữ menu chuột phải của trình duyệt (Sao chép, Dán, Lưu ảnh…).
+  if (e.target.closest?.('input, textarea, [contenteditable="true"], img')) return;
+  e.preventDefault(); showCtx(e.clientX, e.clientY);
+});
 document.addEventListener('pointerdown', (e) => { if (!ctxEl.contains(e.target)) hideCtx(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideCtx(); });
 window.addEventListener('blur', hideCtx);
@@ -185,6 +191,14 @@ function promptOutputFolder() {
 // (nhiều lượt Flow/Firefly cập nhật liên tục) giao diện vẫn mượt, không nhấp nháy.
 let uiFlushTimer = 0;
 let uiFlushSelected = false;
+// Lỗi khi vẽ lại giao diện trước đây bị nuốt im lặng → khung hình đứng ở dữ liệu cũ mà không ai biết.
+let uiErrorAt = 0;
+function reportUiError(e) {
+  console.error('UI render error', e);
+  if (Date.now() - uiErrorAt < 60000) return; // báo tối đa 1 lần/phút, tránh spam khi SSE dồn dập
+  uiErrorAt = Date.now();
+  toast('Giao diện gặp lỗi khi cập nhật. Nếu thông tin hiển thị sai, bấm chuột phải → “Tải lại giao diện”.', 'err', { duration: 15000 });
+}
 function scheduleProjectUi(selected) {
   if (selected) uiFlushSelected = true;
   if (uiFlushTimer) return;
@@ -192,9 +206,9 @@ function scheduleProjectUi(selected) {
     uiFlushTimer = 0;
     const doSelected = uiFlushSelected;
     uiFlushSelected = false;
-    try { renderSidebar(); } catch (_) {}
+    try { renderSidebar(); } catch (e) { reportUiError(e); }
     if (!doSelected || !S.p) return;
-    try { refresh(); } catch (_) {}
+    try { refresh(); } catch (e) { reportUiError(e); }
     if (S.stage === 4) refreshFlow();
   }, 80);
 }
@@ -216,7 +230,8 @@ function applyProjectDelete(id) {
 
 // ---------- khởi động ----------
 async function init() {
-  S.cfg = await api('GET', '/api/config');
+  // Một lời gọi lỗi lúc khởi động không được làm app trắng/giao diện kẹt: dùng mặc định rồi báo Thử lại.
+  try { S.cfg = await api('GET', '/api/config'); } catch (e) { S.cfg = {}; fail(e); }
   syncLogoToggle();
   startFireflyPreview();
   try {
@@ -242,14 +257,22 @@ async function init() {
       if (errMsg) toast(String(errMsg), 'err', { duration: 15000 });
     } catch (_) {}
   }
-  S.koc = await api('GET', '/api/koc');
-  S.projects = await api('GET', '/api/projects');
+  try { S.koc = await api('GET', '/api/koc'); } catch (_) { S.koc = []; }
+  try { S.projects = await api('GET', '/api/projects'); }
+  catch (e) {
+    S.projects = [];
+    toast('Không tải được danh sách dự án. Kiểm tra kết nối rồi thử lại.', 'err', {
+      duration: 30000,
+      action: { label: 'Thử lại', title: 'Tải lại giao diện', onClick: () => location.reload() },
+    });
+  }
   try { S.projectDeleteApi = (await api('GET', '/api/projects/delete-capabilities')).safeDelete === true; } catch (_) { S.projectDeleteApi = false; }
   // Tự kiểm tra cập nhật khi mở app (chạy ngầm, không chặn giao diện).
   setTimeout(() => { checkUpdate(false).catch(() => {}); }, 1200);
   renderSidebar(); refreshFlow(); setInterval(refreshFlow, 6000);
-  const last = localStorage.getItem('lastProject');
-  if (last && S.projects.find((p) => p.id === last)) await selectProject(last);
+  let last = null;
+  try { last = localStorage.getItem('lastProject'); } catch (_) {}
+  if (last && S.projects.find((p) => p.id === last)) await selectProject(last).catch(() => {});
   const es = new EventSource('/api/events');
   es.onopen = async () => {
     const id = S.id;
@@ -429,25 +452,30 @@ function fireflyDailyNotice() {
 }
 // Bấm “Kết nối Firefly”: mở cửa sổ Firefly, hỏi lại trạng thái, rồi đọc LUÔN trang
 // để biết Gmail này còn lượt hay đã hết — không tốn lượt tạo ảnh, không đợi poll 6 giây.
+let fireflyBusy = false; // bấm "Kết nối Firefly" 2 lần không chạy 2 vòng chờ song song
 async function connectFirefly(kind = 'reveal', checkDaily = true) {
-  if (!checkDaily) S.fireflyQuota = null; // đang đổi Gmail: quên kết quả của mail cũ
-  if (kind === 'open') await api('POST', '/api/firefly/open');
-  else await api('POST', '/api/firefly/reveal');
-  for (let i = 0; i < 12; i++) {
-    await refreshFlow();
-    if (S.flow?.fireflyStatus?.browser && S.flow.fireflyStatus.loggedIn) break;
-    await new Promise((r) => setTimeout(r, 1000));
-  }
-  if (checkDaily) {
-    for (let i = 0; i < 3; i++) {
-      try { S.fireflyQuota = await api('POST', '/api/firefly/check-quota'); } catch (_) { S.fireflyQuota = null; }
-      if (S.fireflyQuota?.checked || !S.flow?.fireflyStatus?.loggedIn) break;
-      await new Promise((r) => setTimeout(r, 1500)); // Firefly vẫn đang tải thì thử lại vài lần
+  if (fireflyBusy) return;
+  fireflyBusy = true;
+  try {
+    if (!checkDaily) S.fireflyQuota = null; // đang đổi Gmail: quên kết quả của mail cũ
+    if (kind === 'open') await api('POST', '/api/firefly/open');
+    else await api('POST', '/api/firefly/reveal');
+    for (let i = 0; i < 12; i++) {
+      await refreshFlow();
+      if (S.flow?.fireflyStatus?.browser && S.flow.fireflyStatus.loggedIn) break;
+      await new Promise((r) => setTimeout(r, 1000));
     }
-    fireflyDailyNotice();
-    if (S.p && S.stage === 4) refresh(); // có banner hết lượt ngay trên Bước 4, không đợi poll
-  }
-  syncFireflyChip();
+    if (checkDaily) {
+      for (let i = 0; i < 3; i++) {
+        try { S.fireflyQuota = await api('POST', '/api/firefly/check-quota'); } catch (_) { S.fireflyQuota = null; }
+        if (S.fireflyQuota?.checked || !S.flow?.fireflyStatus?.loggedIn) break;
+        await new Promise((r) => setTimeout(r, 1500)); // Firefly vẫn đang tải thì thử lại vài lần
+      }
+      fireflyDailyNotice();
+      if (S.p && S.stage === 4) refresh(); // có banner hết lượt ngay trên Bước 4, không đợi poll
+    }
+    syncFireflyChip();
+  } finally { fireflyBusy = false; }
 }
 // Tên trình duyệt đang mở Flow theo lựa chọn trong Cài đặt (không mặc định là Chrome).
 function flowBrowserLabel() {
@@ -493,7 +521,7 @@ $('#newProjectForm').onsubmit = async (e) => {
   e.preventDefault();
   const name = $('#newProjectName').value.trim(); if (!name) return;
   if (duplicateName(name)) { toast(`Tên sản phẩm "${name}" đã tồn tại. Vui lòng đặt tên khác.`, 'err'); return; }
-  try { const p = await api('POST', '/api/projects', { name }); $('#newProjectName').value = ''; S.projects.unshift(p); selectProject(p.id); } catch (er) { fail(er); }
+  try { const p = await api('POST', '/api/projects', { name }); $('#newProjectName').value = ''; S.projects.unshift(p); await selectProject(p.id).catch(fail); } catch (er) { fail(er); }
 };
 
 // ---------- cột trái: danh sách sản phẩm ----------
@@ -596,7 +624,7 @@ async function deleteProjects(ids, all = false) {
   if (removed.size) toast(`Đã xóa ${removed.size} dự án khỏi tool${outputDirsRemoved ? ` và ${outputDirsRemoved} thư mục ảnh trong output` : ''}.`, 'ok');
   else toast('Chưa xóa được dự án nào. Hãy thử lại.', 'err');
   if (currentDeleted) {
-    if (S.projects.length) await selectProject(sortedProjects()[0].id);
+    if (S.projects.length) await selectProject(sortedProjects()[0].id).catch(fail);
     else showWelcome();
   } else renderSidebar();
 }
@@ -658,7 +686,7 @@ $('#projectList').onclick = (e) => {
   if (e.target.closest('.project-select')) return;
   const del = e.target.closest('.project-delete');
   if (del) { e.preventDefault(); e.stopPropagation(); deleteProjects([del.dataset.pid]).catch(fail); return; }
-  const el = e.target.closest('.pitem'); if (el) selectProject(el.dataset.pid);
+  const el = e.target.closest('.pitem'); if (el) selectProject(el.dataset.pid).catch(fail);
 };
 $('#projectList').onchange = (e) => {
   const checkbox = e.target.closest('.project-select');
@@ -675,8 +703,16 @@ document.addEventListener('keydown', (e) => {
   const el = e.target.closest?.('.pitem, .step, [role=button]'); if (!el) return;
   e.preventDefault(); el.click();
 });
+let selectSeq = 0;
 async function selectProject(id) {
-  S.id = id; S.p = await api('GET', `/api/projects/${id}`);
+  // Bấm nhanh 2 dự án: chỉ dự án được chọn SAU CÙNG mới được mở. Nếu không, phản hồi
+  // của lần bấm trước về muộn sẽ ghi đè S.p → thao tác sau đó rơi vào sai dự án.
+  const my = ++selectSeq;
+  const got = await api('GET', `/api/projects/${id}`);
+  if (my !== selectSeq) return;
+  S.id = id; S.p = got;
+  // Dữ liệu tạm của dự án trước không được rò sang dự án mới (ảnh xem trước, trạng thái mở rộng…).
+  S.preview.clear(); S.liveDot.clear(); preparedRetry.clear(); S.dismissed.clear(); S.open.clear();
   const st = S.p.stage || 1;
   S.stage = (!S.cfg?.removeLogoEnabled && st >= 4) ? 3 : st; // tắt Bước 4 thì mở dự án vẫn dừng ở Bước 3
   S.socialTab = !step0Done(S.p); // chưa xong Bước 0 thì mở Bước 0 trước
@@ -690,7 +726,8 @@ async function selectProject(id) {
     videoSessionId: '', video: null, captures: [], videoBusy: false,
   };
   S.lastGo = S.p.autoGo?.at;
-  localStorage.setItem('lastProject', id); renderSidebar(); renderMain();
+  try { localStorage.setItem('lastProject', id); } catch (_) {} // trình duyệt chặn lưu thì vẫn phải vẽ giao diện
+  renderSidebar(); renderMain();
 }
 
 // ---------- khung chính ----------
@@ -708,7 +745,8 @@ function stageDone(n) {
   if (n === 0) return step0Done(p);
   if (n === 1) return !!p.s1.approved;
   if (n === 2) return !!p.s2.approved;
-  if (n === 3) return p.s3.scenes.length > 0 && p.s3.scenes.every((s) => s.chosen);
+  // "Chọn" lỗi (status 'error') không được tính là xong: tránh tích xanh dù chưa có ảnh 2K.
+  if (n === 3) return p.s3.scenes.length > 0 && p.s3.scenes.every((s) => s.chosen && s.chosen.status !== 'error');
   // Bước 4 chỉ xong khi mọi cảnh đã có ảnh sạch (hoặc bạn đã bỏ qua).
   const scenes = p.s3.scenes || [];
   if (!p.cleaned || !scenes.length) return false;
@@ -746,12 +784,19 @@ function flowModelSelectHtml(id) {
 }
 
 function renderMain() {
+  // Bỏ hẹn giờ tự dịch của bước cũ: doTranslate đọc ô #vi lúc chạy, nên sang bước/dự án khác
+  // mà timer còn sống sẽ ghi prompt của bước mới vào prompt của bước cũ.
+  for (const x of Object.values(tr)) {
+    if (!x) continue;
+    if (x.timer) { clearTimeout(x.timer); x.timer = null; }
+    x.seq++;
+  }
   clearSaveTimer(true); // đổi sản phẩm / đổi bước: chốt nội dung đang gõ cho đúng project + đúng key rồi mới vẽ lại
   const p = S.p;
   document.title = `${p.name} — Flow Lookbook`;
   $('#main').innerHTML = `
     <div class="phead">
-      <input class="pname" id="pname" value="${esc(p.name)}" aria-label="Tên sản phẩm" data-tip="Tên hiển thị của sản phẩm. Thư mục lưu ảnh 2K: ${esc(p.outputFolder || p.name)} — đổi tên dự án thì thư mục này cũng đổi theo tên mới.">
+      <input class="pname" id="pname" value="${esc(p.name)}" maxlength="80" aria-label="Tên sản phẩm" data-tip="Tên hiển thị của sản phẩm. Thư mục lưu ảnh 2K: ${esc(p.outputFolder || p.name)} — đổi tên dự án thì thư mục này cũng đổi theo tên mới.">
       <div class="steps" id="steps" role="tablist" aria-label="Các bước"></div>
       <div class="grow"></div>
       <button class="btn sm" data-act="openout" data-tip="Mở thư mục chứa ảnh 2K của sản phẩm này">${I.folder} Mở thư mục kết quả</button>
@@ -1227,16 +1272,17 @@ function saveLater(k) {
 }
 async function doTranslate(k) {
   const vi = $('#vi'), en = $('#en'); if (!vi || !vi.value.trim()) return;
+  const projectId = S.p?.id; // nhớ dự án lúc bắt đầu: dịch xong có thể người dùng đã mở dự án khác
   const t = tr[k]; const my = ++t.seq; const text = vi.value;
   setStat('Đang dịch…', 'warn');
   t.pending = (async () => {
     try {
       const r = await api('POST', '/api/translate', { text });
-      if (my !== t.seq || t.manual || !$('#en')) return;
+      if (my !== t.seq || t.manual || !$('#en') || S.p?.id !== projectId) return;
       en.value = r.en;
       t.enFrom = text; // bản tiếng Anh này đúng là bản dịch của ô tiếng Việt hiện tại
       setStat('Đã dịch · Google Dịch', 'ok');
-      await api('PATCH', `/api/projects/${S.p.id}`, { [k]: { promptVi: text, promptEn: r.en, enFrom: text } });
+      await api('PATCH', `/api/projects/${projectId}`, { [k]: { promptVi: text, promptEn: r.en, enFrom: text } });
     } catch (e) { if (my === t.seq) setStat('Lỗi dịch', 'err'); fail(e); }
   })();
   return t.pending;
@@ -1488,6 +1534,13 @@ function logoResultsHtml(p) {
   const scenes = p.s3.scenes || [];
   const on = !!S.cfg?.removeLogoEnabled;
   let h = `<div class="rhead"><span class="grow"></span><button class="btn sm" data-act="openlogoout" data-tip="Mở thư mục ảnh đã xóa logo (anhdaxoalogo)">${I.folder} Thư mục ảnh đã xóa logo</button></div>`;
+  // Kết quả gửi Telegram: trước đây không hiện ở đâu, người dùng tưởng đã gửi dù thất bại.
+  if (p.telegramSentDay) {
+    const at = p.telegramSentAt ? ` lúc ${new Date(p.telegramSentAt).toLocaleString('vi-VN')}` : '';
+    h += `<div class="banner" style="margin:10px 0;border-radius:8px"><span>Đã gửi toàn bộ ảnh trong <code>anhdaxoalogo</code> lên Telegram ngày <b>${esc(p.telegramSentDay)}</b>${at}.</span></div>`;
+  } else if (p.telegramError) {
+    h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span><b>Gửi Telegram thất bại:</b> ${esc(p.telegramError)} — ảnh vẫn còn trong thư mục <code>anhdaxoalogo</code>, bạn có thể gửi lại bằng tay.</span></div>`;
+  }
   if (!p.cleaned) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 3 chưa dọn xong. Về Bước 3 bấm “Tải hết ảnh về &amp; Dọn dẹp” rồi tool mới bắt đầu Bước 4. <button class="btn sm" data-act="goto" data-stage="3">Về Bước 3</button></div>`;
   if (!on) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 4 đang TẮT. Bấm nút “Xóa logo: Tắt” trên thanh công cụ để bật; không cần vào Cài đặt.</div>`;
   const quotaIndex = scenes.findIndex((s) => s.logoRemoval?.status === 'quota_blocked');
@@ -1587,6 +1640,10 @@ function patchChildren(a, b) {
 function patchNode(parent, x, y) {
   if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) { parent.replaceChild(y, x); return; }
   if (x.nodeType !== 1) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; return; }
+  // Checkbox: trạng thái tick là PROPERTY, không nằm trong attribute → phải đồng bộ riêng,
+  // nếu không ô chọn dự án có thể hiện tick sai sau khi xóa/chọn tất cả.
+  const isCb = (n) => n.nodeName === 'INPUT' && n.type === 'checkbox';
+  if (isCb(x) && isCb(y) && x.checked !== y.checked) x.checked = y.checked;
   if (x.isEqualNode(y)) return;
   for (const at of [...x.attributes]) if (!y.hasAttribute(at.name)) x.removeAttribute(at.name);
   for (const at of [...y.attributes]) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
@@ -1599,7 +1656,20 @@ document.addEventListener('click', async (e) => {
   const b = e.target.closest('[data-act]');
   if (!b) { const z = e.target.closest('[data-zoom]'); if (z) openLightbox(z); return; }
   e.stopPropagation();
+  // Ghi lại đúng những nút mà act() sẽ khoá (nút vừa bấm + cùng loại/cùng cảnh), để cuối cùng
+  // chỉ mở lại chúng — không mở nhầm nút đang bị khoá có chủ đích (ví dụ "Làm lại" của cảnh đã xong).
+  const lockedNow = [];
+  const actName = b.dataset.act;
+  if (REDO_ACTS.includes(actName)) {
+    lockedNow.push(b);
+    if (b.dataset.sid) document.querySelectorAll(`[data-act="${actName}"][data-sid="${b.dataset.sid}"]`).forEach((x) => lockedNow.push(x));
+  }
   try { await act(b); } catch (er) { fail(er); }
+  finally {
+    // Lỗi mạng/dịch prompt hay chạy xong: mở lại nút để bấm tiếp được, không kẹt nút vĩnh viễn.
+    // Server vẫn chặn lượt trùng (409) nên mở lại không tạo thêm lượt.
+    for (const x of lockedNow) x.disabled = false;
+  }
 });
 
 // Sau khi dọn xong Bước 3, server đã mở/mở lại Bước 4: chuyển giao diện theo.
@@ -1615,11 +1685,11 @@ async function showStep4IfReady() {
   return false;
 }
 
+// Các nút chạy/làm lại: khoá ngay khi bấm (kể cả các nút giống hệt trong cùng thẻ) để bấm
+// liên tiếp 2-3 lần chỉ tạo đúng MỘT lượt — server cũng từ chối lượt trùng tương ứng.
+const REDO_ACTS = ['rerun', 'logoretry', 'logoresume', 'logoall', 'retryrun', 'retry2k', 'retryhq', 'run', 'runscene'];
 async function act(b) {
   const p = S.p; const a = b.dataset.act; const g = b.dataset.group; const f = b.dataset.file;
-  // Các nút chạy/làm lại: khoá ngay khi bấm (kể cả các nút giống hệt trong cùng thẻ) để bấm
-  // liên tiếp 2-3 lần chỉ tạo đúng MỘT lượt — server cũng từ chối lượt trùng tương ứng.
-  const REDO_ACTS = ['rerun', 'logoretry', 'logoresume', 'logoall', 'retryrun', 'retry2k', 'retryhq', 'run', 'runscene'];
   if (REDO_ACTS.includes(a)) {
     b.disabled = true;
     if (b.dataset.sid) document.querySelectorAll(`[data-act="${a}"][data-sid="${b.dataset.sid}"]`).forEach((x) => { x.disabled = true; });
@@ -1836,12 +1906,18 @@ document.addEventListener('paste', (e) => {
   if (!S.p || !$('#modal').classList.contains('hidden')) return;
   const files = [...(e.clipboardData?.files || [])].filter(isImg);
   if (!files.length) return; // dán chữ bình thường thì để yên
-  e.preventDefault(); // có ảnh: nhận luôn, kể cả khi con trỏ đang ở ô chữ
+  // Đang gõ trong ô chữ mà clipboard vừa có chữ vừa có ảnh (copy từ web): ưu tiên dán chữ,
+  // không biến nội dung copy thành ảnh dự án ngoài ý muốn.
+  const typing = e.target?.closest?.('input, textarea, [contenteditable="true"]');
+  const hasText = [...(e.clipboardData?.items || [])].some((it) => it.kind === 'string');
+  if (typing && hasText) return;
+  e.preventDefault(); // có ảnh: nhận luôn
   addImages(files, defaultGroup()).catch(fail);
 });
 document.addEventListener('dragover', (e) => { if (S.p && [...(e.dataTransfer?.types || [])].includes('Files')) e.preventDefault(); });
 document.addEventListener('drop', (e) => {
-  if (!S.p) return; const files = [...(e.dataTransfer?.files || [])].filter(isImg); if (!files.length) return;
+  if (!S.p || !$('#modal').classList.contains('hidden')) return; // đang mở hộp thoại thì không nhận ảnh
+  const files = [...(e.dataTransfer?.files || [])].filter(isImg); if (!files.length) return;
   e.preventDefault(); addImages(files, defaultGroup()).catch(fail);
 });
 
@@ -1972,6 +2048,12 @@ function lbShow() {
     im.style.width = LB.nw + 'px'; im.style.height = LB.nh + 'px'; im.style.visibility = '';
     $('#lbDim').textContent = LB.nw + ' × ' + LB.nh + ' px'; lbApply();
   };
+  // File đã bị xóa/đổi tên: báo rõ thay vì khung trống không có cách thoát ngoài Esc.
+  im.onerror = () => {
+    im.style.visibility = 'hidden';
+    const dim = $('#lbDim'); if (dim) dim.textContent = 'Không tải được ảnh (file có thể đã bị xóa)';
+    const z = $('#lbZ'); if (z) z.textContent = '';
+  };
   im.src = LB.list[LB.i];
 }
 function lbApply() {
@@ -2008,9 +2090,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- thư viện KOC ----------
-$('#btnKoc').onclick = () => kocDialog(false);
+$('#btnKoc').onclick = () => kocDialog(false).catch(fail);
 async function kocDialog(selectMode) {
-  S.koc = await api('GET', '/api/koc');
+  try { S.koc = await api('GET', '/api/koc'); } catch (er) { fail(er); return; }
   const cur = S.p?.s2.kocId;
   const m = modal(`<h3>${selectMode ? 'Chọn KOC cho ảnh 1' : 'Thư viện KOC'}</h3>
     <div class="hint">Ảnh mặt KOC dùng xuyên suốt (rõ mặt, nhìn thẳng, đủ sáng). Lưu trên máy bạn.</div>
@@ -2025,7 +2107,18 @@ async function kocDialog(selectMode) {
   });
   m.el.onclick = async (e) => {
     const d = e.target.closest('[data-kdel]');
-    if (d) { e.stopPropagation(); if (!confirm('Xóa KOC này khỏi thư viện?')) return; await api('DELETE', `/api/koc/${encodeURIComponent(d.dataset.kdel)}`).catch(fail); m.close(); return kocDialog(selectMode); }
+    if (d) {
+      e.stopPropagation();
+      // Đang có dự án dùng ảnh KOC này: cảnh báo rõ, tránh xóa xong ảnh "Ảnh 1" bị vỡ ở Bước 2.
+      const id = d.dataset.kdel;
+      const used = (S.projects || []).filter((x) => x.s2?.kocId === id);
+      const extra = used.length
+        ? `\n\nẢnh này đang được ${used.length} dự án dùng (${used.slice(0, 3).map((x) => x.name).join(', ')}${used.length > 3 ? '…' : ''}). Xóa xong các dự án đó sẽ mất ảnh KOC ở Bước 2.`
+        : '';
+      if (!confirm(`Xóa KOC này khỏi thư viện?${extra}`)) return;
+      try { await api('DELETE', `/api/koc/${encodeURIComponent(id)}`); } catch (er) { fail(er); return; }
+      m.close(); return kocDialog(selectMode);
+    }
     const k = e.target.closest('.koc');
     if (k && selectMode && S.p) { await api('PATCH', `/api/projects/${S.p.id}`, { s2: { kocId: k.dataset.koc } }).catch(fail); m.close(); }
   };
@@ -2662,14 +2755,29 @@ async function openFlowSettings() {
     const sel = $('#fmModel');
     const model = sel ? sel.value : flowModelName();
     const models = [...new Set([...flowModelOptions(), model])];
+    // Ô số trống/chữ sẽ thành NaN → server bỏ qua âm thầm nhưng vẫn báo "đã lưu". Chặn ngay tại đây.
+    const numField = (id, min, max, label) => {
+      const raw = String($('#' + id)?.value ?? '').trim();
+      const n = Number(raw);
+      if (!raw || !Number.isFinite(n) || n < min || n > max) {
+        throw new Error(`${label} phải là số từ ${min} đến ${max}.`);
+      }
+      return Math.round(n);
+    };
+    let maxParallelRuns, concurrent2k, maxChromeTabs;
+    try {
+      maxParallelRuns = numField('fmPar', 1, 8, 'Số lượt Flow chạy cùng lúc');
+      concurrent2k = numField('fm2k', 1, 16, 'Số ảnh 2K tải cùng lúc');
+      maxChromeTabs = numField('fmTabs', 4, 32, 'Giới hạn tab đang mở');
+    } catch (er) { toast(er.message, 'err'); return; }
     try {
       await api('POST', '/api/config', {
         flowModel: model,
         flowModels: models,
-        maxParallelRuns: +$('#fmPar').value,
-        concurrent2k: +$('#fm2k').value,
+        maxParallelRuns,
+        concurrent2k,
         fastMode: $('#fmFast').checked,
-        maxChromeTabs: +$('#fmTabs').value,
+        maxChromeTabs,
         hqIntermediate: $('#fmHq').checked,
         autoCleanOldInstallers: $('#fmAutoClean').checked,
       });
@@ -2694,11 +2802,17 @@ function settingsHasUnsavedChanges() {
   const fixed = !!c.fixedOutputRoot;
   if (!fixed && String(val('cOut', c.outputRoot ?? '')) !== String(c.outputRoot ?? '')) return true;
   if (String(val('cChrome', c.chromePath ?? '')) !== String(c.chromePath ?? '')) return true;
+  // Các ô Telegram / công tắc cũng là thay đổi thật: đóng mà không lưu thì phải hỏi.
+  if (String(val('cTgToken', c.telegramBotToken ?? '')) !== String(c.telegramBotToken ?? '')) return true;
+  if (String(val('cTgChatId', c.telegramChatId ?? '')) !== String(c.telegramChatId ?? '')) return true;
+  if (!!val('cTgAuto', c.telegramAutoSend !== false) !== (c.telegramAutoSend !== false)) return true;
+  if (!!val('cTgAutoDelete', c.autoDeleteSentProjects !== false) !== (c.autoDeleteSentProjects !== false)) return true;
   return false;
 }
 
 $('#btnSettings').onclick = async () => {
-  S.cfg = await api('GET', '/api/config');
+  // Máy chủ đang khởi động lại / lỗi mạng: báo rõ, không im lặng làm nút như "không có tác dụng".
+  try { S.cfg = await api('GET', '/api/config'); } catch (er) { fail(er); return; }
   try { const v = await api('GET', '/api/version'); if (v.version) { const el = $('#appVer'); if (el) el.textContent = 'v' + v.version; } } catch (_) {} const c = S.cfg;
   const fixed = !!c.fixedOutputRoot;
   const browserList = Array.isArray(c.flowBrowsers) && c.flowBrowsers.length ? c.flowBrowsers : [
@@ -2753,7 +2867,14 @@ $('#btnSettings').onclick = async () => {
       <div class="hint">Tool điều khiển Flow bằng cửa sổ <b>${esc(flowBrowserLabel())}</b> riêng (theo lựa chọn ở mục Trình duyệt mở Flow phía trên). Bình thường bạn <b>để trống</b> — ô đường dẫn này chỉ áp cho Google Chrome khi Chrome cài ở chỗ không mặc định${(c.flowBrowser || 'chrome') === 'chrome' ? '' : '; trình duyệt đang chọn không phải Chrome nên ô này tạm khoá'}.</div>
     </details>
     <div class="foot"><button class="btn" id="sCancel">Đóng</button><button class="btn primary" id="sOk">Lưu</button></div>`, true);
-  $('#sCancel').onclick = m.close;
+  // Đóng Cài đặt khi còn ô sửa tay chưa Lưu: hỏi trước, tránh mất Token/Chat ID vừa dán.
+  const closeSettings = () => {
+    if (settingsHasUnsavedChanges() && !confirm('Có thay đổi trong Cài đặt chưa được lưu. Đóng mà không lưu?')) return;
+    m.close();
+  };
+  $('#sCancel').onclick = closeSettings;
+  m.el.onmousedown = (e) => { if (e.target === m.el) closeSettings(); };
+  activeModalClose = closeSettings; // phím Esc cũng hỏi như bấm Đóng
   // Đổi thư mục: mở hộp chọn của Windows (chỉ có khi chạy trong app); bản web thì gõ/dán đường dẫn.
   // Máy có đường dẫn cố định thì ẩn hẳn 2 nút này.
   if (!fixed) {
@@ -2918,7 +3039,8 @@ function showUpdateDialog(info) {
   S.updateDialogOpen = true;
   let busy = false;
   let countingDown = false;
-  const close = () => { if (busy) return; S.updateDialogOpen = false; activeModalClose = null; m.close(); };
+  let offUpdateProgress = null;
+  const close = () => { if (busy) return; S.updateDialogOpen = false; activeModalClose = null; if (offUpdateProgress) { offUpdateProgress(); offUpdateProgress = null; } m.close(); };
   activeModalClose = close; // Esc phải gọi close() này (chặn lúc busy + xóa cờ), không chỉ ẩn div
   $('#uClose').onclick = close;
   m.el.onmousedown = (e) => { if (e.target === m.el) close(); };
@@ -2938,9 +3060,10 @@ function showUpdateDialog(info) {
         S.updateDialogOpen = false; activeModalClose = null; m.close();
         return;
       }
-      window.flowBridge.onUpdateProgress((pct) => {
+      if (offUpdateProgress) offUpdateProgress(); // bấm lại sau lỗi không chồng listener cũ
+      offUpdateProgress = window.flowBridge.onUpdateProgress((pct) => {
         btn.textContent = pct >= 0 ? `Đang tải… ${pct}%` : 'Đang tải…';
-      });
+      }) || null;
       // Không timeout ở đây. Electron trả lỗi thật thì Promise reject → catch bên dưới hiện toast.
       const file = await window.flowBridge.downloadUpdate(info.url);
       btn.textContent = 'Đang cập nhật…';

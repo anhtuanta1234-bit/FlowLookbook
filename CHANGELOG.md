@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## v1.11.8 - 2026-12-17
+- Sửa lỗi dự án đang ở Bước 4 bị đẩy về Bước 1 sau khi mở lại app: giờ giữ đúng bước và đúng ảnh đang làm.
+- Sửa lỗi tạo cảnh Bước 3 với ảnh không tồn tại: tool báo lỗi rõ và không tạo cảnh trỏ tới file rỗng (ảnh vỡ khi chạy Flow).
+- Sửa lỗi nút “Chạy” bị khoá vĩnh viễn khi dịch prompt hoặc gọi server thất bại; nút tự mở lại sau khi chạy xong để bấm tiếp.
+- Đổi bước/đổi dự án không còn ghi nhầm prompt đang dịch vào bước cũ, và bấm nhanh hai dự án không ghi thao tác vào sai dự án.
+- Cài đặt: đóng khi còn thay đổi chưa Lưu thì hỏi xác nhận (kể cả Token/Chat ID Telegram); máy chủ lỗi thì báo rõ thay vì nút “không có tác dụng”.
+- Cài đặt Flow: ô số trống hoặc sai (số lượt chạy cùng lúc, số ảnh 2K, giới hạn tab) bị chặn kèm câu giải thích, không còn báo “đã lưu” mà không áp dụng.
+- Thư viện KOC: trước khi xóa ảnh đang được dự án dùng, tool cảnh báo rõ tên các dự án sẽ mất ảnh KOC ở Bước 2.
+- Bước 4: hiện trạng thái gửi Telegram (đã gửi lúc nào / lỗi gửi) để không tưởng đã gửi khi thất bại.
+- Xem ảnh phóng to: báo “không tải được ảnh” khi file đã bị xóa thay vì khung trống.
+- Chuột phải trong ô nhập liệu giữ menu Sao chép/Dán của trình duyệt; dán nội dung có chữ trong ô chữ ưu tiên dán chữ; kéo thả ảnh khi đang mở hộp thoại không thêm nhầm vào dự án.
+- Tên dự án giới hạn 80 ký tự và chặn trùng tên theo đúng quy tắc của máy chủ (kể cả ký tự cấm trong tên thư mục).
+- Bước 3 không còn tích xanh khi ảnh đã chọn bị lỗi lưu 2K.
+- Khởi động: nếu không tải được danh sách dự án, tool báo lỗi kèm nút “Thử lại” thay vì giao diện trắng; lỗi khi vẽ lại giao diện được báo thay vì im lặng.
+- Bấm “Kết nối Firefly” liên tiếp không còn chạy hai vòng chờ song song.
+- Hộp thoại cập nhật: tải lại sau lỗi không chồng thêm listener tiến độ; đóng hộp thoại là nghe tiến độ được dọn sạch.
+
 ## v1.11.7 - 2026-12-17
 - Sửa lỗi “locator.waitFor: Timeout 30000ms exceeded … Hình ảnh” khi tải ảnh tham chiếu lên Flow: tool luôn mở hộp chọn sạch (dấu + là nút bật/tắt, hộp chọn còn mở thì bấm + sẽ đóng nó), tự điền lại tên khi Flow xoá ô tìm kiếm, và đóng/mở lại hộp chọn tìm lại một lần trước khi báo lỗi.
 - Lỗi tải ảnh lên Flow giờ báo bằng tiếng Việt kèm tên tệp thật thay vì lỗi Playwright thô, và không đóng hộp chọn khi ảnh còn đang tải (tránh huỷ lượt tải).
