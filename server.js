@@ -830,6 +830,7 @@ app.post('/api/projects', async (req, res) => {
       const raw = String(req.body?.name ?? '').trim();
       if (!raw) throw new Error('Vui lòng nhập tên sản phẩm.');
       if (store.nameExists(raw)) throw new Error(`Tên sản phẩm "${store.safeName(raw)}" đã tồn tại. Vui lòng đặt tên khác.`);
+      if (store.sentProjectNameToday(raw)) throw new Error(`Hôm nay đã có dự án "${store.safeName(raw)}" gửi qua Telegram rồi. Hãy đặt tên dự án tiếp theo (ví dụ "dự án 2") để tránh nhầm lẫn.`);
       const created = store.createProject(raw);
       try { store.outputDirFor(created); } catch (_) {}
       return created;
@@ -995,6 +996,7 @@ app.patch('/api/projects/:id', async (req, res) => {
         if (!raw) return { code: 400, error: 'Vui lòng nhập tên sản phẩm.' };
         if (store.nameExists(raw, p.id)) return { code: 400, error: `Tên sản phẩm "${store.safeName(raw)}" đã tồn tại. Vui lòng đặt tên khác.` };
         const newName = store.safeName(raw);
+        if (newName !== p.name && store.sentProjectNameToday(raw)) return { code: 400, error: `Hôm nay đã có dự án "${newName}" gửi qua Telegram rồi. Hãy đặt tên dự án tiếp theo (ví dụ "dự án 2") để tránh nhầm lẫn.` };
         if (newName !== p.name) {
           if (store.hasActiveWork(p)) return { code: 400, error: 'Dự án đang có lượt chạy. Đợi chạy xong rồi đổi tên để thư mục ảnh được chuyển theo tên mới.' };
           let moved;
@@ -2107,13 +2109,18 @@ function maybeAutoSendTelegram(projectId) {
   }));
 }
 // Chạy một lượt gửi trong hàng đợi toàn cục; ghi mốc đã gửi trong ngày khi thành công hết.
+// Gửi xong TOÀN BỘ ảnh (Telegram đã nhận đủ) là xóa luôn dự án + thư mục output trong ngày.
 async function runTelegramJob(projectId, label, job) {
   telegramSending.add(projectId);
+  let sent = 0;
   try {
-    const sent = await job();
-    const today = await markTelegramSent(projectId);
-    appendLog(`telegram: đã gửi xong ${label} của dự án (mốc ${today}).`);
-    return { sent };
+    sent = await job();
+    if (sent > 0) {
+      const fresh = store.load(projectId);
+      if (fresh) store.markSentProjectName(fresh.name);
+      const today = await markTelegramSent(projectId);
+      appendLog(`telegram: đã gửi xong ${label} của dự án (mốc ${today}).`);
+    }
   } catch (e) {
     await recordTelegramError(projectId, e).catch(() => {});
     appendLog(`telegram: gửi ${label} lỗi: ${e.message}`);
@@ -2121,12 +2128,48 @@ async function runTelegramJob(projectId, label, job) {
   } finally {
     telegramSending.delete(projectId);
   }
+  if (sent > 0) {
+    await deleteSentProjectNow(projectId).catch((e) => appendLog(`tự xóa sau khi gửi lỗi: ${e.message}`));
+  }
+  return { sent };
 }
 
-// ---------- Sang ngày mới: tự xóa dự án + thư mục output đã gửi Telegram hôm trước ----------
-// Ví dụ dự án xong và gửi Telegram ngày 6/12 → sang 7/12 tự xóa khỏi tool và xóa
-// output/<dự án>. Chỉ đụng dự án ĐÃ gửi Telegram, đã xong Bước 4 và không còn việc đang chạy.
+// ---------- Đã gửi Telegram xong: xóa dự án + thư mục output ngay trong ngày ----------
+// Chỉ dự án ĐÃ gửi Telegram thành công mới bị xóa; dự án chưa gửi luôn được giữ.
 const autoDeleteInFlight = new Set();
+async function deleteSentProject(p) {
+  autoDeleteInFlight.add(p.id);
+  try {
+    // Đã gửi xong nghĩa là không còn việc chạy; đóng tab để nhả file rồi xóa thư mục.
+    pendingProjectBroadcasts.delete(p.id);
+    await Promise.allSettled([flow.closeProjectTabs(p.id), firefly.closeProjectTabs(p.id)]);
+    const outDir = await removeProjectOutputWithRetry(p);
+    const left = projectOutputDir(p);
+    if (left && fs.existsSync(left)) throw new Error(`thư mục output còn bận: ${left}`);
+    await writeLock.run(() => {
+      cancelProjectWork(p.id);
+      pendingProjectBroadcasts.delete(p.id);
+      store.remove(p.id);
+    });
+    broadcast('project-delete', { id: p.id, name: p.name });
+    appendLog(`tự xóa: dự án "${p.name}" đã gửi Telegram ${p.telegramSentDay}${outDir ? ` — đã xóa thư mục output "${path.basename(outDir)}"` : ' — thư mục output đã trống/không còn'}.`);
+    return true;
+  } catch (e) {
+    appendLog(`tự xóa dự án "${p.name}" lỗi: ${e.message}`);
+    return false;
+  } finally {
+    autoDeleteInFlight.delete(p.id);
+  }
+}
+// Xóa ngay một dự án vừa gửi Telegram xong (cùng ngày).
+async function deleteSentProjectNow(projectId) {
+  if (cfg.get().autoDeleteSentProjects === false) return false;
+  const p = store.load(projectId);
+  if (!p || !p.telegramSentDay || autoDeleteInFlight.has(projectId)) return false;
+  if (telegramSending.has(projectId) || !allLogoRemovalDone(p) || projectHasActiveWork(p)) return false;
+  return deleteSentProject(p);
+}
+// Quét định kỳ: dọn nốt dự án đã gửi mà lần xóa ngay bị kẹt file (thử lại trong cùng ngày).
 async function autoDeleteSentProjects() {
   const c = cfg.get();
   if (c.autoDeleteSentProjects === false) return;
@@ -2134,7 +2177,7 @@ async function autoDeleteSentProjects() {
   let candidates;
   try {
     candidates = store.list().filter((p) => !!p.telegramSentDay
-      && p.telegramSentDay < today
+      && p.telegramSentDay <= today
       && !telegramSending.has(p.id)
       && !autoDeleteInFlight.has(p.id)
       && allLogoRemovalDone(p)
@@ -2143,32 +2186,10 @@ async function autoDeleteSentProjects() {
     appendLog('tự xóa dự án đã gửi lỗi khi đọc danh sách: ' + e.message);
     return;
   }
-  for (const p of candidates) {
-    autoDeleteInFlight.add(p.id);
-    try {
-      // Không còn việc đang chạy (đã lọc ở trên) nên chỉ cần đóng tab để nhả file,
-      // chưa đánh dấu hủy dự án — nếu xóa thư mục còn bận thì lần sau thử lại, dự án vẫn dùng được.
-      pendingProjectBroadcasts.delete(p.id);
-      await Promise.allSettled([flow.closeProjectTabs(p.id), firefly.closeProjectTabs(p.id)]);
-      const outDir = await removeProjectOutputWithRetry(p);
-      const left = projectOutputDir(p);
-      if (left && fs.existsSync(left)) throw new Error(`thư mục output còn bận: ${left}`);
-      await writeLock.run(() => {
-        cancelProjectWork(p.id);
-        pendingProjectBroadcasts.delete(p.id);
-        store.remove(p.id);
-      });
-      broadcast('project-delete', { id: p.id, name: p.name });
-      autoDeleteInFlight.delete(p.id);
-      appendLog(`tự xóa: dự án "${p.name}" (đã gửi Telegram ${p.telegramSentDay})${outDir ? ` — đã xóa thư mục output "${path.basename(outDir)}"` : ' — thư mục output đã trống/không còn'}.`);
-    } catch (e) {
-      autoDeleteInFlight.delete(p.id);
-      appendLog(`tự xóa dự án "${p.name}" lỗi: ${e.message}`);
-    }
-  }
+  for (const p of candidates) await deleteSentProject(p);
 }
 function startAutoDeleteSentProjects() {
-  // Chờ app ổn định rồi kiểm tra (mở app sau nửa đêm là dọn ngay dự án của hôm trước).
+  // Chờ app ổn định rồi kiểm tra (mở lại app vẫn dọn nốt dự án đã gửi còn sót).
   const first = setTimeout(() => { autoDeleteSentProjects().catch(() => {}); }, 5000);
   first.unref?.();
   const timer = setInterval(() => { autoDeleteSentProjects().catch(() => {}); }, 60 * 1000);
@@ -3341,7 +3362,7 @@ function recoverInterruptedRuns() {
   }
 }
 recoverInterruptedRuns();
-// Sang ngày mới: tự xóa dự án + thư mục output của dự án đã gửi Telegram ngày hôm trước.
+// Dọn dự án đã gửi Telegram xong (xóa ngay sau khi gửi; quét định kỳ để dọn nốt nếu kẹt file).
 startAutoDeleteSentProjects();
 // Dọn backup cũ hơn 2 ngày khi khởi động.
 try {

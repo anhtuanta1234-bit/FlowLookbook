@@ -614,14 +614,15 @@ test('Bước 0: đang chọn ảnh thì Đưa sang Bước 3 chỉ thêm vào �
   assert.match(src, /s3ex: 'ảnh phụ kiện Bước 3'/, 'nhãn bước đích rõ ràng');
 });
 
-test('giao diện nhận dự án bị tự xóa khi sang ngày mới và không vẽ lại liên tục', () => {
+test('giao diện nhận dự án bị tự xóa sau khi gửi Telegram xong và không vẽ lại liên tục', () => {
   assert.match(src, /msg\.type === 'project-delete'/, 'nghe sự kiện server tự xóa dự án');
   assert.match(src, /function applyProjectDelete\(id\)/, 'bỏ dự án khỏi danh sách và chuyển sang dự án khác');
   assert.match(src, /S\.projects = S\.projects\.filter\(\(p\) => p\.id !== id\)/, 'xóa đúng dự án khỏi sidebar');
   assert.match(src, /function scheduleProjectUi\(selected\)/, 'gộp nhiều sự kiện SSE vào một lần vẽ');
   assert.match(src, /if \(S\.stage === 4\) refreshFlow\(\)/, 'Bước 4 vẫn cập nhật lượt Firefly');
   assert.ok(!/es\.onmessage = \(e\) => \{\s*const \{ type, data \} = JSON\.parse/.test(src), 'không còn vẽ ngay mỗi sự kiện');
-  assert.match(src, /id="cTgAutoDelete"/, 'Cài đặt có công tắc tự xóa dự án đã gửi khi sang ngày mới');
+  assert.match(src, /id="cTgAutoDelete"/, 'Cài đặt có công tắc tự xóa dự án sau khi gửi Telegram');
+  assert.match(src, /Tự xóa dự án ngay sau khi gửi Telegram xong/, 'nhãn công tắc nói rõ xóa ngay trong ngày');
   assert.match(src, /autoDeleteSentProjects: \$\('#cTgAutoDelete'\)\.checked/, 'lưu công tắc vào cấu hình');
 });
 

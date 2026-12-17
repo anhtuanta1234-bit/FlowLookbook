@@ -41,6 +41,15 @@ test('máy cài mới có ô prompt trống; prompt riêng nằm ở data/templa
   for (const step of Object.keys(all)) assert.equal(all[step].vi, '', `${step}.vi phải trống`);
 });
 
+test('tên dự án đã gửi Telegram trong ngày được lưu riêng và chặn tạo lại', () => {
+  store.markSentProjectName('dự án 1');
+  store.markSentProjectName('Dự án 1'); // gọi lại không tạo bản trùng
+  assert.equal(store.sentProjectNameToday('dự án 1'), true, 'nhớ tên đã gửi hôm nay dù dự án đã bị xóa');
+  assert.equal(store.sentProjectNameToday('DỰ ÁN 1'), true, 'so tên không phân biệt hoa/thường');
+  assert.equal(store.sentProjectNameToday('dự án 2'), false, 'tên khác vẫn tạo được');
+  assert.deepEqual(store.sentProjectsToday(), ['dự án 1'], 'chỉ lưu một lần cho mỗi tên');
+});
+
 test('dự án cũ còn nhật ký “Bạn đã bấm Ổn” tự đổi thành Chọn khi đọc project', () => {
   const p = {
     s3: {

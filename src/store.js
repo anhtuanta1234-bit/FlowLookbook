@@ -160,6 +160,35 @@ function nameExists(name, excludeId) {
   return list().some((p) => p.id !== excludeId && safeName(p.name).toLowerCase() === key);
 }
 
+// ---------- Tên dự án đã gửi Telegram trong ngày ----------
+// Dự án gửi Telegram xong sẽ bị xóa ngay, nên phải lưu riêng tên đã dùng trong ngày:
+// hôm nay đã gửi “dự án 1” thì không cho tạo lại “dự án 1” nữa (tránh nhầm lẫn).
+const sentProjectsFile = () => path.join(cfg.dataDir, 'sent-projects.json');
+function sentProjectsToday() {
+  try {
+    const hist = JSON.parse(fs.readFileSync(sentProjectsFile(), 'utf8'));
+    const list = hist && typeof hist === 'object' && Array.isArray(hist[cfg.todayKey()]) ? hist[cfg.todayKey()] : [];
+    return list.map((n) => safeName(n)).filter(Boolean);
+  } catch (_) { return []; }
+}
+function sentProjectNameToday(name) {
+  const key = safeName(name).toLowerCase();
+  return sentProjectsToday().some((n) => safeName(n).toLowerCase() === key);
+}
+function markSentProjectName(name) {
+  const clean = safeName(name);
+  if (!clean) return;
+  const key = clean.toLowerCase();
+  const today = cfg.todayKey();
+  const names = sentProjectsToday();
+  if (!names.some((n) => n.toLowerCase() === key)) names.push(clean);
+  // Chỉ giữ tên của hôm nay; sang ngày mới thì danh sách tự làm lại từ đầu.
+  try {
+    fs.mkdirSync(cfg.dataDir, { recursive: true });
+    fs.writeFileSync(sentProjectsFile(), JSON.stringify({ [today]: names }));
+  } catch (_) {}
+}
+
 function createProject(name) {
   const id = uid(5);
   const t = templates();
@@ -432,7 +461,7 @@ function outputDirFor(proj) {
 
 module.exports = {
   uid, safeName, templates, saveTemplates,
-  createProject, nameExists, save, load, list, remove, assetPath, saveAsset, migrateProjects,
+  createProject, nameExists, sentProjectNameToday, markSentProjectName, sentProjectsToday, save, load, list, remove, assetPath, saveAsset, migrateProjects,
   listKoc, saveKoc, kocPath, removeKoc, outputDirFor, pdir,
   outputFolderFor, allocateOutputFolder, planRenamedFolder, moveProjectOutputFolder, hasActiveWork, hasFlowWork, sceneOrder, normalizeProject, isValidProjectId, cleanOldLogoWordingIn,
   flushAll,

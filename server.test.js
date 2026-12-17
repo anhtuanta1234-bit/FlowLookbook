@@ -340,28 +340,46 @@ test('nút Tiếp tục chạy Bước 4: chỉ đưa ảnh đã dừng về hà
   assert.ok(!/quota_blocked|waiting_ok/.test(resume), 'không đụng ảnh hết lượt hoặc đang chờ Chọn');
 });
 
-test('Telegram Bước 4: tự gửi khi xong hết theo hàng đợi toàn cục, giữ thư mục tới khi sang ngày mới', () => {
-  const tg = slice('function maybeAutoSendTelegram(', 'async function autoDeleteSentProjects()');
+test('Telegram Bước 4: gửi xong toàn bộ ảnh là xóa dự án + thư mục ngay trong ngày', () => {
+  const tg = slice('function maybeAutoSendTelegram(', '// ---------- Đã gửi Telegram xong');
   assert.match(tg, /telegram\.sendProjectImages\(\{/, 'gửi cả thư mục trong một lượt');
   assert.match(tg, /files,/, 'truyền đủ danh sách ảnh (album), không gửi lẻ');
-  assert.ok(!/fs\.rmSync\(dir,/.test(tg), 'không xóa thư mục ảnh ngay sau khi gửi');
-  assert.match(src, /latest\.telegramSentDay = today/, 'ghi mốc ngày đã gửi để sang ngày mới tự xóa');
+  assert.ok(!/fs\.rmSync\(dir,/.test(tg), 'không xóa thư mục trước khi Telegram nhận đủ ảnh');
+  const run = slice('async function runTelegramJob(', '// ---------- Đã gửi Telegram xong');
+  assert.match(run, /store\.markSentProjectName\(fresh\.name\)/, 'lưu tên dự án đã gửi trong ngày trước khi xóa');
+  assert.match(run, /deleteSentProjectNow\(projectId\)/, 'gửi xong là xóa dự án ngay trong ngày');
+  assert.match(src, /latest\.telegramSentDay = today/, 'ghi mốc ngày đã gửi');
   assert.match(src, /telegramSending\.add\(projectId\)/, 'chặn gửi trùng khi nhiều cảnh xong cùng lúc');
   assert.match(tg, /enqueueTelegramSend/, 'mọi dự án xếp hàng gửi lần lượt, không gửi song song');
   assert.ok(!/make-ig|_anhig|_anhtik/.test(src), 'không còn phần làm ảnh IG');
 });
 
-test('sang ngày mới tự xóa dự án + thư mục output của dự án đã gửi Telegram hôm trước', () => {
-  const block = slice('async function autoDeleteSentProjects()', 'function startAutoDeleteSentProjects');
-  assert.match(block, /p\.telegramSentDay < today/, 'chỉ xóa dự án đã gửi từ ngày trước');
-  assert.match(block, /allLogoRemovalDone\(p\)/, 'chỉ xóa dự án đã xong Bước 4');
-  assert.match(block, /!projectHasActiveWork\(p\)/, 'không xóa dự án còn việc đang chạy');
-  assert.match(block, /flow\.closeProjectTabs\(p\.id\), firefly\.closeProjectTabs\(p\.id\)/, 'đóng tab trước khi xóa thư mục');
-  assert.match(block, /removeProjectOutputWithRetry\(p\)/, 'xóa cả thư mục output của dự án');
-  assert.match(block, /if \(left && fs\.existsSync\(left\)\) throw/, 'thư mục còn bận thì để lần sau thử lại, không mất dự án');
-  assert.match(block, /store\.remove\(p\.id\)/, 'xóa dự án khỏi tool');
-  assert.match(block, /broadcast\('project-delete'/, 'báo giao diện bỏ dự án vừa xóa');
-  assert.match(src, /startAutoDeleteSentProjects\(\);/, 'chạy kiểm tra lúc khởi động và định kỳ');
+test('chỉ dự án đã gửi Telegram mới bị xóa, dự án chưa gửi luôn được giữ', () => {
+  const now = slice('async function deleteSentProjectNow(', '// Quét định kỳ');
+  assert.match(now, /if \(!p \|\| !p\.telegramSentDay \|\| autoDeleteInFlight\.has\(projectId\)\) return false/, 'chưa gửi Telegram thì không xóa');
+  assert.match(now, /!allLogoRemovalDone\(p\)/, 'chỉ xóa khi đã xong Bước 4');
+  assert.match(now, /projectHasActiveWork\(p\)/, 'không xóa khi còn việc đang chạy');
+  const sweep = slice('async function autoDeleteSentProjects()', 'function startAutoDeleteSentProjects');
+  assert.match(sweep, /!!p\.telegramSentDay/, 'quét định kỳ cũng chỉ đụng dự án đã gửi');
+  assert.match(sweep, /p\.telegramSentDay <= today/, 'dọn nốt dự án gửi hôm nay nếu lần xóa ngay bị kẹt file');
+});
+
+test('đã gửi Telegram xong thì xóa dự án + thư mục output ngay, không đợi sang ngày mới', () => {
+  const del = slice('async function deleteSentProject(p)', 'async function deleteSentProjectNow');
+  assert.match(del, /flow\.closeProjectTabs\(p\.id\), firefly\.closeProjectTabs\(p\.id\)/, 'đóng tab trước khi xóa thư mục');
+  assert.match(del, /removeProjectOutputWithRetry\(p\)/, 'xóa cả thư mục output của dự án');
+  assert.match(del, /if \(left && fs\.existsSync\(left\)\) throw/, 'thư mục còn bận thì để lần sau thử lại, không mất dự án');
+  assert.match(del, /store\.remove\(p\.id\)/, 'xóa dự án khỏi tool');
+  assert.match(del, /broadcast\('project-delete'/, 'báo giao diện bỏ dự án vừa xóa');
+  assert.match(src, /startAutoDeleteSentProjects\(\);/, 'vẫn quét định kỳ để dọn nốt dự án gửi còn sót');
+});
+
+test('không cho tạo lại tên dự án đã gửi Telegram trong ngày', () => {
+  const create = slice("app.post('/api/projects'", '// Thư mục kết quả');
+  assert.match(create, /store\.sentProjectNameToday\(raw\)/, 'chặn tạo mới trùng tên đã gửi hôm nay');
+  assert.match(create, /gửi qua Telegram rồi/, 'báo rõ đã có dự án gửi Telegram hôm nay');
+  const patch = slice("app.patch('/api/projects/:id'", "app.post('/api/projects/:id/scenes'");
+  assert.match(patch, /store\.sentProjectNameToday\(raw\)/, 'đổi tên cũng không được trùng tên đã gửi hôm nay');
 });
 
 test('đổi sang ngày mới không xóa dự án đã gửi nếu người dùng tắt tự xóa', () => {

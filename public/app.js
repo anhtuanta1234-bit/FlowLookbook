@@ -198,7 +198,7 @@ function scheduleProjectUi(selected) {
     if (S.stage === 4) refreshFlow();
   }, 80);
 }
-// Server tự xóa dự án đã gửi Telegram khi sang ngày mới → bỏ khỏi giao diện ngay.
+// Server tự xóa dự án ngay sau khi gửi Telegram xong → bỏ khỏi giao diện ngay.
 function applyProjectDelete(id) {
   const gone = S.projects.find((p) => p.id === id);
   S.projects = S.projects.filter((p) => p.id !== id);
@@ -210,7 +210,7 @@ function applyProjectDelete(id) {
     else showWelcome();
   }
   renderSidebar();
-  if (gone) toast(`Dự án "${gone.name}" đã được tự xóa khi sang ngày mới.`, '', { duration: 12000 });
+  if (gone) toast(`Dự án "${gone.name}" đã được tự xóa vì đã gửi Telegram xong.`, '', { duration: 12000 });
   return switching;
 }
 
@@ -2745,7 +2745,7 @@ $('#btnSettings').onclick = async () => {
       <label class="lbl" for="cTgChatId">Chat ID</label>
       <input id="cTgChatId" style="width:100%" value="${esc(c.telegramChatId || '')}" spellcheck="false" autocomplete="off" placeholder="Ví dụ 123456789 hoặc -1001234567890">
       <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAuto" type="checkbox" ${c.telegramAutoSend !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự gửi khi dự án xong</b>: chọn ảnh cuối cùng là gửi <b>toàn bộ ảnh trong <code>anhdaxoalogo</code></b> lên Telegram theo album 10 ảnh (tệp giữ nguyên 2K) với chú thích <code>dự án &lt;số&gt; - ngày/tháng/năm</code>. Mỗi dự án chỉ gửi 1 lần/ngày, các dự án xếp hàng gửi lần lượt.</span></label>
-      <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAutoDelete" type="checkbox" ${c.autoDeleteSentProjects !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Sang ngày mới tự xóa dự án đã gửi</b>: ví dụ dự án gửi xong ngày 6/12 thì sang 7/12 tool tự xóa dự án khỏi tool và xóa thư mục ảnh trong <code>output</code>. Chỉ áp dụng cho dự án đã gửi Telegram và đã xong Bước 4.</span></label>
+      <label class="lbl" style="display:flex;gap:8px;align-items:flex-start;font-weight:500;margin-top:8px"><input id="cTgAutoDelete" type="checkbox" ${c.autoDeleteSentProjects !== false ? 'checked' : ''} style="margin-top:3px"><span><b>Tự xóa dự án ngay sau khi gửi Telegram xong</b>: gửi đủ toàn bộ ảnh lên Telegram là tool xóa luôn dự án khỏi tool và xóa thư mục ảnh trong <code>output</code> trong cùng ngày. Dự án <b>chưa gửi Telegram thì không bị xóa</b>. Tên dự án đã gửi trong ngày được giữ lại để không tạo trùng (ví dụ đã gửi “dự án 1” thì hôm nay không tạo lại “dự án 1”).</span></label>
       <div class="hint" style="margin-top:6px">Để trống Bot Token/Chat ID nếu chưa muốn gửi. Ảnh gửi dạng Document nên không bị Telegram nén; mỗi album tối đa 10 ảnh.</div>
     </fieldset>
     <details class="adv"><summary>Nâng cao</summary>
