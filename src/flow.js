@@ -612,8 +612,66 @@ async function closePicker(p) {
   await p.mouse.move(5, 5).catch(() => {});
 }
 
-// Mục ảnh THẬT trong hộp chọn (có thêm chữ "Hình ảnh"); tránh nhầm với nút cùng tên ở lưới dự án phía sau hộp chọn.
-const pickerItem = (p, name) => p.locator('button:visible', { hasText: name }).filter({ hasText: 'Hình ảnh' }).first();
+// Ô tìm kiếm trong hộp chọn thành phần của Flow.
+const pickerSearch = (p) => p.getByPlaceholder(/Tìm kiếm thành phần/).first();
+
+// Mở hộp chọn ảnh ở trạng thái chắc chắn. Dấu + là nút bật/tắt: hộp chọn còn mở từ lượt trước
+// thì bấm + sẽ ĐÓNG nó, và lượt tải ảnh sau đó không còn hộp chọn để thao tác (lỗi "fileChooser.setFiles
+// Timeout 30000ms exceeded" hoặc chờ mục ảnh 30 giây không thấy). Đóng → mở → kiểm tra ô tìm kiếm,
+// chưa hiện thì làm lại thay vì chờ hết thời gian rồi báo lỗi khó hiểu.
+async function openPicker(p) {
+  const search = pickerSearch(p);
+  for (let i = 0; i < 3; i++) {
+    await closePicker(p);
+    await L.plus(p).click({ force: true });
+    await human();
+    if (await search.isVisible().catch(() => false)) {
+      // Hộp chọn có thể còn giữ chữ tìm kiếm của lượt trước: xoá để danh sách hiện đầy đủ.
+      if (await search.inputValue().catch(() => '')) await search.fill('').catch(() => {});
+      return;
+    }
+    await sleep(300);
+  }
+  throw new Error('Không mở được hộp chọn ảnh của Flow. Hãy tải lại trang dự án Flow rồi chạy lại lượt này.');
+}
+
+// Tìm mục ảnh trong hộp chọn. Flow có lúc xoá chữ vừa điền vào ô tìm kiếm (component vẽ lại),
+// nên phải điền lại; mục vừa tải lên cũng có thể mất vài giây mới hiện. Trả về locator đang hiện,
+// hoặc null khi hết thời gian để nơi gọi tự báo lỗi kèm tên tệp thật.
+async function waitPickerItem(p, name, timeout = 30000, { search = true } = {}) {
+  const box = pickerSearch(p);
+  // Ưu tiên tìm trong đúng khung hộp chọn (tránh nút cùng tên ở lưới dự án phía sau lớp phủ).
+  const panel = p.locator('.cdk-overlay-pane').filter({ has: p.getByPlaceholder(/Tìm kiếm thành phần/) }).last();
+  const cands = [
+    panel.locator('button:visible', { hasText: name }).first(),
+    p.locator('button:visible', { hasText: name }).filter({ hasText: 'Hình ảnh' }).first(),
+    p.locator('[role=option]:visible, [role=button]:visible, li:visible').filter({ hasText: name }).filter({ has: p.locator('img') }).first(),
+  ];
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (search && (await box.isVisible().catch(() => false))) {
+      const val = await box.inputValue().catch(() => '');
+      if (val !== name) await box.fill(name).catch(() => {});
+    }
+    for (const loc of cands) if (await loc.isVisible().catch(() => false)) return loc;
+    await sleep(300);
+  }
+  return null;
+}
+
+// Đợi Flow xử lý xong ảnh vừa tải: đóng hộp chọn khi mục còn hiện "Đang tải/đang xử lý/%" sẽ huỷ lượt tải.
+async function waitPickerReady(item, timeout = 60000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const busy = await item.evaluate((el) => {
+      const txt = `${el.innerText || ''} ${el.getAttribute('aria-label') || ''}`;
+      return el.getAttribute('aria-busy') === 'true' || /đang tải|đang xử lý|đang chuẩn bị|uploading|processing|\d+\s*%/i.test(txt);
+    }).catch(() => false);
+    if (!busy) return true;
+    await sleep(400);
+  }
+  return false;
+}
 
 // Link ảnh trong hộp chọn: lấy currentSrc (ảnh đang hiển thị) thay vì thuộc tính src thô.
 // Bản Flow mới có mục ảnh không chứa thẻ <img> bên trong nút — đọc nhanh vài lần rồi thôi,
@@ -661,20 +719,19 @@ async function attachFile(t, file) {
   const known = t.uploaded.get(key);
   const { dest, name } = known ? { dest: null, name: known } : uniqueCopy(file);
   try {
-    await closePicker(p);
-    await L.plus(p).click({ force: true });
-    await human();
+    await openPicker(p);
     if (!known) {
       const [chooser] = await Promise.all([
         p.waitForEvent('filechooser', { timeout: 15000 }),
         p.locator('button', { hasText: /Tải nội dung nghe nhìn lên/ }).first().click({ force: true }),
-      ]);
-      await chooser.setFiles(dest);
+      ]).catch(() => { throw new Error('Flow không mở hộp chọn tệp để tải ảnh: ' + path.basename(file) + '. Hãy thử lại lượt này.'); });
+      await chooser.setFiles(dest).catch(() => { throw new Error('Không tải được ảnh lên Flow: ' + path.basename(file) + '. Hãy thử lại lượt này.'); });
     } else {
-      await p.getByPlaceholder(/Tìm kiếm thành phần/).first().fill(name);
+      await pickerSearch(p).fill(name);
     }
-    const item = pickerItem(p, name);
-    await item.waitFor({ timeout: 90000 }).catch(() => { throw new Error('Tải ảnh lên Flow quá lâu hoặc thất bại: ' + path.basename(file)); });
+    const item = await waitPickerItem(p, name, 90000, { search: !!known });
+    if (!item) throw new Error('Tải ảnh lên Flow quá lâu hoặc thất bại: ' + path.basename(file));
+    await waitPickerReady(item);
     const expected = await pickerImgSrc(item);
     t.uploaded.set(key, name);
     await item.click({ force: true });
@@ -749,19 +806,18 @@ async function attachFiles(t, files) {
   if (fresh.length) {
     const copies = fresh.map((x) => { const c = uniqueCopy(x.file); x.name = c.name; return c; });
     try {
-      await closePicker(p);
-      await L.plus(p).click({ force: true });
-      await human();
+      await openPicker(p);
       const [chooser] = await Promise.all([
         p.waitForEvent('filechooser', { timeout: 15000 }),
         p.locator('button', { hasText: /Tải nội dung nghe nhìn lên/ }).first().click({ force: true }),
-      ]);
+      ]).catch(() => { throw new Error('Flow không mở hộp chọn tệp để tải ảnh. Hãy thử lại lượt này.'); });
       if (copies.length > 1 && !chooser.isMultiple()) throw new Error('MULTI_UNSUPPORTED');
-      await chooser.setFiles(copies.map((c) => c.dest));
+      await chooser.setFiles(copies.map((c) => c.dest)).catch(() => { throw new Error('Không tải được ảnh lên Flow: ' + path.basename(fresh[0].file) + (fresh.length > 1 ? ` và ${fresh.length - 1} ảnh khác` : '') + '. Hãy thử lại lượt này.'); });
       // đợi tất cả ảnh vừa tải lên hiện trong danh sách (Flow xử lý song song)
       for (const x of fresh) {
-        await pickerItem(p, x.name).waitFor({ timeout: 120000 })
-          .catch(() => { throw new Error('Tải ảnh lên Flow quá lâu hoặc thất bại: ' + path.basename(x.file)); });
+        const item = await waitPickerItem(p, x.name, 120000, { search: false });
+        if (!item) throw new Error('Tải ảnh lên Flow quá lâu hoặc thất bại: ' + path.basename(x.file));
+        await waitPickerReady(item);
         t.uploaded.set(x.key, x.name);
       }
       await closePicker(p);
@@ -771,12 +827,14 @@ async function attachFiles(t, files) {
   const expected = [];
   for (const x of items) {
     const before = await composerAttachCount(p);
-    await closePicker(p);
-    await L.plus(p).click({ force: true });
-    await human();
-    await p.getByPlaceholder(/Tìm kiếm thành phần/).first().fill(x.name);
-    const item = pickerItem(p, x.name);
-    await item.waitFor({ timeout: 30000 });
+    await openPicker(p);
+    let item = await waitPickerItem(p, x.name, 25000);
+    if (!item) {
+      // Danh sách của hộp chọn có lúc chưa kịp cập nhật: đóng rồi mở lại và tìm lại một lần.
+      await openPicker(p);
+      item = await waitPickerItem(p, x.name, 25000);
+    }
+    if (!item) throw new Error('Flow không hiện ảnh vừa tải lên trong hộp chọn (' + path.basename(x.file) + '). Hãy bấm “Thử lại lượt lỗi” để chạy lại lượt này.');
     expected.push(await pickerImgSrc(item));
     await item.click({ force: true });
     await human();
@@ -1506,4 +1564,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject, clickReusePrompt } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, openPicker, waitPickerItem, waitPickerReady, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject, clickReusePrompt } };

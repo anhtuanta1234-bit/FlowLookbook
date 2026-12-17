@@ -53,11 +53,16 @@ const iv = setInterval(() => {
   const code = await new Promise((resolve) => parent.on('close', resolve));
   assert.equal(code, 0, 'helper phải chạy dù script nằm ở đường dẫn có dấu cách');
 
-  await new Promise((resolve) => setTimeout(resolve, 4000));
-  const content = fs.readFileSync(log, 'utf8');
+  // Chờ helper viết xong dòng cuối (máy chậm có thể mất hơn 4 giây): dò tối đa 10 giây.
+  let content = '';
+  for (let i = 0; i < 100 && !content.includes('LATER'); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    try { content = fs.readFileSync(log, 'utf8'); } catch (_) {}
+  }
   assert.ok(content.includes('START'), 'helper phải chạy');
   assert.ok(content.includes('installer exit=0'), 'phải chạy được installer dù đường dẫn có dấu cách');
   assert.ok(content.includes('LATER'), 'helper phải sống sau khi tiến trình cha thoát');
   for (const f of [script, config, childJs]) { try { fs.rmSync(f, { force: true }); } catch (_) {} }
-  fs.rmSync(spaced, { recursive: true, force: true });
+  // Tiến trình helper vừa thoát có thể còn giữ thư mục vài giây: dọn là phụ, không làm hỏng test.
+  try { fs.rmSync(spaced, { recursive: true, force: true }); } catch (_) {}
 });

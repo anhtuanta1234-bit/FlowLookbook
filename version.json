@@ -1,5 +1,5 @@
 {
-  "version": "1.11.6",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.6/Flow.Lookbook.Setup.1.11.6.exe",
-  "notes": "- Sửa lỗi tool để lại nhiều tab `about:blank` rỗng trong trình duyệt: khi mở tab nền mà không nhận được tab thì đóng ngay target đó, và lúc khởi động tool dọn luôn các tab `about:blank` còn sót (giữ lại tab Flow/Instagram đang dùng)."
+  "version": "1.11.7",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.7/Flow.Lookbook.Setup.1.11.7.exe",
+  "notes": "- Sửa lỗi “locator.waitFor: Timeout 30000ms exceeded … Hình ảnh” khi tải ảnh tham chiếu lên Flow: tool luôn mở hộp chọn sạch (dấu + là nút bật/tắt, hộp chọn còn mở thì bấm + sẽ đóng nó), tự điền lại tên khi Flow xoá ô tìm kiếm, và đóng/mở lại hộp chọn tìm lại một lần trước khi báo lỗi.\n- Lỗi tải ảnh lên Flow giờ báo bằng tiếng Việt kèm tên tệp thật thay vì lỗi Playwright thô, và không đóng hộp chọn khi ảnh còn đang tải (tránh huỷ lượt tải)."
 }

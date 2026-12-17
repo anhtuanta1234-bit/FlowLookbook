@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openPicker, waitPickerItem } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
@@ -337,4 +337,83 @@ test('Đăng nhập Flow: Chrome full màn hình nhưng nằm dưới app; xem l
   assert.match(open, /await sleep\(150\);[\s\S]*?focusAppWindow\(\)/, 'đưa app lên lại nếu Chrome giành foreground muộn');
   assert.match(open, /await chrome\.showWindow\(\{ maximize: true \}\)/, 'đã đăng nhập: mở full màn hình và đưa lên xem');
   assert.match(src, /win\.moveTop\(\)[\s\S]*?win\.focus\(\)/, 'đưa cửa sổ app lên trên mà vẫn giữ Chrome full màn hình');
+});
+
+// ---- H?p ch?n ?nh c?a Flow: m? l?i h?p ch?n v� t�m l?i m?c ?nh khi Flow v? l?i danh s�ch ----
+// ---- Hộp chọn ảnh của Flow: mở lại hộp chọn và tìm lại mục ảnh khi Flow vẽ lại danh sách ----
+// Page giả: ô tìm kiếm hiện sau `visibleOnTry` lần bấm dấu +; mục ảnh hiện sau `appearAt` lần dò.
+function fakePickerPage({ visibleOnTry = 1, appearAt = 1, clearOnRead = false, initialValue = '' } = {}) {
+  const state = { opens: 0, searchVisible: false, fills: [], value: initialValue, polls: 0, reads: 0 };
+  const searchNode = {
+    isVisible: async () => state.searchVisible,
+    inputValue: async () => {
+      state.reads++;
+      return clearOnRead && state.reads % 2 === 0 ? '' : state.value;
+    },
+    fill: async (v) => { state.fills.push(v); state.value = v; },
+  };
+  const itemNode = {
+    first() { return this; }, last() { return this; }, filter() { return this; }, locator() { return this; },
+    isVisible: async () => { state.polls++; return state.polls >= appearAt; },
+    evaluate: async () => false,
+    fill: async () => {},
+  };
+  const panelNode = {
+    first() { return this; }, last() { return this; }, filter() { return this; }, locator() { return this; },
+    isVisible: async () => false,
+    count: async () => 0,
+    evaluate: async () => false,
+    click: async () => {},
+    waitFor: async () => {},
+  };
+  const page = {
+    state,
+    mouse: { move: async () => {} },
+    keyboard: { press: async () => {} },
+    getByPlaceholder: () => ({ first: () => searchNode }),
+    locator: (sel) => (String(sel).startsWith('button:visible') ? itemNode : panelNode),
+    getByRole: () => ({
+      first: () => ({ click: async () => { state.opens++; state.searchVisible = state.opens >= visibleOnTry; } }),
+    }),
+  };
+  return page;
+}
+
+test('waitPickerItem: điền lại tên khi Flow xoá chữ trong ô tìm kiếm rồi trả về mục ảnh', async () => {
+  const page = fakePickerPage({ appearAt: 3, clearOnRead: true });
+  page.state.searchVisible = true;
+  const item = await waitPickerItem(page, 'flmxroy02wej0f', 3000);
+  assert.ok(item, 'phải tìm thấy mục ảnh');
+  assert.ok(page.state.fills.length >= 2, 'phải điền lại tên sau khi ô tìm kiếm bị xoá');
+  assert.equal(page.state.fills.pop(), 'flmxroy02wej0f');
+});
+
+test('waitPickerItem: hết thời gian mà không thấy mục ảnh thì trả null (không ném lỗi Playwright thô)', async () => {
+  const page = fakePickerPage({ appearAt: Infinity });
+  page.state.searchVisible = true;
+  const t0 = Date.now();
+  const item = await waitPickerItem(page, 'flxxx', 80);
+  assert.equal(item, null);
+  assert.ok(Date.now() - t0 < 3000);
+});
+
+test('openPicker: bấm dấu + lần đầu chỉ đóng hộp chọn cũ thì tự mở lại', async () => {
+  const page = fakePickerPage({ visibleOnTry: 2 });
+  await openPicker(page);
+  assert.equal(page.state.opens, 2);
+  assert.equal(page.state.searchVisible, true);
+});
+
+test('openPicker: không mở được hộp chọn thì báo lỗi tiếng Việt rõ ràng', async () => {
+  const page = fakePickerPage({ visibleOnTry: 99 });
+  await assert.rejects(() => openPicker(page), /Không mở được hộp chọn ảnh của Flow/);
+});
+
+test('attachFiles: mục ảnh không hiện thì thử lại một lần và báo lỗi kèm tên tệp thật', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  const block = src.slice(src.indexOf('async function attachFiles'), src.indexOf('async function verifyByFingerprint'));
+  assert.match(block, /let item = await waitPickerItem\(p, x\.name, 25000\)/, 'chờ mục ảnh có giới hạn, không chờ mù 30 giây');
+  assert.match(block, /await openPicker\(p\);[\s\S]*?item = await waitPickerItem\(p, x\.name, 25000\)/, 'đóng/mở lại hộp chọn rồi tìm lại một lần');
+  assert.match(block, /Flow không hiện ảnh vừa tải lên trong hộp chọn/, 'báo lỗi tiếng Việt rõ ràng');
+  assert.ok(!/pickerItem\(p, x\.name\)\.waitFor\(\{ timeout: 30000 \}\)/.test(block), 'không còn chờ thô 30 giây trên locator nội bộ');
 });
