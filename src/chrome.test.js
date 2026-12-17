@@ -12,6 +12,8 @@ test('Flow và Firefly dùng 2 cổng CDP + 2 profile Chrome riêng biệt', () 
   assert.match(src, /'_tam-tai2k'/, 'thư mục tạm nằm trong thư mục lưu ảnh');
   assert.match(src, /ctx\.pages\(\)\.length >= maxTabs\(\)/, 'chờ mở tab mới theo số tab thật, không theo bộ đếm dễ lệch');
   assert.match(src, /Date\.now\(\) - waitStart < 30000/, 'chờ tab tối đa 30 giây rồi vẫn tiến hành, không treo vô hạn');
+  assert.match(src, /const created = await s\.send\('Target\.createTarget'/, 'mở tab nền qua CDP');
+  assert.match(src, /if \(!ok && targetId\) await s\.send\('Target\.closeTarget'/, 'không nhận được tab thì đóng target, không để lại tab about:blank rỗng');
   assert.match(src, /function sweepStagingDir/, 'dọn file tạm cũ để không chất đầy bản sao');
   assert.match(src, /profile: 'chrome-profile'/, 'Flow giữ profile cũ');
   assert.match(src, /profile: 'brave-profile'/, 'Brave có profile riêng');

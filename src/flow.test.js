@@ -10,6 +10,15 @@ const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
 const rejectSoon = () => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5));
 
+test('dọn tab sót lúc khởi động: đóng cả tab about:blank rỗng, giữ một tab thật', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  const start = src.indexOf('async function closeStrayTabs()');
+  const block = src.slice(start, src.indexOf('// Kiểm tra danh sách model', start));
+  assert.match(block, /u === 'about:blank'/, 'đóng các tab about:blank còn sót từ lần chạy trước');
+  assert.match(block, /const keep = pages\.find/, 'chọn một tab thật để giữ cửa sổ');
+  assert.ok(!/pages\.slice\(1\)/.test(block), 'không bỏ qua tab rỗng ở vị trí đầu');
+});
+
 // Tab Flow giả: đủ hành vi để kiểm tra luồng "Không tìm thấy dự án" -> "Quay lại dự án" -> "Dự án mới".
 function fakePage({ notFound = false, loggedIn = true } = {}) {
   const p = {

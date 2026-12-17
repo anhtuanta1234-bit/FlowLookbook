@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.11.6 - 2026-12-17
+- Sửa lỗi tool để lại nhiều tab `about:blank` rỗng trong trình duyệt: khi mở tab nền mà không nhận được tab thì đóng ngay target đó, và lúc khởi động tool dọn luôn các tab `about:blank` còn sót (giữ lại tab Flow/Instagram đang dùng).
+
 ## v1.11.5 - 2026-12-17
 - Telegram: gửi xong toàn bộ ảnh là tool tự xóa dự án và thư mục ảnh trong `output` ngay trong ngày, không đợi sang ngày mới; dự án chưa gửi Telegram thì không bị xóa.
 - Nhớ tên dự án đã gửi Telegram trong ngày: đã gửi “dự án 1” thì không tạo lại/đổi tên thành “dự án 1” nữa, tool báo rõ để đặt tiếp “dự án 2”, tránh nhầm lẫn.

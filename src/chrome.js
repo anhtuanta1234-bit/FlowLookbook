@@ -399,17 +399,27 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       // Chỉ mở tab Ở NỀN. Tuyệt đối không dùng ctx.newPage() làm phương án dự phòng vì nó
       // kéo cửa sổ Chrome lên che app. Nếu CDP lỗi, thử lại; cuối cùng mới mở tab rồi ẩn ngay.
       for (let attempt = 0; attempt < 2; attempt++) {
+        let targetId = '';
+        let ok = false;
         try {
           const s = await b.newBrowserCDPSession();
           try {
             const waiter = ctx.waitForEvent('page', { timeout: 10000 });
-            await s.send('Target.createTarget', { url: 'about:blank', background: true });
+            const created = await s.send('Target.createTarget', { url: 'about:blank', background: true });
+            targetId = created?.targetId || '';
             const page = await waiter;
+            ok = true;
             // Đảm bảo cửa sổ Chrome không bật lên che tool (đặc biệt khi lấy link IG).
             try { await hideWindow(); } catch (_) {}
             return page;
-          } finally { await s.detach().catch(() => {}); }
-        } catch (_) { await new Promise((r) => setTimeout(r, 200)); }
+          } finally {
+            // Chỉ đóng target khi KHÔNG nhận được tab (timeout/lỗi): tránh để lại tab about:blank rỗng.
+            if (!ok && targetId) await s.send('Target.closeTarget', { targetId }).catch(() => {});
+            await s.detach().catch(() => {});
+          }
+        } catch (_) {
+          await new Promise((r) => setTimeout(r, 200));
+        }
       }
       // Phương án cuối: mở tab rồi giấu cửa sổ ngay, không để Chrome nằm trên app.
       const page = await ctx.newPage();

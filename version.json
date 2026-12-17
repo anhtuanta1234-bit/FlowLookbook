@@ -1,5 +1,5 @@
 {
-  "version": "1.11.5",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.5/Flow.Lookbook.Setup.1.11.5.exe",
-  "notes": "- Telegram: gửi xong toàn bộ ảnh là tool tự xóa dự án và thư mục ảnh trong `output` ngay trong ngày, không đợi sang ngày mới; dự án chưa gửi Telegram thì không bị xóa.\n- Nhớ tên dự án đã gửi Telegram trong ngày: đã gửi “dự án 1” thì không tạo lại/đổi tên thành “dự án 1” nữa, tool báo rõ để đặt tiếp “dự án 2”, tránh nhầm lẫn."
+  "version": "1.11.6",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.6/Flow.Lookbook.Setup.1.11.6.exe",
+  "notes": "- Sửa lỗi tool để lại nhiều tab `about:blank` rỗng trong trình duyệt: khi mở tab nền mà không nhận được tab thì đóng ngay target đó, và lúc khởi động tool dọn luôn các tab `about:blank` còn sót (giữ lại tab Flow/Instagram đang dùng)."
 }

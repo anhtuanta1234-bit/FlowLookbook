@@ -342,18 +342,22 @@ async function closeProjectTabs(projectId) {
 }
 
 // Dọn tab Flow còn sót của lần chạy trước (chỉ gọi lúc khởi động tool, khi chưa có việc nào đang chạy).
-// Giữ lại tab đầu của cửa sổ, chỉ đóng các tab dự án mở ở nền.
+// Giữ lại một tab thật của cửa sổ; đóng các tab dự án mở ở nền và các tab about:blank rỗng
+// (tab rỗng còn sót lại qua nhiều lần chạy trước đây — chính là các tab trống người dùng thấy).
 async function closeStrayTabs() {
   if (!(await chrome.isRunning())) return 0;
   const ctx = await chrome.getContext();
   const pages = ctx.pages();
+  const keep = pages.find((p) => /^https:\/\/flow\.google\.com\/(project\/|$|\?)/.test(p.url()) && !/accounts\.google/.test(p.url())) || pages[0];
   let closed = 0;
-  for (const page of pages.slice(1)) {
+  for (const page of pages) {
+    if (page === keep) continue;
     const u = page.url();
-    // chỉ đóng tab dự án mở ở nền và tab lỗi "Không tìm thấy dự án" còn sót từ lần chạy trước
-    if (!/^https:\/\/flow\.google\.com\/(project\/|404(\/|\?|$))/.test(u)) continue;
-    await page.close().catch(() => {});
-    closed++;
+    // chỉ đóng tab dự án mở ở nền, tab lỗi "Không tìm thấy dự án", và tab about:blank rỗng còn sót
+    if (u === 'about:blank' || /^https:\/\/flow\.google\.com\/(project\/|404(\/|\?|$))/.test(u)) {
+      await page.close().catch(() => {});
+      closed++;
+    }
   }
   return closed;
 }
