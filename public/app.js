@@ -1127,7 +1127,7 @@ function buildSocialCtl() {
   $('#ctl').innerHTML = `<div class="sec step0sec">
     <h3>Bước 0 — Lấy ảnh / video từ link</h3>
     <div class="step0row">
-      <span class="hint" id="step0Intro">Dán link bài đăng ảnh công khai TikTok / Instagram. Bấm chọn từng ảnh rồi bấm Đưa sang Bước 1/2 để đưa vào khung đầu vào, hoặc Đưa sang Bước 3 để đưa tất cả.</span>
+      <span class="hint" id="step0Intro">Dán link bài đăng ảnh công khai TikTok / Instagram. Bấm chọn từng ảnh rồi bấm Đưa sang Bước 1/2 để đưa vào khung đầu vào. Đưa sang Bước 3: đang chọn ảnh thì chỉ các ảnh đó vào mục ảnh phụ kiện Bước 3; không chọn ảnh nào thì đưa tất cả thành cảnh người thật.</span>
       <span class="grow"></span>
       <label class="switch" data-tip="Bật để lấy video từ link Instagram/TikTok, tua và chụp cảnh làm ảnh cho Bước 1">
         <input type="checkbox" id="socialVideoMode"><span class="track"><span class="knob"></span></span><span>Chế độ video</span>
@@ -1151,7 +1151,7 @@ function buildSocialCtl() {
       <div class="social-acts hidden" id="socialActs">
         <button class="btn outline" id="socialTo1" type="button" data-tip="Đưa các ảnh đã bấm chọn vào khung ảnh đầu vào Bước 1 rồi chuyển sang Bước 1">Đưa sang Bước 1</button>
         <button class="btn outline" id="socialTo2" type="button" data-tip="Đưa các ảnh đã bấm chọn vào khung ảnh đầu vào Bước 2 rồi chuyển sang Bước 2">Đưa sang Bước 2</button>
-        <button class="btn outline" id="socialTo3" type="button" data-tip="Đưa tất cả ảnh lấy ở Bước 0 vào Bước 3 rồi chuyển sang Bước 3">Đưa sang Bước 3</button>
+        <button class="btn outline" id="socialTo3" type="button" data-tip="Đang chọn ảnh: chỉ đưa các ảnh đó vào mục ảnh phụ kiện Bước 3. Không chọn ảnh nào: đưa tất cả ảnh sang Bước 3 thành cảnh người thật. Sau đó chuyển sang Bước 3">Đưa sang Bước 3</button>
       </div>
     </div>
     <div id="socialVideoWrap" class="hidden">
@@ -1194,7 +1194,7 @@ function buildSocialCtl() {
             <div class="social-acts hidden" id="videoCapsActs">
               <button class="btn outline" id="videoTo1" type="button" data-tip="Đưa các cảnh đã bấm chọn vào khung ảnh đầu vào Bước 1 rồi chuyển sang Bước 1">Đưa sang Bước 1</button>
               <button class="btn outline" id="videoTo2" type="button" data-tip="Đưa các cảnh đã bấm chọn vào khung ảnh đầu vào Bước 2 rồi chuyển sang Bước 2">Đưa sang Bước 2</button>
-              <button class="btn outline" id="videoTo3" type="button" data-tip="Đưa tất cả cảnh chụp vào Bước 3 rồi chuyển sang Bước 3">Đưa sang Bước 3</button>
+              <button class="btn outline" id="videoTo3" type="button" data-tip="Đang chọn cảnh: chỉ đưa các cảnh đó vào mục ảnh phụ kiện Bước 3. Không chọn cảnh nào: đưa tất cả cảnh chụp sang Bước 3. Sau đó chuyển sang Bước 3">Đưa sang Bước 3</button>
             </div>
           </div>
         </div>
@@ -2107,8 +2107,8 @@ function socialCtl() {
   state.captures = Array.isArray(state.captures) ? state.captures : [];
   // Bấm vào từng ảnh/cảnh chỉ CHỌN ảnh đó (x.sel); chỉ khi bấm nút Đưa vào Bước 1/2/3 mới đưa vào thật.
   // got theo dõi nội bộ ảnh đã vào bước nào để không đưa trùng vào cùng một bước (không hiển thị lên ảnh).
-  const STEP_LABEL = { s1: 'Bước 1', s2: 'Bước 2', s3: 'Bước 3' };
-  const normalizeGot = (x) => { if (!x.got || typeof x.got !== 'object') x.got = { s1: !!x.imported, s2: false, s3: false }; return x.got; };
+  const STEP_LABEL = { s1: 'Bước 1', s2: 'Bước 2', s3: 'Bước 3', s3ex: 'ảnh phụ kiện Bước 3' };
+  const normalizeGot = (x) => { if (!x.got || typeof x.got !== 'object') x.got = { s1: !!x.imported, s2: false, s3: false }; if (typeof x.got.s3ex !== 'boolean') x.got.s3ex = false; return x.got; };
   const markGot = (x, t) => { normalizeGot(x); x.got[t] = true; x.imported = !!x.got.s1; x.sel = false; };
   const saveSocialLink = (patch = {}) => {
     if (!S.p) return;
@@ -2176,7 +2176,7 @@ function socialCtl() {
     updateBar();
   };
   const importIndexes = async (list, target = 's1', opts = {}) => {
-    const t = ['s1', 's2', 's3'].includes(target) ? target : 's1';
+    const t = ['s1', 's2', 's3', 's3ex'].includes(target) ? target : 's1';
     // allowAgain: đưa lại ảnh đã từng đưa vào bước này (ví dụ lỡ xoá ở Bước 1 rồi quay lại chọn đưa nữa).
     const todo = [...new Set(list)].filter((i) => {
       const it = state.items.find((x) => x.index === i);
@@ -2196,7 +2196,7 @@ function socialCtl() {
       if (r.project) { S.p = r.project; }
       const failed = r.failed || [];
       // Đánh dấu Bước 0 đã xong, mở khoá tới bước đích và TỰ CHUYỂN sang màn hình bước đó.
-      const stageNum = t === 's2' ? 2 : t === 's3' ? 3 : 1;
+      const stageNum = t === 's2' ? 2 : (t === 's3' || t === 's3ex') ? 3 : 1;
       S.p = await api('PATCH', `/api/projects/${S.p.id}`, { social: { url: state.url || '', platform: state.platform, done: true }, stage: stageNum }).catch(() => S.p);
       if (r.added?.length) {
         S.stage = stageNum; S.socialTab = false;
@@ -2340,7 +2340,7 @@ function socialCtl() {
     });
   };
   const importCaptures = async (names, target = 's1', opts = {}) => {
-    const t = ['s1', 's2', 's3'].includes(target) ? target : 's1';
+    const t = ['s1', 's2', 's3', 's3ex'].includes(target) ? target : 's1';
     const todo = [...new Set(names)].filter((n) => {
       const c = state.captures.find((x) => x.name === n);
       return c && !c.busy && (opts.allowAgain || !normalizeGot(c)[t]);
@@ -2359,7 +2359,7 @@ function socialCtl() {
       }
       if (r.project) S.p = r.project;
       // Đánh dấu xong Bước 0, mở khoá tới bước đích và TỰ CHUYỂN sang màn hình bước đó.
-      const stageNum = t === 's2' ? 2 : t === 's3' ? 3 : 1;
+      const stageNum = t === 's2' ? 2 : (t === 's3' || t === 's3ex') ? 3 : 1;
       S.p = await api('PATCH', `/api/projects/${S.p.id}`, {
         social: {
           url: state.url || '', platform: state.platform,
@@ -2452,6 +2452,13 @@ function socialCtl() {
   const to3Btn = document.getElementById('socialTo3');
   if (to3Btn) to3Btn.onclick = () => {
     if (!state.items.length) { toast('Chưa có ảnh nào để đưa sang Bước 3.', 'ok'); return; }
+    // Có ảnh đang bấm chọn: chỉ đưa các ảnh đó sang mục ẢNH PHỤ KIỆN của Bước 3 (không tạo cảnh người thật).
+    const selected = state.items.filter((x) => x.sel);
+    if (selected.length) {
+      importIndexes(selected.map((x) => x.index), 's3ex', { allowAgain: true });
+      return;
+    }
+    // Không chọn ảnh nào: giữ thao tác cũ — đưa TẤT CẢ ảnh sang Bước 3 làm cảnh người thật.
     // Đã đưa vào Bước 3 rồi mà bấm nữa là THÊM các cảnh mới vào Bước 3: phải xác nhận trước để khỏi trùng cảnh.
     const already = state.items.some((x) => normalizeGot(x).s3);
     if (already && !confirm('Các ảnh này đã được đưa vào Bước 3 rồi. Có chắc muốn đưa thêm vào Bước 3 nữa không?')) return;
@@ -2536,6 +2543,13 @@ function socialCtl() {
   const videoTo3Btn = document.getElementById('videoTo3');
   if (videoTo3Btn) videoTo3Btn.onclick = () => {
     if (!state.captures.length) { toast('Chưa có cảnh chụp nào để đưa sang Bước 3.', 'ok'); return; }
+    // Có cảnh đang bấm chọn: chỉ đưa các cảnh đó sang mục ẢNH PHỤ KIỆN của Bước 3.
+    const selected = state.captures.filter((x) => x.sel);
+    if (selected.length) {
+      importCaptures(selected.map((x) => x.name), 's3ex', { allowAgain: true });
+      return;
+    }
+    // Không chọn cảnh nào: đưa TẤT CẢ cảnh chụp sang Bước 3 như cũ.
     const already = state.captures.some((c) => normalizeGot(c).s3);
     if (already && !confirm('Các cảnh này đã được đưa vào Bước 3 rồi. Có chắc muốn đưa thêm vào Bước 3 nữa không?')) return;
     const todo = (already ? state.captures : state.captures.filter((c) => !normalizeGot(c).s3)).map((c) => c.name);

@@ -33,6 +33,15 @@ test('xóa cảnh Bước 4: đang chờ/chạy Firefly vẫn xóa được, h�
   assert.match(del, /firefly\.discardScene\(\{ projectId, sceneId \}\)/, 'xóa cảnh thì đóng luôn tab Firefly của cảnh đó');
 });
 
+test('Bước 0: ảnh đang chọn đưa sang Bước 3 vào mục ảnh phụ kiện, không tạo cảnh người thật', () => {
+  const imp = slice("app.post('/api/projects/:id/social/import'", '// ---------- Bước 0: lấy video');
+  assert.match(imp, /\['s1', 's2', 's3', 's3ex'\]/, 'nhận đích s3ex cho ảnh phụ kiện Bước 3');
+  assert.match(imp, /target === 's3ex'[\s\S]*?fresh\.s3\.extras\.push\(file\)/, 's3ex ghi vào extras chứ không phải scenes');
+  const cap = slice("app.post('/api/projects/:id/social/captures/import'", '// ---------- SSE:');
+  assert.match(cap, /\['s1', 's2', 's3', 's3ex'\]/, 'cảnh chụp cũng nhận đích s3ex');
+  assert.match(cap, /target === 's3ex'[\s\S]*?fresh\.s3\.extras\.push\(file\)/, 'cảnh chụp đang chọn cũng vào ảnh phụ kiện');
+});
+
 test('xóa 1 cảnh chỉ hủy lượt Firefly của cảnh đó, không hủy cả dự án', () => {
   assert.match(src, /const canceledLogoScenes = new Set\(\)/, 'có danh sách hủy riêng theo cảnh');
   assert.match(src, /function cancelLogoScene\(projectId, sceneId\)[\s\S]*?logoRemoveQueue\.splice\(i, 1\)/, 'bỏ job đang chờ của đúng cảnh đó khỏi hàng đợi');

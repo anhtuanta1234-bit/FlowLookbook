@@ -176,7 +176,7 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
   const sessionId = String(req.body?.sessionId || '');
-  const target = ['s1', 's2', 's3'].includes(req.body?.target) ? req.body.target : 's1';
+  const target = ['s1', 's2', 's3', 's3ex'].includes(req.body?.target) ? req.body.target : 's1';
   const indexes = Array.isArray(req.body?.indexes)
     ? req.body.indexes.map(Number).filter((n) => Number.isInteger(n) && n >= 0)
     : [];
@@ -195,6 +195,11 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
           const order = Number.isInteger(fresh.s3.nextOrder) && fresh.s3.nextOrder > maxOrder ? fresh.s3.nextOrder : maxOrder + 1;
           fresh.s3.nextOrder = order + 1;
           fresh.s3.scenes.push({ id: store.uid(4), order, file, label: `Cảnh ${order}`, runs: [], chosen: null, flowUrl: null });
+        } else if (target === 's3ex') {
+          // Ảnh người dùng bấm chọn ở Bước 0 đưa sang Bước 3: vào mục ảnh phụ kiện, không tạo cảnh người thật.
+          fresh.s3 = fresh.s3 || {};
+          if (!Array.isArray(fresh.s3.extras)) fresh.s3.extras = [];
+          fresh.s3.extras.push(file);
         } else if (target === 's2') {
           fresh.s2 = fresh.s2 || { extras: [] };
           if (!Array.isArray(fresh.s2.extras)) fresh.s2.extras = [];
@@ -220,7 +225,7 @@ app.post('/api/projects/:id/social/import', async (req, res) => {
       folder: social.TAM_DIRNAME,
     });
   } catch (e) {
-    res.status(e.code || 400).json({ error: e.message || `Không thêm được ảnh vào ${{ s1: 'Bước 1', s2: 'Bước 2', s3: 'Bước 3' }[target]}.` });
+    res.status(e.code || 400).json({ error: e.message || `Không thêm được ảnh vào ${{ s1: 'Bước 1', s2: 'Bước 2', s3: 'Bước 3', s3ex: 'ảnh phụ kiện Bước 3' }[target]}.` });
   }
 });
 
@@ -361,7 +366,7 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
   const names = Array.isArray(req.body?.names) ? req.body.names.map(String) : [];
-  const target = ['s1', 's2', 's3'].includes(req.body?.target) ? req.body.target : 's1';
+  const target = ['s1', 's2', 's3', 's3ex'].includes(req.body?.target) ? req.body.target : 's1';
   try {
     const prepared = await social.prepareCaptures(p, names);
     const out = await writeLock.run(() => {
@@ -377,6 +382,11 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
           const order = Number.isInteger(fresh.s3.nextOrder) && fresh.s3.nextOrder > maxOrder ? fresh.s3.nextOrder : maxOrder + 1;
           fresh.s3.nextOrder = order + 1;
           fresh.s3.scenes.push({ id: store.uid(4), order, file, label: `Cảnh ${order}`, runs: [], chosen: null, flowUrl: null });
+        } else if (target === 's3ex') {
+          // Ảnh người dùng bấm chọn ở Bước 0 đưa sang Bước 3: vào mục ảnh phụ kiện, không tạo cảnh người thật.
+          fresh.s3 = fresh.s3 || {};
+          if (!Array.isArray(fresh.s3.extras)) fresh.s3.extras = [];
+          fresh.s3.extras.push(file);
         } else if (target === 's2') {
           fresh.s2 = fresh.s2 || { extras: [] };
           if (!Array.isArray(fresh.s2.extras)) fresh.s2.extras = [];

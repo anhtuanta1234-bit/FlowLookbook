@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.11.4 - 2026-12-17
+- Bước 0: khi đang bấm chọn ảnh (hoặc cảnh chụp video), bấm “Đưa sang Bước 3” chỉ đưa các ảnh đang chọn vào mục ảnh phụ kiện của Bước 3, không tạo cảnh người thật; không chọn ảnh nào thì vẫn đưa tất cả thành cảnh như cũ.
+
 ## v1.11.3 - 2026-12-17
 - Nút Làm lại theo giao diện Flow mới: bấm dấu ⋮ trên ảnh rồi bấm “Sử dụng lại câu lệnh” trong menu, sau đó thao tác như cũ (đường cũ vẫn giữ làm dự phòng); kiểm tra trực tiếp trên Flow thật trong trình duyệt của tool.
 

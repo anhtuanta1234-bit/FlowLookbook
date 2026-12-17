@@ -1,5 +1,5 @@
 {
-  "version": "1.11.3",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.3/Flow.Lookbook.Setup.1.11.3.exe",
-  "notes": "- Nút Làm lại theo giao diện Flow mới: bấm dấu ⋮ trên ảnh rồi bấm “Sử dụng lại câu lệnh” trong menu, sau đó thao tác như cũ (đường cũ vẫn giữ làm dự phòng); kiểm tra trực tiếp trên Flow thật trong trình duyệt của tool."
+  "version": "1.11.4",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.4/Flow.Lookbook.Setup.1.11.4.exe",
+  "notes": "- Bước 0: khi đang bấm chọn ảnh (hoặc cảnh chụp video), bấm “Đưa sang Bước 3” chỉ đưa các ảnh đang chọn vào mục ảnh phụ kiện của Bước 3, không tạo cảnh người thật; không chọn ảnh nào thì vẫn đưa tất cả thành cảnh như cũ."
 }

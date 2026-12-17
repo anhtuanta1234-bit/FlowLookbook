@@ -604,6 +604,16 @@ test('nut Dung doi thanh "Tiep tuc chay" sau khi dung va doi lai thanh "Dung" kh
   assert.match(src, /đã dừng lưu 2K/, 'anh 2K dang luu do thi hien nhan trung tinh, khong phai loi do');
 });
 
+test('Bước 0: đang chọn ảnh thì Đưa sang Bước 3 chỉ thêm vào ảnh phụ kiện; không chọn thì đưa tất cả thành cảnh', () => {
+  const to3 = src.slice(src.indexOf('if (to3Btn) to3Btn.onclick'), src.indexOf('const skipBtn'));
+  assert.match(to3, /const selected = state\.items\.filter\(\(x\) => x\.sel\)/, 'xét ảnh đang bấm chọn');
+  assert.match(to3, /importIndexes\(selected\.map\(\(x\) => x\.index\), 's3ex'/, 'ảnh đang chọn vào mục ảnh phụ kiện Bước 3');
+  assert.match(to3, /const already = state\.items\.some\(\(x\) => normalizeGot\(x\)\.s3\)[\s\S]*?importIndexes\(todo, 's3'/, 'không chọn ảnh nào thì đưa tất cả thành cảnh như cũ');
+  const vid = src.slice(src.indexOf('if (videoTo3Btn) videoTo3Btn.onclick'), src.indexOf('// Khôi phục trạng thái'));
+  assert.match(vid, /importCaptures\(selected\.map\(\(x\) => x\.name\), 's3ex'/, 'cảnh chụp đang chọn cũng vào ảnh phụ kiện Bước 3');
+  assert.match(src, /s3ex: 'ảnh phụ kiện Bước 3'/, 'nhãn bước đích rõ ràng');
+});
+
 test('giao diện nhận dự án bị tự xóa khi sang ngày mới và không vẽ lại liên tục', () => {
   assert.match(src, /msg\.type === 'project-delete'/, 'nghe sự kiện server tự xóa dự án');
   assert.match(src, /function applyProjectDelete\(id\)/, 'bỏ dự án khỏi danh sách và chuyển sang dự án khác');
