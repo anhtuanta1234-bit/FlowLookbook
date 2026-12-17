@@ -222,6 +222,13 @@ test('Semaphore tải 2K: chạy đúng giới hạn song song, không hoá tu�
   assert.equal(sem.active, 0);
 });
 
+test('nút Làm lại theo giao diện Flow mới: bấm dấu ⋮ rồi mục Sử dụng lại câu lệnh trong menu', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  assert.match(src, /moreOptions: \(tile\) => tile\.getByRole\('button', \{ name: \/Tuỳ chọn khác/, 'dấu ⋮ trên ảnh');
+  assert.match(src, /reuseMenuItem: \(p\) => p\.locator\('text=Sử dụng lại câu lệnh'\)/, 'mục trong menu là text, không phải button role');
+  assert.match(src, /async function clickReusePrompt\(p, tile\)[\s\S]*?L\.reuse\(tile\)\.click/, 'giữ đường cũ làm dự phòng sau đường menu mới');
+});
+
 test('trang chủ Flow mới: phải bấm tab Dự án trước thì nút Dự án mới mới hiện', () => {
   const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
   assert.match(src, /getByRole\('tab', \{ name: \/Dự án\/ \}\)/, 'bấm tab Dự án ở hàng Quy trình nhanh/Dự án/Học viện');

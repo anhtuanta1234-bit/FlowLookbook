@@ -49,14 +49,15 @@ test('telegram: gửi cả thư mục thành album 10 ảnh một lần (không 
     });
     assert.deepEqual(out, { sent: 12, groups: 2 });
     assert.equal(calls.length, 2, '12 ảnh → 2 album (10 + 2), không gửi 12 lần');
-    assert.match(calls[0].url, /sendMediaGroup/);
-    const firstMedia = JSON.parse(calls[0].body.get('media'));
-    const secondMedia = JSON.parse(calls[1].body.get('media'));
-    assert.equal(firstMedia.length, 10);
-    assert.equal(secondMedia.length, 2);
-    assert.equal(firstMedia[0].type, 'document');
-    assert.equal(firstMedia[0].caption, 'dự án 1 - 06/12/2026', 'chú thích nằm ở ảnh đầu album đầu');
-    assert.ok(!secondMedia[0].caption, 'album sau không lặp chú thích');
+    assert.ok(calls.every((c) => /sendMediaGroup/.test(c.url)));
+    // Album gửi song song nên thứ tự gọi không cố định: phân theo số ảnh trong album.
+    const medias = calls.map((c) => JSON.parse(c.body.get('media')));
+    const ten = medias.find((m) => m.length === 10);
+    const two = medias.find((m) => m.length === 2);
+    assert.ok(ten && two, 'phải có đúng một album 10 ảnh và một album 2 ảnh');
+    assert.equal(ten[0].type, 'document');
+    assert.equal(ten[0].caption, 'dự án 1 - 06/12/2026', 'chú thích nằm ở ảnh đầu album đầu');
+    assert.ok(!two[0].caption, 'album sau không lặp chú thích');
   } finally {
     globalThis.fetch = realFetch;
     fs.rmSync(dir, { recursive: true, force: true });

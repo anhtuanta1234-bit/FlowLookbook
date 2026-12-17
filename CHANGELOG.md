@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.11.3 - 2026-12-17
+- Nút Làm lại theo giao diện Flow mới: bấm dấu ⋮ trên ảnh rồi bấm “Sử dụng lại câu lệnh” trong menu, sau đó thao tác như cũ (đường cũ vẫn giữ làm dự phòng); kiểm tra trực tiếp trên Flow thật trong trình duyệt của tool.
+
 ## v1.11.2 - 2026-12-15
 - Các nút Làm lại/Chạy lại: bấm liên tiếp nhiều lần chỉ tạo đúng một lượt — nút bị khoá ngay khi bấm và server bỏ qua các lần bấm trùng (đặc biệt xoá logo không còn chạy vòng lặp tốn lượt free). Nút Tiếp tục đổi Gmail chỉ reset bộ đếm lượt khi thật sự mở lại một cảnh.
 

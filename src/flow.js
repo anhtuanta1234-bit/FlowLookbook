@@ -29,6 +29,10 @@ const L = {
   ratio: (p) => p.locator('button[aria-label^="Tỷ lệ khung hình"], button[aria-label^="Aspect ratio"]').first(),
   ratio916: (p) => p.locator('[role=menuitemradio]', { hasText: /^\s*9:16\b/ }).first(),
   reuse: (tile) => tile.getByRole('button', { name: /Sử dụng lại câu lệnh/ }).first(),
+  // Giao diện Flow mới: nút "Sử dụng lại câu lệnh" nằm trong menu dấu ⋮ ("Tuỳ chọn khác") của ảnh,
+  // không còn là nút riêng trên ô ảnh. Mục trong menu là thẻ span chữ nên tìm theo text.
+  moreOptions: (tile) => tile.getByRole('button', { name: /Tuỳ chọn khác|Tùy chọn khác|More options/i }).first(),
+  reuseMenuItem: (p) => p.locator('text=Sử dụng lại câu lệnh').first(),
 };
 
 class Lock {
@@ -178,6 +182,32 @@ async function waitLoggedIn(page, timeoutMs = 20000) {
     await sleep(500);
   }
   return isLoggedIn(page);
+}
+
+// Bấm "Sử dụng lại câu lệnh" cho nút Làm lại theo giao diện Flow mới:
+// dấu ⋮ ("Tuỳ chọn khác") trên ảnh -> mục "Sử dụng lại câu lệnh" trong menu.
+// Giao diện cũ (nút riêng trên ô ảnh) vẫn dùng làm dự phòng.
+async function clickReusePrompt(p, tile) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const dots = L.moreOptions(tile);
+    if (await dots.count().catch(() => 0)) {
+      await tile.hover().catch(() => {});
+      await dots.click().catch(async () => dots.click({ force: true }));
+      await human();
+      const item = L.reuseMenuItem(p);
+      const seen = await item.waitFor({ state: 'visible', timeout: 6000 }).then(() => true).catch(() => false);
+      if (seen) {
+        await item.click().catch(async () => item.click({ force: true }));
+        return true;
+      }
+      await p.keyboard.press('Escape').catch(() => {});
+      await human();
+    } else break;
+  }
+  // Dự phòng giao diện cũ: nút "Sử dụng lại câu lệnh" ngay trên ô ảnh.
+  await tile.hover().catch(() => {});
+  await L.reuse(tile).click({ force: true, timeout: 15000 });
+  return true;
 }
 
 async function newFlowProject(page) {
@@ -1024,11 +1054,11 @@ async function generate({ key, url, files, prompt, rerunRef, isCanceled, onUrl, 
         await tile.scrollIntoViewIfNeeded();
         await tile.hover();
         await human();
-        await L.reuse(tile).click({ force: true, timeout: 15000 });
+        await clickReusePrompt(p, tile);
         await human();
         // đợi Flow nạp lại câu lệnh vào ô nhập
         const t0 = Date.now();
-        while (Date.now() - t0 < 15000) {
+        while (Date.now() - t0 < 20000) {
           const txt = (await readComposer(p)) || '';
           if (txt.trim()) break;
           await sleep(300);
@@ -1472,4 +1502,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
   }
 }
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject, clickReusePrompt } };
