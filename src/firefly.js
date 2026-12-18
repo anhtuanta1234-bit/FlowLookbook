@@ -140,7 +140,8 @@ async function downloadReady(page) {
 
 // Sau khi bấm Xóa, Firefly chạy vài giây rồi hiện ĐÚNG câu này trên ảnh.
 // Nút Tải xuống có thể đã tồn tại từ trước → không được dùng nó làm tín hiệu xong.
-const isRemovalDone = (text) => /đã hoàn tất thao tác tạo sinh|hoàn tất thao tác tạo sinh|generative remove (?:complete|done)|removal complete/i.test(String(text || ''));
+// Nhận nhiều cách Firefly báo xong (bản tiếng Việt/Anh, có hoặc không có chữ "tạo sinh").
+const isRemovalDone = (text) => /(?:đã\s+)?hoàn tất thao tác(?:\s+tạo sinh)?|hoàn thành thao tác|generative (?:remove|fill|edit) (?:complete|done|finished)|removal (?:complete|done)/i.test(String(text || ''));
 
 async function removalComplete(page, state) {
   const s = state || await readPageState(page);
@@ -148,14 +149,34 @@ async function removalComplete(page, state) {
   return await L.removalDone(page).isVisible().catch(() => false);
 }
 
+// Tab bị đóng/hủy giữa lúc chờ: báo ngay lý do thật thay vì treo 3 phút rồi báo "chưa thấy hoàn tất".
+function tabClosedError(what) {
+  return Object.assign(new Error(`Tab Firefly đã bị đóng trong lúc ${what}. Hãy bấm “Làm lại xóa logo”.`), { code: 'FIREFLY_TAB_CLOSED' });
+}
+
 async function waitForRemovalComplete(page, timeoutMs = 180000) {
   const end = Date.now() + timeoutMs;
   while (Date.now() < end) {
+    if (page.isClosed()) throw tabClosedError('chờ xóa logo');
+    // Tab bị Adobe đẩy về trang khác (đăng xuất/hết phiên): chờ tiếp cũng vô ích.
+    const url = page.url();
+    if (/firefly\.adobe\.com/i.test(url) && !/image-editor/i.test(url)) {
+      throw Object.assign(new Error('Firefly đã rời khỏi trang chỉnh sửa ảnh trong lúc xóa logo. Hãy bấm “Làm lại xóa logo”.'), { code: 'FIREFLY_PAGE_LEFT' });
+    }
+    // Kiểm tra locator trước (rẻ, xuyên shadow DOM kể cả toast hiện rất ngắn), rồi mới đọc text sâu.
+    if (await L.removalDone(page).isVisible().catch(() => false)) return true;
     const state = await readPageState(page);
     if (await removalComplete(page, state)) return true; // Firefly đã báo xong mới được phép tải.
+    // Một số bản Firefly render thông báo trong iframe phụ (khung phản hồi của Adobe).
+    for (const f of page.frames()) {
+      if (f === page.mainFrame()) continue;
+      const t = await f.locator('body').innerText({ timeout: 1000 }).catch(() => '');
+      if (isRemovalDone(t)) return true;
+    }
     if (await detectQuotaBlock(page, state)) throw quotaError();
-    await sleep(400);
+    await sleep(250);
   }
+  if (page.isClosed()) throw tabClosedError('chờ xóa logo');
   throw new Error('Firefly chưa báo “Đã hoàn tất thao tác tạo sinh”.');
 }
 
@@ -389,9 +410,30 @@ async function background() {
   return { ok: true };
 }
 
+// Dọn tab Firefly còn sót từ phiên trước (app/Chrome bị tắt giữa chừng): tab editor cũ hoặc
+// about:blank khôi phục lại sẽ nằm cạnh tab mới và ăn RAM. Chỉ chạy khi KHÔNG có tab nào của
+// tool đang dùng, để không đóng nhầm tab của ảnh đang chờ bấm “Chọn”.
+async function closeStrayTabs() {
+  if (tabs.size || loginKeepAlive) return 0;
+  if (!(await chrome.isRunning())) return 0;
+  const ctx = await chrome.getContext();
+  const pages = ctx.pages();
+  if (!pages.length) return 0;
+  const isEditor = (p) => /image-editor/i.test(p.url());
+  const keep = pages.find((p) => isFireflyUrl(p.url()) && !isEditor(p)) || pages[0];
+  let closed = 0;
+  for (const p of pages) {
+    if (p === keep) continue;
+    if (p.url() === 'about:blank' || isFireflyUrl(p.url())) { await p.close().catch(() => {}); closed++; }
+  }
+  return closed;
+}
+
 async function getTab(key) {
   const existing = tabs.get(key);
   if (existing) return existing;
+  // Phiên mới (app khởi động lại): dọn tab cũ trước khi mở tab của ảnh này.
+  if (!tabs.size) await closeStrayTabs().catch(() => {});
   cancelIdleClose(); // ảnh kế tiếp dùng lại Chrome đang ấm, không khởi động lại từ đầu
   const pr = (async () => {
     const page = await chrome.newBackgroundPage();
@@ -738,15 +780,26 @@ async function waitForDownloadClick(page, timeoutMs = 180000) {
   page.on('download', onDownload);
   try {
     await installDownloadHook(page);
-    await L.downloadBtn(page).click({ force: true, timeout: 30000 }).catch(() => null);
     const end = Date.now() + timeoutMs;
+    // Nút Tải xuống đôi khi bị hộp thoại/popover che hoặc chưa active đúng lúc: bấm lại
+    // mỗi ~6 giây thay vì chỉ bấm 1 lần rồi chờ vô ích tới 3 phút.
+    let nextClick = 0;
     while (Date.now() < end) {
       if (download) return download;
+      if (page.isClosed()) throw tabClosedError('tải ảnh sạch');
+      if (Date.now() >= nextClick) {
+        nextClick = Date.now() + 6000;
+        const btn = L.downloadBtn(page);
+        if ((await btn.isVisible().catch(() => false)) && (await btn.isEnabled().catch(() => true))) {
+          await btn.click({ force: true, timeout: 8000 }).catch(() => null);
+        }
+      }
       const state = await readPageState(page);
       // Chỉ coi là hết lượt khi KHÔNG có nút tải: ảnh đã tạo thì vẫn cho tải tiếp.
       if (await detectQuotaBlock(page, state) && !(await downloadReady(page))) throw quotaError();
-      await sleep(400);
+      await sleep(300);
     }
+    if (page.isClosed()) throw tabClosedError('tải ảnh sạch');
     throw new Error('Firefly chưa tạo xong ảnh để tải xuống.');
   } finally {
     page.off('download', onDownload);
@@ -838,6 +891,9 @@ async function prepareScene({ projectId, sceneId, imagePath, onPhase, isCanceled
       assertNotCanceled(isCanceled);
 
       onPhase?.(`Đang mở Cài đặt cọ, chọn cỡ ${cfg.get().logoBrushSize}…`);
+      // Bấm công cụ xóa xong Adobe có thể bật hộp thoại (Xác nhận cắt / hết dung lượng lưu trữ)
+      // đè lên canvas: đóng lần nữa ngay trước khi chấm, nếu không nét cọ rơi ra ngoài ảnh.
+      await dismissFireflyDialogs(p).catch(() => {});
       onPhase?.('Đang chấm vào đúng vùng logo trên ảnh 9:16…');
       await applyBrush(p, cfg.get().logoRemoveMask, imagePath, cfg.get().logoBrushSize, ratio916);
       if (await detectQuotaBlock(p)) throw quotaError();
@@ -1159,7 +1215,9 @@ async function downloadPrepared({ projectId, sceneId, targetPath, matchSize, onP
       fs.writeFileSync(tmp, buffer);
       const size = imageDimensions(tmp);
       if (!size || !size.width || !size.height) throw new Error('File tải về từ Firefly không đọc được.');
-      const finalExt = path.extname(download.suggestedFilename() || '') || path.extname(targetPath) || '.png';
+      // Đuôi file lấy theo NỘI DUNG ảnh (trước đây đọc biến `download` không tồn tại → ReferenceError).
+      const extByBytes = imageExtFromBuffer(buffer);
+      const finalExt = (extByBytes ? '.' + extByBytes : '') || path.extname(targetPath) || '.png';
       const final = targetPath.replace(/\.[^.\\/]+$/, '') + finalExt;
       fs.rmSync(final, { force: true });
       fs.renameSync(tmp, final);
@@ -1327,9 +1385,12 @@ async function preview({ projectId, sceneId } = {}) {
   } catch (_) { await detachPreview(tab); return { ok: false }; }
 }
 
+// Chrome Firefly vừa được mở lại: dọn tab editor/about:blank khôi phục từ phiên cũ.
+chrome.setLaunchCleanup(() => closeStrayTabs().catch(() => {}));
+
 module.exports = {
   status, checkQuota, open, reveal, background, preview,
   prepareScene, holdPrepared, savePrepared, preparedImage, downloadPrepared, discardScene, hasSceneTab,
-  closeProjectTabs, closeAll, closeIdleNow, cancelScenes, removePreviewDir,
-  _test: { normalizeMask, fireflyHome, editorUrl, isQuotaText, isRemovalDone, waitForFireflyReady, clickEnabledAny, readPageState, selectAspect916, setBrushSize, findCanvas, applyBrush },
+  closeProjectTabs, closeAll, closeIdleNow, cancelScenes, removePreviewDir, closeStrayTabs,
+  _test: { normalizeMask, fireflyHome, editorUrl, isQuotaText, isRemovalDone, waitForFireflyReady, clickEnabledAny, readPageState, selectAspect916, setBrushSize, findCanvas, applyBrush, closeStrayTabs },
 };

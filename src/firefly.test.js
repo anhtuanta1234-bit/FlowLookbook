@@ -218,6 +218,7 @@ test('chọn khung hình chuẩn 9:16 trước khi chấm vùng logo', () => {
 test('báo rõ từng thao tác Firefly trên Bước 4, có xác nhận cắt và chờ thông báo hoàn tất', () => {
   assert.ok(src.includes("name: /^Xác nhận cắt$/i"), 'Giao diện hiện có hộp xác nhận sau khi bấm Cắt');
   assert.ok(src.includes('await dismissFireflyDialogs(p)'), 'Phải đóng hộp chắn trước khi chấm cọ');
+  assert.match(src, /logoBrushSize\}…`\);\n(?:.*\n){0,2}?\s*await dismissFireflyDialogs\(p\)\.catch\(\(\) => \{\}\);\n\s*onPhase\?\.\('Đang chấm vào đúng vùng logo/, 'Đóng hộp thoại lần nữa ngay trước khi chấm cọ');
   assert.ok(src.includes('await waitForRemovalComplete(p)'), 'Chờ Firefly báo xong mới cho tải');
   assert.ok(src.includes('Đang cắt ảnh về khung chuẩn 9:16…'));
   assert.ok(src.includes('Đang bấm công cụ Chấm sửa và xóa…'));
@@ -303,6 +304,41 @@ test('mỗi ảnh mở một tab Firefly mới và đóng tab khi ảnh xong', (
   assert.match(src, /async function releaseTab\(key\)[\s\S]*?t\.page\.close\(\)/, 'xong/lỗi thì đóng tab, ảnh kế mở tab mới');
 });
 
+test('nhận nhiều cách Firefly báo hoàn tất (không bỏ sót khi Adobe đổi câu chữ)', () => {
+  assert.equal(_test.isRemovalDone('Đã hoàn tất thao tác tạo sinh'), true);
+  assert.equal(_test.isRemovalDone('Hoàn tất thao tác'), true, 'bản không có chữ “tạo sinh” vẫn phải nhận');
+  assert.equal(_test.isRemovalDone('Hoàn thành thao tác xóa'), true);
+  assert.equal(_test.isRemovalDone('Generative remove complete'), true);
+  assert.equal(_test.isRemovalDone('Removal done'), true);
+  assert.equal(_test.isRemovalDone('Đang xóa đối tượng'), false);
+  assert.equal(_test.isRemovalDone('Lượt tạo miễn phí theo ngày'), false);
+});
+
+test('tab Firefly bị đóng giữa chừng thì báo ngay, không treo 3 phút', () => {
+  assert.match(src, /function tabClosedError\(what\)/);
+  assert.match(src, /FIREFLY_PAGE_LEFT/, 'bị đẩy khỏi trang chỉnh sửa thì báo ngay, không chờ đủ 3 phút');
+  assert.match(src, /if \(page\.isClosed\(\)\) throw tabClosedError\('chờ xóa logo'\)/);
+  assert.match(src, /if \(page\.isClosed\(\)\) throw tabClosedError\('tải ảnh sạch'\)/, 'lúc tải ảnh cũng báo đúng lý do');
+  assert.match(src, /for \(const f of page\.frames\(\)\)[\s\S]*?isRemovalDone\(t\)/, 'đọc thêm iframe phụ của Adobe');
+});
+
+test('nút Tải xuống được bấm lại định kỳ thay vì chỉ một lần', () => {
+  assert.match(src, /let nextClick = 0;/);
+  assert.match(src, /nextClick = Date\.now\(\) \+ 6000;/, 'bấm lại mỗi ~6 giây nếu chưa có download');
+  assert.match(src, /await btn\.click\(\{ force: true, timeout: 8000 \}\)\.catch\(\(\) => null\)/);
+});
+
+test('tải ảnh sạch bằng đường downloadPrepared không còn lỗi biến download', () => {
+  assert.ok(!/download\.suggestedFilename\(\)/.test(src), 'không đọc biến download không tồn tại');
+  assert.match(src, /const extByBytes = imageExtFromBuffer\(buffer\);/, 'lấy đuôi ảnh theo nội dung tải về');
+});
+
+test('dọn tab Firefly cũ khi app khởi động lại và chỉ dọn khi không có tab đang dùng', () => {
+  assert.match(src, /async function closeStrayTabs\(\) \{\n  if \(tabs\.size \|\| loginKeepAlive\) return 0;/);
+  assert.match(src, /if \(!tabs\.size\) await closeStrayTabs\(\)\.catch\(\(\) => \{\}\);/, 'mở tab mới thì dọn tab phiên cũ trước');
+  assert.match(src, /chrome\.setLaunchCleanup\(\(\) => closeStrayTabs\(\)\.catch\(\(\) => \{\}\)\)/);
+});
+
 test('tăng tốc bằng chờ theo điều kiện thật, không sleep cố định dài', () => {
   assert.match(src, /const UI_TICK_MS = 150/);
   assert.match(src, /async function waitUntil\(check, timeoutMs, label, tickMs = UI_TICK_MS\)/);
@@ -311,6 +347,6 @@ test('tăng tốc bằng chờ theo điều kiện thật, không sleep cố đ�
   assert.ok(!/await sleep\((?:600|800|900|1000|1200|1500)\)/.test(src), 'Không được ngủ cố định các mốc cũ');
   assert.match(src, /const remain = minWaitMs - \(Date\.now\(\) - start\);[\s\S]*?return true;\r?\n\}/, 'Editor không cộng thêm 5s sau khi đã chờ lúc mở tab');
   assert.match(src, /await waitClickable\(page, \[L\.removeBtn, L\.removeBtnText\], \{ timeout: 2500/, 'Chờ cọ được Firefly ghi nhận thay vì sleep 900ms');
-  assert.match(src, /await sleep\(400\);\n  \}\n  throw new Error\('Firefly chưa báo/);
+  assert.match(src, /await sleep\(250\);\n  \}\n  if \(page\.isClosed\(\)\) throw tabClosedError\('chờ xóa logo'\);\n  throw new Error\('Firefly chưa báo/);
 });
 

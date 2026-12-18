@@ -77,3 +77,29 @@ test('mỗi trình duyệt mở Flow có cổng điều khiển riêng', () => {
   assert.match(src, /FLOW_BROWSER_PORTS = \{ chrome: 9333, brave: 19334, coccoc: 19335 \}/);
   assert.match(src, /getPort: \(\) => FLOW_BROWSER_PORTS\[cfg\.get\(\)\.flowBrowser \|\| 'chrome'\]/);
 });
+
+test('không để Chrome khôi phục phiên cũ (nguồn gốc các tab about:blank nhân lên)', () => {
+  assert.match(src, /function prepareStartupPrefs\(dir\)/, 'có hàm ghi sẵn Preferences trước khi mở Chrome');
+  assert.match(src, /j\.session\.restore_on_startup = 5/, 'mở trang New Tab thay vì khôi phục phiên cũ');
+  assert.match(src, /if \(j\.session\.startup_urls\) delete j\.session\.startup_urls/, 'bỏ danh sách trang khôi phục');
+  assert.match(src, /j\.profile\.exit_type = 'Normal'/, 'đánh dấu lần trước thoát bình thường');
+  assert.match(src, /j\.profile\.exited_cleanly = true/);
+  assert.match(src, /prepareStartupPrefs\(dir\); \/\/ không khôi phục phiên cũ/, 'luôn dọn phiên trước khi spawn Chrome');
+  assert.match(src, /'--hide-crash-restore-bubble'/, 'không hiện bong bóng “Khôi phục trang”');
+  assert.match(src, /await s\.send\('Browser\.close'\)/, 'đóng Chrome qua CDP trước khi taskkill để ghi nhận thoát sạch');
+});
+
+test('dọn tab about:blank sót mà không đóng nhầm tab đang dùng', () => {
+  assert.match(src, /const leasedPages = new Set\(\)/, 'nhớ các tab đã cấp cho lượt chạy');
+  assert.match(src, /if \(!leasedPages\.has\(pg\) && pg\.url\(\) === 'about:blank'\) await pg\.close\(\)/, 'chỉ đóng tab trống không thuộc tool');
+  assert.match(src, /leasedPages\.add\(page\)/, 'tab vừa cấp được đánh dấu đang dùng');
+  assert.match(src, /page\.on\('close', \(\) => \{ leasedPages\.delete\(page\)/, 'tab đóng thì bỏ khỏi danh sách');
+});
+
+test('trình duyệt vừa mở lại thì chạy dọn tab phiên cũ đúng một lần', () => {
+  assert.match(src, /let launchCleanup = null;/, 'flow/firefly đăng ký được hàm dọn tab');
+  assert.match(src, /let pendingLaunchCleanup = false;/);
+  assert.match(src, /if \(launchedHere\) pendingLaunchCleanup = true;/, 'chỉ đánh dấu khi chính tool vừa spawn Chrome');
+  assert.match(src, /if \(pendingLaunchCleanup\) \{[\s\S]*?await launchCleanup\(\)/, 'chạy dọn tab ngay lượt mở tab đầu tiên');
+  assert.match(src, /setLaunchCleanup, isRunning/, 'API setLaunchCleanup được export');
+});

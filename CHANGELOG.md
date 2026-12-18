@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## v1.11.9 - 2026-12-18
+- Hết cảnh nhiều tab `about:blank` mọc cạnh tab Flow: tool đóng Chrome đúng cách và không để Chrome khôi phục lại phiên cũ (nguồn gốc các tab rỗng nhân lên mỗi lần chạy).
+- Dọn tab `about:blank` còn sót ngay khi mở tab mới và ngay sau khi trình duyệt vừa được mở lại, chỉ giữ tab Flow/Firefly thật đang dùng.
+- Adobe Firefly: dọn tab chỉnh sửa cũ còn sót từ lần chạy trước, không để tab cũ nằm cạnh tab mới và ăn RAM.
+- Sửa lỗi báo sai “Firefly chưa báo Đã hoàn tất thao tác tạo sinh” khi tab Firefly bị đóng hoặc bị đẩy khỏi trang chỉnh sửa: giờ báo đúng lý do ngay, không treo 3 phút.
+- Nhận thêm nhiều cách Firefly báo xong (bản tiếng Việt không có chữ “tạo sinh”, bản tiếng Anh, thông báo trong iframe phụ).
+- Nút “Tải xuống” của Firefly được bấm lại định kỳ nếu chưa thấy file, thay vì bấm một lần rồi chờ vô ích.
+- Sửa lỗi tải ảnh sạch từ Firefly (đọc nhầm biến `download` không tồn tại); đuôi file lấy theo nội dung ảnh thật.
+- Đóng lại hộp thoại chắn của Firefly ngay trước khi chấm cọ để nét cọ không rơi ra ngoài ảnh.
+
 ## v1.11.8 - 2026-12-17
 - Sửa lỗi dự án đang ở Bước 4 bị đẩy về Bước 1 sau khi mở lại app: giờ giữ đúng bước và đúng ảnh đang làm.
 - Sửa lỗi tạo cảnh Bước 3 với ảnh không tồn tại: tool báo lỗi rõ và không tạo cảnh trỏ tới file rỗng (ảnh vỡ khi chạy Flow).

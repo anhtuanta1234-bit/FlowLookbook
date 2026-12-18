@@ -144,6 +144,29 @@ function seedProfile(dir, seedFrom) {
   try { fs.cpSync(src, dir, { recursive: true }); } catch (_) {}
 }
 
+// Tool tắt Chrome bằng taskkill nên Chrome luôn ghi "Crashed" vào profile. Lần mở sau Chrome
+// khôi phục nguyên phiên cũ: rất nhiều tab about:blank (tab đang mở dở lúc bị tắt) nằm cạnh
+// tab Flow và cứ nhân lên sau mỗi lần chạy. Ghi đè trước khi khởi động để Chrome mở sạch.
+function prepareStartupPrefs(dir) {
+  const file = path.join(dir, 'Default', 'Preferences');
+  try {
+    let j = {};
+    if (fs.existsSync(file)) {
+      try { j = JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch (_) { return; } // file lạ: không ghi đè
+    } else {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+    }
+    // 5 = mở trang New Tab; startUrl vẫn được mở bằng tham số dòng lệnh.
+    j.session = j.session && typeof j.session === 'object' ? j.session : {};
+    if (j.session.restore_on_startup !== 5) j.session.restore_on_startup = 5;
+    if (j.session.startup_urls) delete j.session.startup_urls;
+    j.profile = j.profile && typeof j.profile === 'object' ? j.profile : {};
+    if (j.profile.exit_type !== 'Normal') j.profile.exit_type = 'Normal';
+    if (j.profile.exited_cleanly !== true) j.profile.exited_cleanly = true;
+    fs.writeFileSync(file, JSON.stringify(j));
+  } catch (_) {}
+}
+
 // Chrome mới có bản vẫn hiện bong bóng Google Dịch dù đã có cờ --disable-translate.
 // Ghi thẳng vào profile (lúc Chrome chưa chạy) để trang tiếng Anh không bị hỏi dịch.
 function disableTranslatePrefs(dir) {
@@ -170,6 +193,12 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   let browser = null;
   let starting = null;
   let chromePid = null; // PID của process Chrome mà bộ này đã spawn
+  // Tab do newBackgroundPage() cấp ra: dùng để dọn tab about:blank còn sót mà không đóng
+  // nhầm tab của lượt đang chạy (tab vừa cấp vẫn là about:blank cho tới khi goto xong).
+  const leasedPages = new Set();
+  // Dọn tab phiên cũ ngay sau khi trình duyệt vừa được khởi động lại (flow/firefly tự đăng ký).
+  let launchCleanup = null;
+  let pendingLaunchCleanup = false;
 
   let runtimePort = null; // cổng thực tế sau khi quét tránh trùng với trình duyệt của tool khác
   const port = () => Math.max(1, Number(runtimePort || getPort()) || 9333);
@@ -203,6 +232,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     if (browser && browser.isConnected()) return Promise.resolve(browser);
     if (starting) return starting;
     starting = (async () => {
+      let launchedHere = false;
       let p = port();
       // Đã có trình duyệt của chính bộ này chạy ngầm từ trước (kể cả ở cổng đã quét tránh trùng lần trước)?
       // Nối lại đúng cổng đó thay vì mở thêm một tiến trình trùng hồ sơ.
@@ -228,6 +258,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
         seedProfile(dir, seedFrom); // copy profile cũ trước khi Chrome khởi động
         fs.mkdirSync(dir, { recursive: true });
         if (stagingDownload) { setDownloadPrefs(dir); }
+        prepareStartupPrefs(dir); // không khôi phục phiên cũ (tránh nhân bản tab about:blank)
         if (muteTranslate) disableTranslatePrefs(dir); // không hiện thanh/bong bóng Google Dịch
         const args = [
           `--remote-debugging-port=${p}`,
@@ -242,7 +273,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
           // giữ trang chạy bình thường khi cửa sổ bị che khuất (nếu không Chrome sẽ làm chậm trang ẩn)
           '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
           // Chạy như app: không hiện bong bóng Google Dịch, không hiện bubble/shelf tải xuống của Chrome.
-          '--disable-translate', '--disable-download-notification',
+          '--disable-translate', '--disable-download-notification', '--hide-crash-restore-bubble',
           '--disable-features=CalculateNativeWinOcclusion,Translate,TranslateUI,DownloadBubble,DownloadBubbleV2',
         ];
         // Chạy ngầm = không đẩy cửa sổ lên, KHÔNG thu nhỏ (thu nhỏ làm canvas Firefly co lại).
@@ -250,6 +281,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
         args.push(startUrl);
         const child = spawn(exe, args, { detached: true, stdio: 'ignore' });
         chromePid = child.pid;
+        launchedHere = true;
         child.unref();
         for (let i = 0; i < 40; i++) { if (await pingCdp(p)) break; await new Promise((r) => setTimeout(r, 500)); }
         if (!(await pingCdp(p))) throw new Error('Chrome không mở được cổng điều khiển.');
@@ -259,6 +291,9 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       // Thư mục tải xuống đặt theo từng dự án trước mỗi lượt tải 2K (flow.js qua CDP), không đặt dùng chung ở đây.
       // Firefly khởi động trong automation thì đẩy ra ngoài màn hình NGAY, không để ló lên dù 1 giây.
       if (maximized && !visible) await setOffscreen(browser).catch(() => {});
+      // Chrome vừa được mở lại có thể mang theo tab phiên cũ: dọn ngay ở lượt tab đầu tiên
+      // (không dọn trong ensureBrowser để tránh gọi lại chính nó).
+      if (launchedHere) pendingLaunchCleanup = true;
       return browser;
     })();
     const done = () => { starting = null; };
@@ -389,11 +424,21 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     const run = async () => {
       const b = await ensureBrowser();
       const ctx = b.contexts()[0] || (await b.newContext());
+      // Chrome vừa được mở lại: dọn tab khôi phục từ phiên cũ trước khi mở tab mới.
+      if (pendingLaunchCleanup) {
+        pendingLaunchCleanup = false;
+        if (launchCleanup) { try { await launchCleanup(); } catch (_) {} }
+      }
       // Chờ nếu đã mở đủ số tab tối đa để tránh hết RAM — đếm theo số tab THẬT và chỉ chờ tối đa 30 giây
       // (bộ đếm cũ có thể lệch khi tab đóng bất thường/đổi trình duyệt, chờ vô hạn sẽ treo mọi lượt tải).
       const waitStart = Date.now();
       while (ctx.pages().length >= maxTabs() && Date.now() - waitStart < 30000) {
         await new Promise((r) => setTimeout(r, 500));
+      }
+      // Dọn tab about:blank rỗng còn sót qua các lần chạy trước, TRỪ tab tool đang dùng.
+      // Tab vừa cấp vẫn là about:blank tới khi goto xong nên phải nhớ trong leasedPages.
+      for (const pg of ctx.pages()) {
+        if (!leasedPages.has(pg) && pg.url() === 'about:blank') await pg.close().catch(() => {});
       }
       openPages = ctx.pages().length;
       // Chỉ mở tab Ở NỀN. Tuyệt đối không dùng ctx.newPage() làm phương án dự phòng vì nó
@@ -401,10 +446,11 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
       for (let attempt = 0; attempt < 2; attempt++) {
         let targetId = '';
         let ok = false;
+        let waiter = null;
         try {
           const s = await b.newBrowserCDPSession();
           try {
-            const waiter = ctx.waitForEvent('page', { timeout: 10000 });
+            waiter = ctx.waitForEvent('page', { timeout: 10000 });
             const created = await s.send('Target.createTarget', { url: 'about:blank', background: true });
             targetId = created?.targetId || '';
             const page = await waiter;
@@ -415,6 +461,9 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
           } finally {
             // Chỉ đóng target khi KHÔNG nhận được tab (timeout/lỗi): tránh để lại tab about:blank rỗng.
             if (!ok && targetId) await s.send('Target.closeTarget', { targetId }).catch(() => {});
+            // Nếu createTarget lỗi trước khi waiter kịp nhận tab, waiter vẫn treo và sẽ
+            // reject sau 10 giây (unhandled rejection) — luôn "nuốt" waiter ở nhánh lỗi.
+            if (!ok && waiter) waiter.catch(() => {});
             await s.detach().catch(() => {});
           }
         } catch (_) {
@@ -431,10 +480,14 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     createChain = r.catch(() => {});
     // Theo dõi số tab đang mở: giảm khi tab bị đóng.
     r.then((page) => {
-      page.on('close', () => { openPages = Math.max(0, openPages - 1); });
+      leasedPages.add(page);
+      page.on('close', () => { leasedPages.delete(page); openPages = Math.max(0, openPages - 1); });
     }).catch(() => { openPages = Math.max(0, openPages - 1); });
     return r;
   }
+
+  // flow/firefly đăng ký hàm dọn tab phiên cũ; chỉ chạy sau khi trình duyệt vừa được mở lại.
+  const setLaunchCleanup = (fn) => { launchCleanup = typeof fn === 'function' ? fn : null; };
 
   const isRunning = () => pingCdp(port());
 
@@ -455,6 +508,13 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
   // Đóng toàn bộ cửa sổ Chrome của bộ này (tab dự án, tab Firefly, tiến trình CDP).
   async function close() {
     if (browser) {
+      // Đóng Chrome bằng CDP Browser.close trước: Chrome ghi "thoát bình thường" và không
+      // khôi phục lại toàn bộ tab cũ ở lần mở sau (nguồn gốc các tab about:blank bị nhân lên).
+      try {
+        const s = await browser.newBrowserCDPSession();
+        try { await s.send('Browser.close'); } catch (_) {}
+        await s.detach().catch(() => {});
+      } catch (_) {}
       try {
         for (const ctx of browser.contexts()) {
           for (const pg of ctx.pages()) { await pg.close().catch(() => {}); }
@@ -465,6 +525,8 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     }
     starting = null;
     openPages = 0;
+    leasedPages.clear();
+    pendingLaunchCleanup = false;
     runtimePort = null;
     const killed = new Set();
     if (chromePid) { await killTree(chromePid); killed.add(chromePid); chromePid = null; }
@@ -474,7 +536,7 @@ function createChrome({ getPort, profileName, startUrl, seedFrom, minWindow, max
     }
   }
 
-  return { ensureBrowser, getContext, findChrome, hideWindow, showWindow, newBackgroundPage, isRunning, findToolChromePids, close, currentPort: () => port() };
+  return { ensureBrowser, getContext, findChrome, hideWindow, showWindow, newBackgroundPage, setLaunchCleanup, isRunning, findToolChromePids, close, currentPort: () => port() };
 }
 
 const flowProfileName = () => {

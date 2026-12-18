@@ -348,7 +348,12 @@ async function closeStrayTabs() {
   if (!(await chrome.isRunning())) return 0;
   const ctx = await chrome.getContext();
   const pages = ctx.pages();
-  const keep = pages.find((p) => /^https:\/\/flow\.google\.com\/(project\/|$|\?)/.test(p.url()) && !/accounts\.google/.test(p.url())) || pages[0];
+  // Giữ tab Flow thật (ưu tiên trang chủ, rồi tab dự án); nếu không có mới giữ tab đầu tiên.
+  const flowPage = (p) => /^https:\/\/flow\.google\.com\/(project\/|$|\?)/.test(p.url()) && !/accounts\.google/.test(p.url());
+  const keep = pages.find((p) => flowPage(p) && /^https:\/\/flow\.google\.com\/?(\?|$)/.test(p.url()))
+    || pages.find(flowPage)
+    || pages.find((p) => p.url() !== 'about:blank')
+    || pages[0];
   let closed = 0;
   for (const page of pages) {
     if (page === keep) continue;
@@ -1563,5 +1568,9 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
     }
   }
 }
+
+// Trình duyệt Flow vừa được mở lại (sau khi app/Chrome bị kill): dọn tab khôi phục từ phiên cũ
+// ngay trước lượt mở tab đầu tiên, không để tab about:blank/dự án cũ nằm cạnh tab Flow.
+chrome.setLaunchCleanup(() => closeStrayTabs().catch(() => {}));
 
 module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, openPicker, waitPickerItem, waitPickerReady, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject, clickReusePrompt } };

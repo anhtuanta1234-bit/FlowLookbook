@@ -17,6 +17,13 @@ test('dọn tab sót lúc khởi động: đóng cả tab about:blank rỗng, gi
   assert.match(block, /u === 'about:blank'/, 'đóng các tab about:blank còn sót từ lần chạy trước');
   assert.match(block, /const keep = pages\.find/, 'chọn một tab thật để giữ cửa sổ');
   assert.ok(!/pages\.slice\(1\)/.test(block), 'không bỏ qua tab rỗng ở vị trí đầu');
+  assert.match(block, /p\.url\(\) !== 'about:blank'/, 'không chọn tab about:blank làm tab giữ lại');
+  assert.ok(block.includes('flow\\.google\\.com\\/?(\\?|$)'), 'ưu tiên giữ trang chủ Flow thật');
+});
+
+test('trình duyệt Flow vừa mở lại thì dọn tab khôi phục từ phiên cũ', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  assert.match(src, /chrome\.setLaunchCleanup\(\(\) => closeStrayTabs\(\)\.catch\(\(\) => \{\}\)\)/, 'đăng ký dọn tab ngay khi Chrome vừa spawn lại');
 });
 
 // Tab Flow giả: đủ hành vi để kiểm tra luồng "Không tìm thấy dự án" -> "Quay lại dự án" -> "Dự án mới".
