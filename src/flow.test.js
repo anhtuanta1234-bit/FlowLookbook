@@ -4,11 +4,53 @@ const fs = require('node:fs');
 const path = require('node:path');
 const flow = require('./flow');
 
-const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openPicker, waitPickerItem } = flow._test;
+const { projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, setAspect916, upscaleNotice, flowUpscaleError, chipHasModel, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openPicker, waitPickerItem, dismissCoachmark } = flow._test;
 
 const resolveNow = () => Promise.resolve();
 const never = () => new Promise(() => {});
 const rejectSoon = () => new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5));
+
+// Trang giả tối thiểu: đủ API locator để kiểm tra dismissCoachmark mà không cần trình duyệt.
+function fakeCoachPage(items) {
+  const loc = (re) => {
+    const hit = items.filter((it) => it.role !== 'text' && re.test(it.text));
+    const any = items.filter((it) => re.test(it.text));
+    const list = (arr) => ({
+      count: async () => arr.length,
+      nth: (i) => ({
+        isVisible: async () => !!arr[i]?.visible,
+        click: async () => { arr[i].clicked = true; },
+      }),
+    });
+    return { role: list(hit), any: list(any) };
+  };
+  return {
+    items,
+    getByRole: (role, opts) => loc(opts.name).role,
+    getByText: (re) => loc(re).any,
+  };
+}
+
+test('popup chào mừng của Flow mới: bấm Skip để đóng rồi chạy tiếp như cũ', async () => {
+  const items = [
+    { text: 'Next', visible: true, clicked: false },
+    { text: 'Skip', visible: true, clicked: false },
+  ];
+  const page = fakeCoachPage(items);
+  assert.equal(await dismissCoachmark(page), true, 'phải bấm được Skip');
+  assert.equal(items.find((i) => i.text === 'Skip').clicked, true, 'bấm đúng nút Skip, không bấm Next');
+  assert.equal(items.find((i) => i.text === 'Next').clicked, false);
+
+  const vi = fakeCoachPage([{ text: 'Bỏ qua', visible: true, clicked: false }]);
+  assert.equal(await dismissCoachmark(vi), true, 'giao diện tiếng Việt dùng “Bỏ qua”');
+
+  const hidden = fakeCoachPage([{ text: 'Skip', visible: false, clicked: false }]);
+  assert.equal(await dismissCoachmark(hidden), false, 'popup đã tắt thì không bấm gì');
+
+  const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');
+  assert.match(src, /await dismissCoachmark\(keep\)/, 'dọn popup ngay khi tool mở tab Flow lúc khởi động');
+  assert.match(src, /async function openProjectsTab\(page\) \{\n  await dismissCoachmark\(page\)/, 'dọn popup trước khi bấm tab Dự án');
+});
 
 test('dọn tab sót lúc khởi động: đóng cả tab about:blank rỗng, giữ một tab thật', () => {
   const src = fs.readFileSync(path.join(__dirname, 'flow.js'), 'utf8');

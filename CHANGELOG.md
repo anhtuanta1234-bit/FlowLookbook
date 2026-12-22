@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.11.10 - 2026-12-22
+- Tự bấm “Skip” đóng popup chào mừng “Welcome to the new Flow homepage” (Next/Skip) khi tool mở tab Flow, nên trang chủ không còn bị che và các bước sau chạy như cũ.
+
 ## v1.11.9 - 2026-12-18
 - Hết cảnh nhiều tab `about:blank` mọc cạnh tab Flow: tool đóng Chrome đúng cách và không để Chrome khôi phục lại phiên cũ (nguồn gốc các tab rỗng nhân lên mỗi lần chạy).
 - Dọn tab `about:blank` còn sót ngay khi mở tab mới và ngay sau khi trình duyệt vừa được mở lại, chỉ giữ tab Flow/Firefly thật đang dùng.

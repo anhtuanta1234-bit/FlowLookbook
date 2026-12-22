@@ -110,6 +110,10 @@ async function open() {
     return;
   }
   await chrome.showWindow({ maximize: true });
+  // Đóng popup chào mừng (Next/Skip) nếu đang che trang chủ Flow.
+  const home = (await chrome.getContext().catch(() => null))?.pages()
+    ?.find((p) => /^https:\/\/flow\.google\.com\/?(\?|$)/.test(p.url()));
+  if (home) await dismissCoachmark(home).catch(() => {});
 }
 const hide = () => chrome.hideWindow().catch(() => {});
 
@@ -150,6 +154,8 @@ async function reveal(url) {
   // Bỏ qua nếu tab đang được một lượt chạy dùng (lượt đó tự xử lý để không cắt ngang).
   const busy = liveTabs.has(pg) || [...dlPages].some((e) => e.page === pg);
   if (!busy && (await projectNotFound(pg))) await backToProjects(pg).catch(() => {});
+  // Popup chào mừng của Flow mới (Next/Skip) che trang chủ: đóng luôn cho người dùng thấy trang sạch.
+  if (!busy && /flow\.google\.com/.test(pg.url())) await dismissCoachmark(pg).catch(() => {});
 }
 
 async function isLoggedIn(page) {
@@ -161,9 +167,40 @@ async function isLoggedIn(page) {
 const tabs = new Map(); // key -> Promise<tab>
 const liveTabs = new WeakSet(); // các tab đang được một lượt chạy dùng (không tự bấm "Quay lại dự án" trên đó)
 
+// Flow mới bật popup chào mừng "Welcome to the new Flow homepage" (1/3, có nút Next/Skip) đè lên
+// trang chủ và chắn nút "Dự án mới". Bấm "Skip" / "Bỏ qua" để đóng rồi làm tiếp như thao tác cũ.
+async function dismissCoachmark(page) {
+  const RE = /^(?:Skip|Bỏ qua|Bỏ qua bước này)$/i;
+  let clicked = false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let hit = false;
+    for (const loc of [
+      page.getByRole('button', { name: RE }),
+      page.getByRole('link', { name: RE }),
+      page.getByText(RE),
+    ]) {
+      const n = Math.min(await loc.count().catch(() => 0), 5);
+      for (let i = 0; i < n; i++) {
+        const el = loc.nth(i);
+        if (!(await el.isVisible().catch(() => false))) continue;
+        if (await el.click({ force: true, timeout: 5000 }).then(() => true, () => false)) {
+          hit = true;
+          clicked = true;
+          break;
+        }
+      }
+      if (hit) break;
+    }
+    if (!hit) break;
+    await sleep(300); // popup nhiều bước: bấm Skip lần nữa nếu vẫn còn
+  }
+  return clicked;
+}
+
 // Giao diện Flow mới ở trang chủ: phải bấm tab “Dự án” trước thì nút “Dự án mới” mới hiện ra.
 // Giao diện cũ thì nút “Dự án mới” có sẵn — kiểm tra thấy thì bấm luôn, khỏi cần qua tab.
 async function openProjectsTab(page) {
+  await dismissCoachmark(page).catch(() => {}); // popup chào mừng có thể che tab "Dự án"
   const np = L.newProject(page);
   if (await np.isVisible().catch(() => false)) return;
   const tab = page.getByRole('tab', { name: /Dự án/ }).first();
@@ -364,6 +401,8 @@ async function closeStrayTabs() {
       closed++;
     }
   }
+  // Trang chủ Flow có popup chào mừng mới (Next/Skip): bấm Skip ngay khi tool mở tab Flow.
+  if (keep && /flow\.google\.com/.test(keep.url())) await dismissCoachmark(keep).catch(() => {});
   return closed;
 }
 
@@ -1573,4 +1612,4 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
 // ngay trước lượt mở tab đầu tiên, không để tab about:blank/dự án cũ nằm cạnh tab Flow.
 chrome.setLaunchCleanup(() => closeStrayTabs().catch(() => {}));
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, openPicker, waitPickerItem, waitPickerReady, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject, clickReusePrompt } };
+module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, openPicker, waitPickerItem, waitPickerReady, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject, clickReusePrompt, dismissCoachmark } };

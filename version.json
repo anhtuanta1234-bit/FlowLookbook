@@ -1,5 +1,5 @@
 {
-  "version": "1.11.9",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.9/Flow.Lookbook.Setup.1.11.9.exe",
-  "notes": "- Hết cảnh nhiều tab `about:blank` mọc cạnh tab Flow: tool đóng Chrome đúng cách và không để Chrome khôi phục lại phiên cũ (nguồn gốc các tab rỗng nhân lên mỗi lần chạy).\n- Dọn tab `about:blank` còn sót ngay khi mở tab mới và ngay sau khi trình duyệt vừa được mở lại, chỉ giữ tab Flow/Firefly thật đang dùng.\n- Adobe Firefly: dọn tab chỉnh sửa cũ còn sót từ lần chạy trước, không để tab cũ nằm cạnh tab mới và ăn RAM.\n- Sửa lỗi báo sai “Firefly chưa báo Đã hoàn tất thao tác tạo sinh” khi tab Firefly bị đóng hoặc bị đẩy khỏi trang chỉnh sửa: giờ báo đúng lý do ngay, không treo 3 phút.\n- Nhận thêm nhiều cách Firefly báo xong (bản tiếng Việt không có chữ “tạo sinh”, bản tiếng Anh, thông báo trong iframe phụ).\n- Nút “Tải xuống” của Firefly được bấm lại định kỳ nếu chưa thấy file, thay vì bấm một lần rồi chờ vô ích.\n- Sửa lỗi tải ảnh sạch từ Firefly (đọc nhầm biến `download` không tồn tại); đuôi file lấy theo nội dung ảnh thật.\n- Đóng lại hộp thoại chắn của Firefly ngay trước khi chấm cọ để nét cọ không rơi ra ngoài ảnh."
+  "version": "1.11.10",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.10/Flow.Lookbook.Setup.1.11.10.exe",
+  "notes": "- Tự bấm “Skip” đóng popup chào mừng “Welcome to the new Flow homepage” (Next/Skip) khi tool mở tab Flow, nên trang chủ không còn bị che và các bước sau chạy như cũ."
 }
