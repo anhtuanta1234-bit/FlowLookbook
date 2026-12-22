@@ -61,7 +61,7 @@ test('tải hết ảnh về & dọn dẹp xong mới đánh dấu Bước 3 xon
   assert.match(cleanAll, /fs\.rmSync\(tam, \{ recursive: true, force: true \}\)/);
   assert.match(cleanAll, /p\.cleaned = Date\.now\(\)/);
   assert.match(cleanAll, /ensureLogoRemovalState\(p\)/);
-  assert.match(cleanAll, /queueLogoRemoval\(id\)/, 'phải đưa vào hàng đợi sau khi đã dọn xong');
+  assert.match(cleanAll, /queueLogoRemovalForEngine\(id\)/, 'phải đưa vào hàng chờ xóa logo đúng engine sau khi đã dọn xong');
 
   const finish = slice("app.post('/api/projects/:id/finish'", '// xem ảnh 2K đã lưu');
   assert.match(finish, /p\.cleaned = Date\.now\(\)/);
@@ -336,7 +336,7 @@ test('nút Tiếp tục chạy Bước 4: chỉ đưa ảnh đã dừng về hà
   assert.match(resume, /sc\.logoRemoval\?\.status !== 'stopped'\),? ?continue/, 'chỉ xét ảnh đã dừng');
   assert.match(resume, /status: 'queued'/, 'ảnh đã dừng quay lại hàng chờ');
   assert.match(resume, /clearLogoSceneCancel\(p\.id, sc\.id\)/, 'gỡ cờ hủy để ảnh chạy lại không bị hủy oan');
-  assert.match(resume, /queueLogoRemoval\(req\.params\.id\)/, 'xếp lại hàng đợi xóa logo');
+  assert.match(resume, /queueLogoRemovalForEngine\(req\.params\.id\)/, 'xếp lại hàng đợi xóa logo đúng engine');
   assert.ok(!/quota_blocked|waiting_ok/.test(resume), 'không đụng ảnh hết lượt hoặc đang chờ Chọn');
 });
 

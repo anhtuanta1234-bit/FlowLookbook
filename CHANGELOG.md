@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## v1.12.1 - 2026-12-22
+- Thêm chế độ "Xóa logo Local": xóa logo bằng AI cục bộ (LaMa ONNX) ngay trên máy, không cần Gmail/Firefly, không giới hạn lượt.
+- Hai nút "Xóa logo Firefly" và "Xóa logo Local" trên thanh công cụ; chỉ 1 chế độ được bật và dùng chung cỡ cọ + vùng logo.
+- Local mở cửa sổ Chrome riêng (không đăng nhập, hồ sơ và cổng riêng) để xem tiến trình; ảnh xem trước hiện trong khung "Ản đã xóa logo".
+- "Chọn tất cả" chỉ có ở Local, chỉ bật khi tất cả ảnh đã xử lý xong, lưu vào anhdaxoalogo rồi gửi Telegram như bình thường.
+- Tối đa 4 ảnh Local chạy song song.
+
 ## v1.11.10 - 2026-12-22
 - Tự bấm “Skip” đóng popup chào mừng “Welcome to the new Flow homepage” (Next/Skip) khi tool mở tab Flow, nên trang chủ không còn bị che và các bước sau chạy như cũ.
 

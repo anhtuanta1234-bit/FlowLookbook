@@ -48,8 +48,10 @@ const defaults = {
   maxChromeTabs: 12, // giới hạn tổng số tab Chrome đang mở để tránh hết RAM
   autoCleanOldInstallers: true, // sau khi update thành công: xóa installer cũ, giữ bản mới nhất
   lastBackupAt: 0,
-  // Bước 4 (tùy chọn): xóa logo bằng Adobe Firefly. Tắt mặc định, không ảnh hưởng Bước 1-3.
+  // Bước 4 (tùy chọn): xóa logo bằng Adobe Firefly hoặc AI cục bộ (Local). Tắt mặc định, không ảnh hưởng Bước 1-3.
   removeLogoEnabled: false,
+  // 'firefly' = Adobe Firefly (cần Gmail, 3 ảnh/ngày); 'local' = AI cục bộ trên máy (không giới hạn).
+  logoEngine: 'firefly',
   fireflyHomeUrl: 'https://firefly.adobe.com/',
   // TỌA ĐỘ ĐÃ CHỐT CỨNG sau khi test thật trên Chrome: tâm (93%, 96,02%) — sát mép phải dưới.
   // Ảnh tham chiếu 2K: đen_6d8f95f5_2K.jpg. Không đổi các số này khi chưa có xác nhận mới.
@@ -83,6 +85,7 @@ function get() {
   cache.flowModel = String(cache.flowModel || '').trim() || defaults.flowModel;
   if (!cache.flowModels.includes(cache.flowModel)) cache.flowModels.push(cache.flowModel);
   if (!['chrome', 'brave', 'coccoc'].includes(cache.flowBrowser)) cache.flowBrowser = 'chrome';
+  if (!['firefly', 'local'].includes(cache.logoEngine)) cache.logoEngine = 'firefly';
   // Máy này có đường dẫn cố định → bỏ qua mọi giá trị đã lưu, không cho đổi ở Cài đặt.
   if (fixedOutputRoot) {
     cache.outputRoot = fixedOutputRoot;
@@ -114,6 +117,7 @@ function set(patch) {
   if (patch.flowModels !== undefined) next.flowModels = cleanModels(patch.flowModels);
   if (patch.flowDetectedModels !== undefined) next.flowDetectedModels = cleanModels(patch.flowDetectedModels);
   if (patch.flowBrowser !== undefined) next.flowBrowser = ['chrome', 'brave', 'coccoc'].includes(patch.flowBrowser) ? patch.flowBrowser : get().flowBrowser;
+  if (patch.logoEngine !== undefined) next.logoEngine = ['firefly', 'local'].includes(patch.logoEngine) ? patch.logoEngine : get().logoEngine;
   if (patch.flowModel !== undefined) {
     const v = String(patch.flowModel || '').replace(/\s+/g, ' ').trim().slice(0, 60);
     if (v) {

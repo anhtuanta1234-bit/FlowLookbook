@@ -16,7 +16,22 @@ const compareVer = (a, b) => {
   }
   return 0;
 };
-const S = { projects: [], selectedProjectIds: new Set(), projectDeleteApi: false, id: null, p: null, cfg: {}, koc: [], flow: {}, fireflyQuota: null, stage: 1, socialTab: false, open: new Set(), dismissed: new Set(), quotaHidden: new Set(), hidePause: null, updateDialogOpen: false, preview: new Map(), liveDot: new Set(), gmailOpened: new Set() };
+const S = { projects: [], selectedProjectIds: new Set(), projectDeleteApi: false, id: null, p: null, cfg: {}, koc: [], flow: {}, fireflyQuota: null, stage: 1, socialTab: false, open: new Set(), dismissed: new Set(), quotaHidden: new Set(), hidePause: null, updateDialogOpen: false, preview: new Map(), liveDot: new Set(), gmailOpened: new Set(), localStatus: null };
+// Chế độ xóa logo đang bật: 'firefly' (Adobe Firefly) hoặc 'local' (AI chạy ngay trên máy).
+const logoMode = () => (S.cfg?.logoEngine === 'local' ? 'local' : 'firefly');
+const LOCAL_LOGO_STEPS = [
+  'Chuẩn bị ảnh 9:16',
+  'AI cục bộ xóa logo (tối đa 4 ảnh song song)',
+  'Xem trước trong “Ảnh đã xóa logo”',
+  'Bấm “Chọn” từng ảnh hoặc “Chọn tất cả”',
+];
+function localFlowIndex(lr) {
+  const st = lr?.status || '';
+  if (st === 'approved' || st === 'skipped') return LOCAL_LOGO_STEPS.length;
+  if (st === 'waiting_ok') return 3;
+  if (st === 'preparing' || st === 'downloading') return 1;
+  return 0;
+}
 const projectNameOrder = new Intl.Collator('vi', { numeric: true, sensitivity: 'base' });
 // Xếp dự án theo ĐÚNG số trong tên: dự án 1, dự án 2, dự án 3… (DA1, DA2, DA3…).
 // Dự án không có số thì xếp sau, giữ thứ tự tạo để không nhảy lung tung.
@@ -234,6 +249,7 @@ async function init() {
   try { S.cfg = await api('GET', '/api/config'); } catch (e) { S.cfg = {}; fail(e); }
   syncLogoToggle();
   startFireflyPreview();
+  startLocalStatusPoll();
   try {
     const v = await api('GET', '/api/version');
     CURRENT_VERSION = v.version || '';
@@ -508,7 +524,8 @@ async function refreshFlow() {
   if (db) db.disabled = !S.flow.browser;
 }
 $('#btnAuto').onclick = async () => { try { const on = S.flow.auto === false; await api('POST', '/api/auto', { on }); toast(on ? 'Đã bật tự động. Tool kiểm tra các ảnh đã chọn và làm tiếp phần còn dở.' : 'Đã tắt tự động. Bạn thao tác bằng tay; bật lại thì tool tự làm tiếp.', 'ok'); refreshFlow(); } catch (e) { fail(e); } };
-$('#btnLogo').onclick = toggleLogo;
+$('#btnLogoFirefly').onclick = () => toggleLogo('firefly');
+$('#btnLogoLocal').onclick = () => toggleLogo('local');
 $('#btnOpenFlow').onclick = () => api('POST', '/api/flow/open').then(() => { toast(S.flow.loggedIn ? 'Đã hiện cửa sổ Flow. Lượt chạy sau tool tự ẩn lại.' : `Đã mở cửa sổ ${flowBrowserLabel()}. Đăng nhập Google rồi tool tự ẩn đi và chạy ngầm.`, 'ok'); refreshFlow(); }).catch(fail);
 $('#btnDisconnectFlow').onclick = async () => {
   try {
@@ -986,7 +1003,14 @@ function logoFlowIndex(lr) {
   if (/9:16/i.test(text)) return 1;
   return 0;
 }
-function logoFlowHtml(lr) {
+function logoFlowHtml(lr, local = false) {
+  if (local) {
+    const idx = localFlowIndex(lr);
+    return `<div class="flowsteps" id="logoPhaseList">${LOCAL_LOGO_STEPS.map((t, i) => {
+      const cls = i < idx ? 'done' : i === idx && lr?.status !== 'skipped' ? 'active' : '';
+      return `<div class="flowstep ${cls}"><span class="dot">${i < idx ? I.check : i + 1}</span><span>${esc(t)}</span></div>`;
+    }).join('')}</div>`;
+  }
   const doneAll = lr?.status === 'approved';
   const idx = doneAll ? LOGO_FLOW_STEPS.length : logoFlowIndex(lr);
   return `<div class="flowsteps" id="logoPhaseList">${LOGO_FLOW_STEPS.map((t, i) => {
@@ -1025,11 +1049,59 @@ function patchLogoQueue() {
   const box = $('#logoQueue'); if (!box || !S.p || S.stage !== 4) return;
   const next = document.createElement('div'); next.innerHTML = logoQueueHtml(S.p);
   if (box.innerHTML !== next.innerHTML) box.innerHTML = next.innerHTML;
+  syncLogoChooseAll();
+  syncLocalChips();
+}
+// “Chọn tất cả” chỉ có ở Local và chỉ bấm được khi MỌI ảnh đã xử lý xong (chờ Chọn / đã Chọn / bỏ qua).
+function localChooseAllState(p = S.p) {
+  const scenes = p?.s3?.scenes || [];
+  const allDone = scenes.length > 0 && scenes.every((s) => ['waiting_ok', 'approved', 'skipped'].includes(s.logoRemoval?.status));
+  const waiting = scenes.some((s) => s.logoRemoval?.status === 'waiting_ok');
+  return { can: allDone && waiting, allDone, waiting };
+}
+function syncLogoChooseAll() {
+  const b = $('#btnLogoChooseAll'); if (!b) return;
+  const st = localChooseAllState();
+  b.disabled = !st.can;
+  b.dataset.tip = st.can
+    ? 'Lưu TẤT CẢ ảnh đã xóa vào thư mục anhdaxoalogo rồi gửi Telegram như bình thường'
+    : (st.allDone ? 'Mọi ảnh đã được Chọn hoặc bỏ qua' : 'Chỉ bật khi TẤT CẢ ảnh đã xử lý xong');
+}
+function syncLocalChips() {
+  const mc = $('#localModelChip'); const qc = $('#localQueueChip');
+  if (!mc && !qc) return;
+  const ls = S.localStatus || S.flow?.localLogo || {};
+  const m = ls.model || {};
+  if (mc) {
+    if (m.downloading) {
+      const pct = Math.round((m.ratio || 0) * 100);
+      mc.className = 'chip warn';
+      mc.textContent = `Đang tải mô hình AI lần đầu ${pct}%`;
+      mc.dataset.tip = 'Mô hình AI cục bộ (~198 MB) chỉ tải một lần, sau đó chạy offline không cần mạng.';
+    } else if (m.error) {
+      mc.className = 'chip err'; mc.textContent = 'Lỗi mô hình AI'; mc.dataset.tip = m.error;
+    } else if (m.installed) {
+      mc.className = 'chip ok'; mc.textContent = 'AI cục bộ đã sẵn sàng'; mc.dataset.tip = 'Mô hình LaMa đã sẵn sàng trên máy — không cần Gmail, không giới hạn lượt.';
+    } else if (m.downloaded === false || (m.bytes || 0) > 0) {
+      mc.className = 'chip'; mc.textContent = 'AI cục bộ (chưa đủ mô hình)'; mc.dataset.tip = 'Lần chạy đầu sẽ tải mô hình AI ~198 MB.';
+    } else {
+      mc.className = 'chip'; mc.textContent = 'AI cục bộ · tải mô hình lần đầu'; mc.dataset.tip = 'Lần chạy đầu sẽ tải mô hình AI ~198 MB (chỉ tải một lần).';
+    }
+  }
+  if (qc) {
+    const act = Math.max(0, Number(ls.active) || 0), wait = Math.max(0, Number(ls.queued) || 0);
+    qc.className = 'chip' + (act || wait ? ' warn' : '');
+    qc.textContent = act || wait ? `Đang chạy ${act}/4 · chờ ${wait}` : 'Chạy song song tối đa 4 ảnh';
+  }
 }
 function logoQueueHtml(p) {
   const rows = logoQueueRows(p);
   if (!rows.length) return '';
-  return `<div class="hint" style="margin-top:10px"><b>Danh sách ảnh Bước 4</b> — tool mở từng ảnh một, ảnh trước xong mới sang ảnh sau; ảnh đã xong vẫn nằm trong danh sách.</div>
+  const local = logoMode() === 'local';
+  const tip = local
+    ? 'AI cục bộ chạy song song tối đa 4 ảnh, ảnh còn lại xếp hàng; ảnh đã xong vẫn nằm trong danh sách.'
+    : 'tool mở từng ảnh một, ảnh trước xong mới sang ảnh sau; ảnh đã xong vẫn nằm trong danh sách.';
+  return `<div class="hint" style="margin-top:10px"><b>Danh sách ảnh Bước 4</b> — ${tip}</div>
     <div class="logoqueue">${rows.map((x) => {
       const q = logoQueueState(x.lr);
       return `<div class="logoqueue-row"><span class="qno">${x.no}</span><span class="grow">${esc(x.s.label || `Cảnh ${x.i + 1}`)}</span><span class="badge ${q.cls}">${q.text}</span></div>`;
@@ -1045,42 +1117,68 @@ function currentLogoState() {
 function patchLogoPhases() {
   const box = $('#logoPhaseList'); if (!box) return;
   const lr = currentLogoState();
-  const tmp = document.createElement('div'); tmp.innerHTML = logoFlowHtml(lr);
+  const local = logoMode() === 'local';
+  const tmp = document.createElement('div'); tmp.innerHTML = logoFlowHtml(lr, local);
   const html = tmp.firstElementChild?.innerHTML || '';
   if (box.innerHTML !== html) box.innerHTML = html;
   const now = $('#logoNow'); if (now) {
-    const text = (S.cfg?.removeLogoEnabled ? (logoText(lr?.note) || 'Chưa bắt đầu xóa logo.') : 'Bước 4 đang TẮT. Bấm “Xóa logo: Tắt” trên thanh công cụ để bật.');
+    const text = (S.cfg?.removeLogoEnabled ? (logoText(lr?.note) || 'Chưa bắt đầu xóa logo.') : 'Bước 4 đang TẮT. Bấm “Xóa logo Firefly” hoặc “Xóa logo Local” trên thanh công cụ để bật.');
     if (now.textContent !== text) now.textContent = text;
   }
 }
-// Nút bật/tắt Bước 4 nằm trên thanh công cụ (luôn thấy ở mọi bước), KHÔNG nằm trong Cài đặt.
+// Hai nút trên thanh công cụ: chọn 1 trong 2 chế độ (Firefly / Local) để bật Bước 4.
+// Đang bật chế độ nào thì nút đó sáng + bấm lại để tắt, nút còn lại bị khóa (mờ).
 function syncLogoToggle() {
-  const b = $('#btnLogo'); if (!b) return;
   const on = !!S.cfg?.removeLogoEnabled;
-  b.textContent = `Xóa logo: ${on ? 'Bật' : 'Tắt'}`;
-  b.classList.toggle('primary', on); // giống hệt nút “Tự động: Bật”
-  b.setAttribute('aria-pressed', String(on));
-  b.dataset.tip = on
-    ? 'Bước 4 đang BẬT: tool xóa logo sau khi Bước 3 dọn xong. Bấm để tắt.'
-    : 'Bước 4 đang TẮT (mặc định). Bật được ngay: nút hiện khóa cho tới khi dọn xong Bước 3.';
+  const eng = logoMode();
+  const defs = [
+    ['#btnLogoFirefly', 'firefly', 'Firefly'],
+    ['#btnLogoLocal', 'local', 'Local'],
+  ];
+  for (const [sel, key, label] of defs) {
+    const b = $(sel); if (!b) continue;
+    const active = on && eng === key;
+    const other = on && eng !== key;
+    b.classList.toggle('primary', active);
+    b.setAttribute('aria-pressed', String(active));
+    b.disabled = other;
+    b.dataset.tip = active
+      ? `Bước 4 đang BẬT: xóa logo bằng ${key === 'local' ? 'AI cục bộ (Local)' : 'Adobe Firefly'}. Bấm để tắt Bước 4.`
+      : other
+        ? `Đang bật Xóa logo ${eng === 'local' ? 'Local' : 'Firefly'}. Tắt nó trước nếu muốn chuyển sang ${label}.`
+        : key === 'local'
+          ? 'Bật Bước 4 — xóa logo bằng AI chạy ngay trên máy (không cần Gmail, không giới hạn lượt, tối đa 4 ảnh song song).'
+          : 'Bật Bước 4 — xóa logo bằng Adobe Firefly (cần Gmail, 3 ảnh/ngày).';
+  }
 }
-async function toggleLogo() {
-  const on = !S.cfg?.removeLogoEnabled;
-  // Bật được mọi lúc: nút “Xóa logo” hiện ngay cạnh “Ghép cảnh thật”, còn khóa cho tới khi dọn xong Bước 3.
-  if (on && !confirm('Bật Bước 4 — xóa logo bằng Firefly?\n\nCó thể bật ngay: nút “Xóa logo” đứng ngay sau “Ghép cảnh thật” và hiện hình khóa. Xong Bước 3, bấm “Tải hết ảnh về & Dọn dẹp” là tự mở khóa, tự sang Bước 4. Firefly free 3 ảnh/ngày; hết lượt tool nhắc đổi Gmail.')) return;
+async function toggleLogo(engine = 'firefly') {
+  const eng = engine === 'local' ? 'local' : 'firefly';
+  const curOn = !!S.cfg?.removeLogoEnabled;
+  const curEng = logoMode();
+  if (curOn && curEng !== eng) return; // nút còn lại đang bị khóa
+  const on = !curOn;
+  const label = eng === 'local' ? 'AI cục bộ (Local)' : 'Firefly';
+  if (on) {
+    const msg = eng === 'local'
+      ? 'Bật Bước 4 — xóa logo bằng AI cục bộ (Local)?\n\nAI chạy ngay trên máy này: không cần đăng nhập Gmail, không giới hạn lượt, chạy song song tối đa 4 ảnh. Lần đầu sẽ tải mô hình AI (~198 MB).'
+      : 'Bật Bước 4 — xóa logo bằng Firefly?\n\nCó thể bật ngay: nút “Xóa logo” đứng ngay sau “Ghép cảnh thật” và hiện hình khóa. Xong Bước 3, bấm “Tải hết ảnh về & Dọn dẹp” là tự mở khóa, tự sang Bước 4. Firefly free 3 ảnh/ngày; hết lượt tool nhắc đổi Gmail.';
+    if (!confirm(msg)) return;
+  }
   if (!on && (S.p?.s3?.scenes || []).some((s) => ['preparing', 'downloading', 'waiting_ok', 'queued', 'retrying', 'quota_blocked'].includes(s.logoRemoval?.status))) {
     toast('Đang có ảnh Bước 4 chưa xong. Hãy xử lý xong ảnh đó rồi mới tắt.', 'warn');
     return;
   }
   try {
-    await api('POST', '/api/config', { removeLogoEnabled: on });
-    S.cfg = { ...(S.cfg || {}), removeLogoEnabled: on };
+    const patch = on ? { removeLogoEnabled: true, logoEngine: eng } : { removeLogoEnabled: false };
+    await api('POST', '/api/config', patch);
+    S.cfg = { ...(S.cfg || {}), ...patch };
+    if (on) S.localStatus = null;
     syncLogoToggle();
     const ready = on && step3ReadyForLogo();
     toast(on
-      ? (ready ? 'Đã bật Bước 4. Bước “Xóa logo” hiện ngay sau Bước 3.'
-        : 'Đã bật Bước 4. “Xóa logo” đứng ngay sau “Ghép cảnh thật” và đang khóa; dọn xong Bước 3 sẽ tự mở.')
-      : 'Đã tắt Bước 4. Bước “Xóa logo” đã ẩn, các bước 1–3 không đổi.', 'ok');
+      ? (ready ? `Đã bật Bước 4 — Xóa logo ${label}.`
+        : `Đã bật Bước 4 — Xóa logo ${label}. “Xóa logo” đứng ngay sau “Ghép cảnh thật” và đang khóa; dọn xong Bước 3 sẽ tự mở.`)
+      : `Đã tắt Bước 4 (${label}). Các bước 1–3 không đổi.`, 'ok');
     if (S.p) {
       // Tắt thì lui về Bước 3; bật khi Bước 3 đã dọn xong thì chuyển thẳng sang Bước 4.
       // Bật sớm thì vẫn đứng ở bước hiện tại: thanh bước hiện khóa như các bước chưa mở.
@@ -1093,24 +1191,44 @@ async function toggleLogo() {
       }
       renderMain();
     }
+    refreshFlow();
   } catch (er) { fail(er); }
 }
 
 function buildLogoCtl(p) {
   const on = !!S.cfg?.removeLogoEnabled;
+  const local = logoMode() === 'local';
   const lr = currentLogoState();
-  $('#ctl').innerHTML = `
-    <div class="sec">
-      <div class="hint" id="logoNow">${esc(on ? (logoText(lr?.note) || 'Chưa bắt đầu xóa logo.') : 'Bước 4 đang TẮT. Bấm “Xóa logo: Tắt” trên thanh công cụ để bật.')}</div>
-      ${logoFlowHtml(lr)}
-      <div id="logoQueue">${logoQueueHtml(p)}</div>
-      <div class="logo-toolbar">
+  const allState = localChooseAllState(p);
+  const offText = 'Bước 4 đang TẮT. Bấm “Xóa logo Firefly” hoặc “Xóa logo Local” trên thanh công cụ để bật.';
+  const toolbar = local
+    ? `<div class="logo-toolbar">
+        <span class="chip" id="localModelChip" data-tip="AI cục bộ chạy ngay trên máy này">AI cục bộ</span>
+        <span class="chip" id="localQueueChip" data-tip="Số ảnh đang chạy song song / đang xếp hàng">Chạy song song tối đa 4 ảnh</span><span class="grow"></span>
+        <button class="btn sm" data-act="localopen" data-tip="Mở cửa sổ Chrome riêng của Xóa logo Local để xem tiến trình">Mở cửa sổ Local</button>
+      </div>`
+    : `<div class="logo-toolbar">
         <span class="chip" id="fireflyDailyChip" data-tip="Số lượt xóa logo Firefly đã dùng hôm nay: tự cộng 1 sau mỗi ảnh tạo xong. Đổi Gmail rồi bấm “Tiếp tục” để reset về 0.">Free ${+(S.flow?.fireflyDaily?.count || 0)}/${+(S.flow?.fireflyDaily?.limit || 3)}</span><span class="grow"></span>
         <span id="fireflyStatus" class="chip" role="status" aria-live="polite" data-tip="Trạng thái kết nối Adobe Firefly — dùng để xóa logo">Firefly: đang kiểm tra…</span>
         <button class="btn sm" data-act="fireflyreveal" data-tip="Hiện Firefly để đăng nhập / đổi Gmail hoặc kiểm tra ảnh">Kết nối Firefly</button>
-      </div>
-      <div class="logo-runrow"><button class="btn stop" id="btnStopStep" data-act="stopstage" data-stage="4" data-tip="Dừng tất cả các ảnh đang xóa logo/đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên">${I.stop}<span>Dừng tất cả</span></button><button class="btn primary" data-act="logoall" data-tip="Xếp mọi ảnh chưa xong vào hàng chờ; tool mở từng tab Firefly một, xong ảnh 1 mới mở ảnh 2. Tối đa ${+(S.flow?.fireflyDaily?.limit || 3)} ảnh cho mỗi Gmail. Hết lượt thì đổi Gmail: làm lại đúng ảnh chưa bấm Chọn, ảnh đã Chọn giữ nguyên">Chạy tất cả</button></div>
-      <details class="lite-details"><summary>Tùy chỉnh Firefly</summary>
+      </div>`;
+  const runTip = local
+    ? 'Xếp mọi ảnh chưa xong vào hàng chờ: AI cục bộ chạy song song tối đa 4 ảnh, ảnh còn lại xếp hàng. Không cần Gmail, không giới hạn lượt.'
+    : `Xếp mọi ảnh chưa xong vào hàng chờ; tool mở từng tab Firefly một, xong ảnh 1 mới mở ảnh 2. Tối đa ${+(S.flow?.fireflyDaily?.limit || 3)} ảnh cho mỗi Gmail. Hết lượt thì đổi Gmail: làm lại đúng ảnh chưa bấm Chọn, ảnh đã Chọn giữ nguyên`;
+  const chooseAllBtn = local
+    ? `<button class="btn primary" id="btnLogoChooseAll" data-act="logoallok" ${allState.can ? '' : 'disabled'} data-tip="${allState.can ? 'Lưu TẤT CẢ ảnh đã xóa vào thư mục anhdaxoalogo rồi gửi Telegram như bình thường' : (allState.allDone ? 'Mọi ảnh đã được Chọn hoặc bỏ qua' : 'Chỉ bật khi TẤT CẢ ảnh đã xử lý xong')}">Chọn tất cả</button>`
+    : '';
+  const guide = local
+    ? `Cùng vùng logo và cỡ cọ với Firefly: AI cắt khung quanh logo, xóa bằng mô hình <b>LaMa</b> chạy ngay trên máy (CPU), rồi ghép lại đúng kích thước ảnh gốc. Tối đa <b>4 ảnh song song</b>; ảnh xong hiện trong khung <b>Ảnh đã xóa logo</b> để bạn xem; bấm <b>Chọn</b> (từng ảnh) hoặc <b>Chọn tất cả</b> để lưu vào <code>output/&lt;project&gt;/anhdaxoalogo/</code>.`
+    : `Cắt <b>9:16</b> → <b>Chấm sửa và xóa</b> → cọ <b>${+(S.cfg?.logoBrushSize || 16)}</b> → chấm 1 lần → <b>Xóa</b>. Firefly báo <b>Đã hoàn tất thao tác tạo sinh</b>, ảnh hiện ngay trong khung <b>Ảnh đã xóa logo</b> để bạn xem; bấm <b>Chọn</b> thì tool mới tải vào <code>output/&lt;project&gt;/anhdaxoalogo/</code>.`;
+  $('#ctl').innerHTML = `
+    <div class="sec">
+      <div class="hint" id="logoNow">${esc(on ? (logoText(lr?.note) || 'Chưa bắt đầu xóa logo.') : offText)}</div>
+      ${logoFlowHtml(lr, local)}
+      <div id="logoQueue">${logoQueueHtml(p)}</div>
+      ${toolbar}
+      <div class="logo-runrow"><button class="btn stop" id="btnStopStep" data-act="stopstage" data-stage="4" data-tip="Dừng tất cả các ảnh đang xóa logo/đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên">${I.stop}<span>Dừng tất cả</span></button><button class="btn primary" data-act="logoall" data-tip="${esc(runTip)}">Chạy tất cả</button>${chooseAllBtn}</div>
+      <details class="lite-details"><summary>Tùy chỉnh cọ &amp; vùng logo (dùng chung Firefly / Local)</summary>
         <label class="lbl" for="fBrush" style="margin:0">Cỡ cọ (mặc định 16)</label>
         <input id="fBrush" type="number" min="5" max="128" step="1" value="${+(S.cfg?.logoBrushSize || 16)}">
         <div class="hint" style="margin-top:6px">Vùng logo (phần trăm khung ảnh)</div>
@@ -1123,10 +1241,12 @@ function buildLogoCtl(p) {
         <div class="mini-actions"><button class="btn sm primary" data-act="savefireflycfg" data-tip="Lưu cỡ cọ và vùng logo, áp dụng cho ảnh chưa xóa">Lưu</button></div>
       </details>
       <details class="lite-details"><summary>Hướng dẫn</summary>
-        <div class="hint">Cắt <b>9:16</b> → <b>Chấm sửa và xóa</b> → cọ <b>${+(S.cfg?.logoBrushSize || 16)}</b> → chấm 1 lần → <b>Xóa</b>. Firefly báo <b>Đã hoàn tất thao tác tạo sinh</b>, ảnh hiện ngay trong khung <b>Ảnh đã xóa logo</b> để bạn xem; bấm <b>Chọn</b> thì tool mới tải vào <code>output/&lt;project&gt;/anhdaxoalogo/</code>.</div>
+        <div class="hint">${guide}</div>
       </details>
     </div>`;
   syncFireflyChip(); // vẽ lại chip đúng trạng thái hiện tại, không để chữ “đang kiểm tra…” kẹt lại
+  syncLocalChips();
+  syncLogoChooseAll();
 }
 
 function buildCtl() {
@@ -1396,16 +1516,21 @@ const LOGO_LIVE_STATUS = Object.fromEntries(Object.entries(LOGO_STATUS).map(([k,
 function logoSceneHtml(s, i) {
   const lr = s.logoRemoval || {};
   const st = lr.status || '';
+  const local = lr.engine === 'local' || (!lr.engine && logoMode() === 'local');
+  const engineName = local ? 'Local' : 'Firefly';
   const clean = st === 'approved' && lr.cleanFile;
   // Ô 1 LUÔN là ảnh 2K gốc có logo của Bước 3. Bấm Chọn chỉ đổi ô 3, không đổi ô 1.
   const src = s.chosen?.status === 'saved' ? `/files/saved/${S.p.id}/${s.id}` : imgUrl(s.file);
-  // Ô thứ 3: Firefly vừa báo xong là ảnh đã nằm trong khung này để xem (bytes giữ trong RAM ở server).
-  // Chưa ghi ra anhdaxoalogo: chỉ bấm “Chọn” mới tải về thư mục đích.
+  // Ô thứ 3: engine vừa báo xong là ảnh đã nằm trong khung này để xem (bytes giữ trong RAM / đĩa tạm ở server).
+  // Chưa ghi ra anhdaxoalogo: chỉ bấm “Chọn” mới lưu vào thư mục đích.
   const waiting = st === 'waiting_ok';
   const cleanReady = (waiting || st === 'approved') && (!!lr.cleanFile || (waiting && !!lr.prepared));
+  const preparedUrl = local
+    ? `/api/local-logo/prepared?projectId=${encodeURIComponent(S.p.id)}&sceneId=${encodeURIComponent(s.id)}&t=${lr.updatedAt || Date.now()}`
+    : `/api/firefly/prepared?projectId=${encodeURIComponent(S.p.id)}&sceneId=${encodeURIComponent(s.id)}&t=${lr.updatedAt || Date.now()}`;
   const cleanSrc = lr.cleanFile
     ? `/files/saved/${S.p.id}/${s.id}?clean=1&t=${lr.updatedAt || Date.now()}`
-    : (waiting && lr.prepared ? `/api/firefly/prepared?projectId=${encodeURIComponent(S.p.id)}&sceneId=${encodeURIComponent(s.id)}&t=${lr.updatedAt || Date.now()}` : '');
+    : (waiting && lr.prepared ? preparedUrl : '');
   const info = logoStatusInfo(lr);
   const badge = st === 'approved' ? '<span class="badge ok">đã lưu ảnh sạch</span>'
     : `<span class="badge ${info.cls}" data-tip="${esc(logoText(lr.error))}">${info.text}</span>`;
@@ -1429,11 +1554,15 @@ function logoSceneHtml(s, i) {
     : `<button class="tb" data-act="logoretry" data-sid="${s.id}"${redoDisabled}>${I.redo}<span>Làm lại</span></button>`;
   const chooseBtn = approved
     ? `<button class="tb ok on" aria-pressed="true" data-tip="Đã chọn ảnh sạch của cảnh này" aria-label="Đã chọn ảnh sạch">${I.checkFill}<span>Đã chọn</span></button>`
-    : `<button class="tb ok" data-act="logook" data-sid="${s.id}"${chooseDisabled}>${I.circle}<span>Chọn</span></button>`;
+    : local
+      ? `<button class="tb ok" data-act="logook" data-sid="${s.id}"${canChoose ? ' aria-pressed="false" data-tip="Chọn ảnh sạch này để lưu vào anhdaxoalogo" aria-label="Chọn ảnh sạch"' : ' disabled title="Ảnh sạch chưa sẵn sàng"'}>${I.circle}<span>Chọn</span></button>`
+      : `<button class="tb ok" data-act="logook" data-sid="${s.id}"${chooseDisabled}>${I.circle}<span>Chọn</span></button>`;
   const actions = `<div class="rc-act clean-act">${redoBtn}${chooseBtn}</div>`;
-  // Thao tác hiếm dùng nằm ở chân ô Firefly, giống kiểu “Mở Flow / Thử lại lượt” của Bước 3.
+  // Thao tác hiếm dùng nằm ở chân ô engine đang chiếu, giống kiểu “Mở Flow / Thử lại lượt” của Bước 3.
   const extra = st === 'waiting_ok'
-    ? `<button class="tb extra" data-act="fireflyreveal" data-tip="Mở cửa sổ Firefly để kiểm tra ảnh">Xem Firefly</button><button class="tb extra" data-act="logoskip" data-sid="${s.id}" data-tip="Giữ lại ảnh có logo, không xóa nữa">Bỏ qua</button>`
+    ? local
+      ? `<button class="tb extra" data-act="localopen" data-tip="Mở cửa sổ Local để xem tiến trình">Xem Local</button><button class="tb extra" data-act="logoskip" data-sid="${s.id}" data-tip="Giữ lại ảnh có logo, không xóa nữa">Bỏ qua</button>`
+      : `<button class="tb extra" data-act="fireflyreveal" data-tip="Mở cửa sổ Firefly để kiểm tra ảnh">Xem Firefly</button><button class="tb extra" data-act="logoskip" data-sid="${s.id}" data-tip="Giữ lại ảnh có logo, không xóa nữa">Bỏ qua</button>`
     : approved ? `<button class="tb extra" data-act="openclean" data-sid="${s.id}" data-tip="Mở ảnh sạch đã lưu">Xem sạch</button>` : '';
   // Tiến trình nằm trong ô Firefly: chỉ hiện 1 bước mới nhất, đổi theo thời gian thực.
   const lastPhase = (lr.phases || []).slice(-1)[0];
@@ -1447,9 +1576,9 @@ function logoSceneHtml(s, i) {
         <div class="logocell-lab">Ảnh gốc <span>chưa xóa logo</span></div>
         <img src="${src}" data-zoom="${src}" alt="Ảnh gốc ${esc(s.label || i + 1)} ở Bước 4">
       </div>
-      <div class="logocell firefly">
-        <div class="logocell-lab">Firefly <span class="chip livechip${S.liveDot?.has(s.id) ? ' on' : ''}" data-live-chip="${s.id}" title="Chấm xanh nhấp nháy: Firefly đang chiếu thật">chiếu trực tiếp</span></div>
-        <img class="firefly-shot" data-preview-sid="${s.id}"${previewSrc ? ` src="${previewSrc}" data-zoom="${previewSrc}"` : ''} alt="Firefly của ảnh ${esc(s.label || i + 1)}">
+      <div class="logocell firefly${local ? ' local' : ''}">
+        <div class="logocell-lab">${engineName} <span class="chip livechip${S.liveDot?.has(s.id) ? ' on' : ''}" data-live-chip="${s.id}" title="${local ? 'Chấm xanh nhấp nháy: cửa sổ Local đang chiếu thật' : 'Chấm xanh nhấp nháy: Firefly đang chiếu thật'}">chiếu trực tiếp</span></div>
+        <img class="firefly-shot" data-preview-sid="${s.id}"${previewSrc ? ` src="${previewSrc}" data-zoom="${previewSrc}"` : ''} alt="${engineName} của ảnh ${esc(s.label || i + 1)}">
         <div class="logocell-foot"><span class="badge warn" data-live-status="${s.id}">${live}</span><span class="grow"></span>${extra}</div>
         <div class="phaselist" data-phase-sid="${s.id}">${phase}</div>
       </div>
@@ -1494,11 +1623,13 @@ async function patchFireflyPreviews() {
   const scenes = (S.p.s3?.scenes || []).filter((s) => ['queued', 'retrying', 'preparing', 'downloading', 'waiting_ok', 'quota_blocked'].includes(s.logoRemoval?.status || ''));
   const active = new Set();
   for (const s of scenes) {
-    // Firefly đã báo xong mà người dùng CHƯA bấm Chọn: đóng băng khung hình cuối,
+    // Engine đã báo xong mà người dùng CHƯA bấm Chọn: đóng băng khung hình cuối,
     // không chụp lại nữa để ô chiếu không bật lên tắt xuống / nháy liên tục.
     if (s.logoRemoval?.status === 'waiting_ok' && S.preview.has(s.id)) { setLiveDot(s.id, false); continue; }
+    const local = s.logoRemoval?.engine === 'local' || (!s.logoRemoval?.engine && logoMode() === 'local');
+    const apiUrl = local ? '/api/local-logo/preview' : '/api/firefly/preview';
     let out;
-    try { out = await api('GET', `/api/firefly/preview?projectId=${encodeURIComponent(S.p.id)}&sceneId=${encodeURIComponent(s.id)}`); } catch (_) { setLiveDot(s.id, false); continue; }
+    try { out = await api('GET', `${apiUrl}?projectId=${encodeURIComponent(S.p.id)}&sceneId=${encodeURIComponent(s.id)}`); } catch (_) { setLiveDot(s.id, false); continue; }
     if (!out?.ok || !out.data) { setLiveDot(s.id, false); continue; }
     const el = document.querySelector(`[data-preview-sid="${s.id}"]`);
     if (!el) { setLiveDot(s.id, false); continue; }
@@ -1519,7 +1650,8 @@ async function patchFireflyPreviews() {
     const n = preparedRetry.get(s.id)?.n || 0;
     if (n >= 8) continue;
     preparedRetry.set(s.id, { at: Date.now(), n: n + 1 });
-    const src = `/api/firefly/prepared?projectId=${encodeURIComponent(S.p.id)}&sceneId=${encodeURIComponent(s.id)}&t=${Date.now()}`;
+    const prepUrl = lr.engine === 'local' ? '/api/local-logo/prepared' : '/api/firefly/prepared';
+    const src = `${prepUrl}?projectId=${encodeURIComponent(S.p.id)}&sceneId=${encodeURIComponent(s.id)}&t=${Date.now()}`;
     if (el.getAttribute('src') !== src) el.setAttribute('src', src);
   }
   for (const id of [...S.liveDot]) if (!active.has(id)) setLiveDot(id, false);
@@ -1529,6 +1661,22 @@ function startFireflyPreview() {
   // Server giờ trả khung mới nhất từ CDP screencast (không chụp lại), nên poll 200ms/lần
   // để ô chiếu mượt hơn hẳn; khung nào chưa đổi thì server trả ngay khung đang có.
   fireflyPreviewTimer = setInterval(() => { patchFireflyPreviews().catch(() => {}); }, 200);
+}
+// Cập nhật chip mô hình / hàng đợi của Local mỗi giây khi đang mở Bước 4 chế độ Local.
+let localStatusTimer = null;
+let localStatusBusy = false;
+function startLocalStatusPoll() {
+  if (localStatusTimer) return;
+  localStatusTimer = setInterval(async () => {
+    if (localStatusBusy || !S.p || S.stage !== 4 || logoMode() !== 'local' || S.socialTab) return;
+    localStatusBusy = true;
+    try {
+      const st = await api('GET', `/api/local-logo/state?projectId=${encodeURIComponent(S.p.id)}`);
+      S.localStatus = { model: st.model || {}, active: st.active?.length || 0, queued: st.queued || 0 };
+      syncLocalChips();
+    } catch (_) {}
+    finally { localStatusBusy = false; }
+  }, 1000);
 }
 function logoResultsHtml(p) {
   const scenes = p.s3.scenes || [];
@@ -1542,7 +1690,7 @@ function logoResultsHtml(p) {
     h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span><b>Gửi Telegram thất bại:</b> ${esc(p.telegramError)} — ảnh vẫn còn trong thư mục <code>anhdaxoalogo</code>, bạn có thể gửi lại bằng tay.</span></div>`;
   }
   if (!p.cleaned) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 3 chưa dọn xong. Về Bước 3 bấm “Tải hết ảnh về &amp; Dọn dẹp” rồi tool mới bắt đầu Bước 4. <button class="btn sm" data-act="goto" data-stage="3">Về Bước 3</button></div>`;
-  if (!on) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 4 đang TẮT. Bấm nút “Xóa logo: Tắt” trên thanh công cụ để bật; không cần vào Cài đặt.</div>`;
+  if (!on) h += `<div class="banner" style="margin:10px 0;border-radius:8px">Bước 4 đang TẮT. Bấm nút “Xóa logo Firefly” hoặc “Xóa logo Local” trên thanh công cụ để bật; không cần vào Cài đặt.</div>`;
   const quotaIndex = scenes.findIndex((s) => s.logoRemoval?.status === 'quota_blocked');
   const quotaScene = scenes[quotaIndex];
   const quotaNo = +(quotaScene?.order || quotaIndex + 1);
@@ -1550,18 +1698,20 @@ function logoResultsHtml(p) {
     ? `${quotaScene.id}:${quotaScene.logoRemoval.updatedAt || ''}`
     : (S.flow?.fireflyQuotaPaused?.at ? `flow:${S.flow.fireflyQuotaPaused.at}` : '');
   const closeQuota = `<button class="tclose" data-act="dismissquota" data-key="${esc(quotaKey)}" aria-label="Tắt thông báo" data-tip="Tắt">×</button>`;
-  if (quotaScene && quotaKey && !S.quotaHidden.has(quotaKey)) h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span>Firefly hết ${+(S.flow?.fireflyDaily?.limit || 3)} lượt/ngày tại <b>${esc(quotaScene.label || `Cảnh ${quotaIndex + 1}`)}</b> (ảnh ${String(quotaNo).padStart(2, '0')}). Đổi Gmail rồi bấm “Tiếp tục” — làm lại đúng ảnh này; ảnh đã bấm Chọn giữ nguyên.</span>${closeQuota}</div>`;
-  else if (!quotaScene && S.flow?.fireflyQuotaPaused && quotaKey && !S.quotaHidden.has(quotaKey)) h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span>Firefly hết ${+(S.flow?.fireflyDaily?.limit || 3)} lượt/ngày. Đổi Gmail rồi bấm “Tiếp tục” để làm lại ảnh chưa Chọn.</span>${closeQuota}</div>`;
-  // Bấm “Kết nối” mà phát hiện Gmail đã hết lượt (dù tool chưa chạy ảnh) thì hiện ngay banner.
-  const liveKey = S.fireflyQuota?.quota ? `live:${S.fireflyQuota.checkedAt || 0}` : '';
-  if (liveKey && !S.quotaHidden.has(liveKey)) h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span>Gmail này hôm nay đã hết ${+(S.flow?.fireflyDaily?.limit || 3)} lượt free. Đổi Gmail rồi bấm “Tiếp tục” — làm lại đúng ảnh chưa bấm Chọn; ảnh đã Chọn giữ nguyên.</span><button class="tclose" data-act="dismissquota" data-key="${esc(liveKey)}" aria-label="Tắt thông báo" data-tip="Tắt">×</button></div>`;
+  if (logoMode() !== 'local') {
+    if (quotaScene && quotaKey && !S.quotaHidden.has(quotaKey)) h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span>Firefly hết ${+(S.flow?.fireflyDaily?.limit || 3)} lượt/ngày tại <b>${esc(quotaScene.label || `Cảnh ${quotaIndex + 1}`)}</b> (ảnh ${String(quotaNo).padStart(2, '0')}). Đổi Gmail rồi bấm “Tiếp tục” — làm lại đúng ảnh này; ảnh đã bấm Chọn giữ nguyên.</span>${closeQuota}</div>`;
+    else if (!quotaScene && S.flow?.fireflyQuotaPaused && quotaKey && !S.quotaHidden.has(quotaKey)) h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span>Firefly hết ${+(S.flow?.fireflyDaily?.limit || 3)} lượt/ngày. Đổi Gmail rồi bấm “Tiếp tục” để làm lại ảnh chưa Chọn.</span>${closeQuota}</div>`;
+    // Bấm “Kết nối” mà phát hiện Gmail đã hết lượt (dù tool chưa chạy ảnh) thì hiện ngay banner.
+    const liveKey = S.fireflyQuota?.quota ? `live:${S.fireflyQuota.checkedAt || 0}` : '';
+    if (liveKey && !S.quotaHidden.has(liveKey)) h += `<div class="banner quota" style="margin:10px 0;border-radius:8px"><span>Gmail này hôm nay đã hết ${+(S.flow?.fireflyDaily?.limit || 3)} lượt free. Đổi Gmail rồi bấm “Tiếp tục” — làm lại đúng ảnh chưa bấm Chọn; ảnh đã Chọn giữ nguyên.</span><button class="tclose" data-act="dismissquota" data-key="${esc(liveKey)}" aria-label="Tắt thông báo" data-tip="Tắt">×</button></div>`;
+  }
   h += scenes.map(logoSceneHtml).join('') || `<div class="drop" data-act="goto" data-stage="3" role="button" tabindex="0">Chưa có cảnh nào. Về Bước 3 thêm ảnh cảnh người thật.</div>`;
   return h;
 }
 
 const runSig = (r) => [r.note, r.inputNote, r.id, r.status, r.images.map((i) => i.file).join(), r.chosen, r.error, r.errorCode, r.abuseReopens, !!S.flow.paused, S.dismissed.has(r.id), r.rerunOf, r.upgrading, JSON.stringify(r.upgradeProgress || null), r.upgradeError];
 function resultsSig(p) {
-  if (S.stage === 4) return JSON.stringify(['step4', !!S.cfg?.removeLogoEnabled, !!p.cleaned, p.telegramSentDay || '', p.telegramError || '', [...S.quotaHidden].join(','), S.fireflyQuota?.quota ? (S.fireflyQuota.checkedAt || 0) : '', p.s3.scenes.map((s) => [s.id, s.label, s.chosen?.status, s.logoRemoval])]);
+  if (S.stage === 4) return JSON.stringify(['step4', !!S.cfg?.removeLogoEnabled, logoMode(), !!p.cleaned, p.telegramSentDay || '', p.telegramError || '', [...S.quotaHidden].join(','), S.fireflyQuota?.quota ? (S.fireflyQuota.checkedAt || 0) : '', p.s3.scenes.map((s) => [s.id, s.label, s.chosen?.status, s.logoRemoval])]);
   if (S.stage === 3) return JSON.stringify([!!p.cleaned, p.s3.scenes.map((s) => [s.id, s.file, s.label, s.chosen, s.runs.slice(0, 6).map(runSig)])]);
   const st = p[PK[S.stage]];
   return JSON.stringify([st.approved, st.hq, p.s1.approved, st.runs.slice(0, 6).map(runSig)]);
@@ -1841,8 +1991,27 @@ async function act(b) {
   }
   if (a === 'logoall') {
     const r = await api('POST', `/api/projects/${p.id}/logo-remove/run-all`);
-    toast(r.queued ? `Đã xếp ${r.queued} ảnh vào hàng chờ; tool chạy từng ảnh một.` : 'Không còn ảnh nào chờ xóa logo.', 'ok');
+    const local = logoMode() === 'local';
+    toast(r.queued
+      ? (local ? `Đã xếp ${r.queued} ảnh vào hàng chờ; AI cục bộ chạy song song tối đa 4 ảnh.` : `Đã xếp ${r.queued} ảnh vào hàng chờ; tool chạy từng ảnh một.`)
+      : 'Không còn ảnh nào chờ xóa logo.', 'ok');
     return refreshFlow();
+  }
+  if (a === 'logoallok') {
+    if (!localChooseAllState(p).can) {
+      toast('Chỉ bấm “Chọn tất cả” khi tất cả ảnh đã xử lý xong.', 'warn');
+      return;
+    }
+    if (!confirm('Lưu TẤT CẢ ảnh đã xóa vào thư mục anhdaxoalogo và gửi Telegram (nếu đã bật)?\n\nẢnh đang chờ Chọn sẽ được lưu hết; ảnh đã Chọn/bỏ qua giữ nguyên. Sau khi gửi Telegram thành công, dự án sẽ tự xóa theo quy định hiện có.')) return;
+    const r = await api('POST', `/api/projects/${p.id}/logo-remove/ok-all`);
+    toast(`Đã lưu ${r.saved || 0} ảnh vào anhdaxoalogo.` + (S.cfg?.telegramAutoSend ? ' Đang gửi Telegram nếu đã cấu hình.' : ''), 'ok');
+    refresh();
+    return refreshFlow();
+  }
+  if (a === 'localopen') {
+    const r = await api('POST', '/api/local-logo/open', { projectId: p.id }).catch((e) => { fail(e); return null; });
+    if (r) toast('Đã mở cửa sổ Xóa logo Local.', 'ok');
+    return;
   }
   if (a === 'gmailchange') {
     markGmailChanged(b.dataset.sid);
@@ -1871,6 +2040,7 @@ async function act(b) {
     });
     S.cfg = await api('GET', '/api/config');
     syncLogoToggle();
+    if (S.p && S.stage === 4) refresh();
     return toast('Đã lưu cỡ cọ và vùng logo.', 'ok');
   }
   if (a === 'flowsettings') return openFlowSettings();

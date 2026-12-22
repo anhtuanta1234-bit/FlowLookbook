@@ -24,7 +24,8 @@ test('Flow và Firefly dùng 2 cổng CDP + 2 profile Chrome riêng biệt', () 
   assert.match(src, /startUrl: FIREFLY_HOME/);
   assert.match(src, /fireflyCdpPort/, 'Firefly có cổng CDP riêng');
   assert.match(src, /ff === flow \? flow \+ 1 : ff/, 'cổng Firefly tự lệch nếu lỡ trùng cổng Flow');
-  assert.match(src, /closeAll: async \(\) => \{ await Promise\.allSettled\(\[flowChrome\.close\(\), fireflyChrome\.close\(\)\]\); \}/);
+  assert.match(src, /profileName: 'chrome-local-profile'/, 'Xóa logo Local có profile Chrome riêng, không đăng nhập');
+  assert.match(src, /closeAll: async \(\) => \{ await Promise\.allSettled\(\[flowChrome\.close\(\), fireflyChrome\.close\(\), localChrome\.close\(\)\]\); \}/);
 });
 
 test('lần đầu tách Firefly kế thừa đăng nhập từ profile cũ', () => {

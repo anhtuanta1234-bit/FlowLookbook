@@ -1,5 +1,5 @@
 {
-  "version": "1.11.10",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.11.10/Flow.Lookbook.Setup.1.11.10.exe",
-  "notes": "- Tự bấm “Skip” đóng popup chào mừng “Welcome to the new Flow homepage” (Next/Skip) khi tool mở tab Flow, nên trang chủ không còn bị che và các bước sau chạy như cũ."
+  "version": "1.12.1",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.12.1/Flow.Lookbook.Setup.1.12.1.exe",
+  "notes": "- Thêm chế độ \"Xóa logo Local\": xóa logo bằng AI cục bộ (LaMa ONNX) ngay trên máy, không cần Gmail/Firefly, không giới hạn lượt.\n- Hai nút \"Xóa logo Firefly\" và \"Xóa logo Local\" trên thanh công cụ; chỉ 1 chế độ được bật và dùng chung cỡ cọ + vùng logo.\n- Local mở cửa sổ Chrome riêng (không đăng nhập, hồ sơ và cổng riêng) để xem tiến trình; ảnh xem trước hiện trong khung \"Ản đã xóa logo\".\n- \"Chọn tất cả\" chỉ có ở Local, chỉ bật khi tất cả ảnh đã xử lý xong, lưu vào anhdaxoalogo rồi gửi Telegram như bình thường.\n- Tối đa 4 ảnh Local chạy song song."
 }

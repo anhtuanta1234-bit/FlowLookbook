@@ -63,10 +63,13 @@ test('danh sách dự án có vai trò nút để mở dự án', () => {
 
 test('Bước 4 có nút bật/tắt ngoài Cài đặt, mặc định TẮT, chỉnh cọ/mask riêng', () => {
   const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
-  assert.match(html, /id="btnLogo"/, 'Phải có nút bật/tắt trên thanh công cụ');
-  assert.match(html, /data-tip="Bật\/tắt Bước 4 xóa logo bằng Firefly\. Mặc định TẮT/, 'Nút phải nói rõ mặc định TẮT');
-  assert.match(src, /async function toggleLogo\(\)/, 'Phải có hàm bật/tắt');
-  assert.match(src, /await api\('POST', '\/api\/config', \{ removeLogoEnabled: on \}\)/, 'Chỉ lưu khi người dùng bấm nút');
+  assert.match(html, /id="btnLogoFirefly"/, 'Phải có nút bật/tắt Firefly trên thanh công cụ');
+  assert.match(html, /id="btnLogoLocal"/, 'Phải có nút bật/tắt Local trên thanh công cụ');
+  assert.match(html, /data-tip="Bật\/tắt Bước 4 xóa logo bằng Adobe Firefly/, 'Nút Firefly phải nói rõ chức năng');
+  assert.match(html, /data-tip="Bật\/tắt Bước 4 xóa logo bằng AI chạy ngay trên máy/, 'Nút Local phải nói rõ chạy trên máy');
+  assert.match(src, /async function toggleLogo\(engine = 'firefly'\)/, 'Phải có hàm bật/tắt theo engine');
+  assert.match(src, /await api\('POST', '\/api\/config', patch\)/, 'Chỉ lưu khi người dùng bấm nút');
+  assert.match(src, /const patch = on \? \{ removeLogoEnabled: true, logoEngine: eng \} : \{ removeLogoEnabled: false \}/, 'Lưu cả chế độ đang chọn');
   assert.match(src, /function step3ReadyForLogo\(\)/, 'Vẫn nhận diện Bước 3 đã dọn xong để tự mở khóa');
   assert.ok(!/if \(on && !step3ReadyForLogo\(\)\)/.test(src), 'Bật sớm được: không chặn nút khi chưa xong Bước 3');
   assert.match(src, /const ready = on && step3ReadyForLogo\(\)/, 'Chỉ tự sang Bước 4 khi đã dọn xong Bước 3');
@@ -346,7 +349,8 @@ test('ảnh xem trước tự thử lại khi chưa tải được, không bắt
   assert.ok(src.includes('const preparedRetry = new Map()'), 'có bộ đếm thử lại theo cảnh');
   assert.match(src, /el\.naturalWidth > 0\) \{ preparedRetry\.delete\(s\.id\); continue; \}/, 'ảnh lên rồi thì thôi không thử nữa');
   assert.match(src, /if \(n >= 8\) continue/, 'giới hạn số lần thử, không gọi endpoint vô hạn');
-  assert.match(src, /`\/api\/firefly\/prepared\?projectId=\$\{encodeURIComponent\(S\.p\.id\)\}&sceneId=\$\{encodeURIComponent\(s\.id\)\}&t=\$\{Date\.now\(\)\}`/, 'thử lại với cache-buster mới');
+  assert.match(src, /`\$\{prepUrl\}\?projectId=\$\{encodeURIComponent\(S\.p\.id\)\}&sceneId=\$\{encodeURIComponent\(s\.id\)\}&t=\$\{Date\.now\(\)\}`/, 'thử lại với cache-buster mới');
+  assert.match(src, /const prepUrl = lr\.engine === 'local' \? '\/api\/local-logo\/prepared' : '\/api\/firefly\/prepared'/, 'chọn đúng endpoint ảnh xem trước theo engine');
 });
 
 test('nút Xóa cảnh luôn xóa được, không bị chặn bởi trạng thái đang chạy/lưu 2K', () => {
@@ -525,9 +529,11 @@ test('hết lượt Firefly: 2 bước Đổi Gmail → Tiếp tục', () => {
   assert.ok(!/data-live-dot/.test(src), 'không còn chấm riêng ở góc ô chiếu');
 });
 
-test('nút Xóa logo bật/tắt cùng kiểu nút Tự động, xong Bước 3 mới tự sang Bước 4', () => {
-  assert.match(src, /b\.classList\.toggle\('primary', on\); \/\/ giống hệt nút “Tự động: Bật”/);
+test('nút Xóa logo Firefly/Local bật/tắt cùng kiểu nút Tự động, xong Bước 3 mới tự sang Bước 4', () => {
+  assert.match(src, /b\.classList\.toggle\('primary', active\)/, 'nút Xóa logo dùng class primary cùng kiểu nút Tự động');
   assert.match(src, /ba\.classList\.toggle\('primary', on\)/, 'nút Tự động cũng dùng class primary');
+  assert.match(src, /b\.disabled = other;/, 'đang bật chế độ này thì khóa nút chế độ kia');
+  assert.match(src, /if \(curOn && curEng !== eng\) return;/, 'không cho bật chồng 2 chế độ');
   assert.match(src, /if \(ready\) \{\s*S\.stage = 4;/, 'bật sớm thì vẫn khóa, chỉ xong Bước 3 mới tự sang');
   assert.match(src, /await api\('PATCH', `\/api\/projects\/\$\{S\.p\.id\}`/, 'cập nhật stage đúng dự án đang mở');
 });

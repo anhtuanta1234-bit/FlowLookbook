@@ -10,6 +10,7 @@ const { imageDimensions, imageDimensionsFromBuffer, imageExtFromBuffer, is2kDime
 const { viToEn } = require('./src/translate');
 const flow = require('./src/flow');
 const firefly = require('./src/firefly');
+const localLogo = require('./src/local-logo');
 const telegram = require('./src/telegram');
 const social = require('./src/social');
 const { sceneNo, sceneFileBase, logoSceneDone, nextLogoScene } = require('./src/logo-order');
@@ -486,6 +487,7 @@ app.post('/api/config', (req, res) => {
   if (typeof req.body.fastMode === 'boolean') patch.fastMode = req.body.fastMode;
   if (typeof req.body.autoCleanOldInstallers === 'boolean') patch.autoCleanOldInstallers = req.body.autoCleanOldInstallers;
   if (typeof req.body.removeLogoEnabled === 'boolean') patch.removeLogoEnabled = req.body.removeLogoEnabled;
+  if (['firefly', 'local'].includes(req.body.logoEngine)) patch.logoEngine = req.body.logoEngine;
   if (req.body.logoBrushSize !== undefined) patch.logoBrushSize = Math.min(128, Math.max(5, Math.round(Number(req.body.logoBrushSize) || 16)));
   if (typeof req.body.fireflyHomeUrl === 'string' && req.body.fireflyHomeUrl.trim()) patch.fireflyHomeUrl = req.body.fireflyHomeUrl.trim();
   if (typeof req.body.telegramBotToken === 'string') patch.telegramBotToken = req.body.telegramBotToken.trim();
@@ -518,12 +520,13 @@ app.post('/api/config', (req, res) => {
   if (Number.isInteger(req.body.maxParallelRuns)) patch.maxParallelRuns = Math.min(8, Math.max(1, req.body.maxParallelRuns));
   if (Number.isInteger(req.body.concurrent2k)) patch.concurrent2k = Math.min(16, Math.max(1, req.body.concurrent2k));
   const logoJustEnabled = patch.removeLogoEnabled === true && !cfg.get().removeLogoEnabled;
+  const engineChanged = patch.logoEngine !== undefined && patch.logoEngine !== cfg.get().logoEngine && patch.removeLogoEnabled !== true && cfg.get().removeLogoEnabled;
   cfg.set(patch);
   // Tăng hạn mức lượt chạy Flow cùng lúc thì đánh thức hàng đợi ngay (không phải chờ lượt đang chạy xong).
   if (patch.maxParallelRuns !== undefined) pump();
   res.json({ ok: true });
-  if (logoJustEnabled) {
-    for (const meta of store.list()) queueLogoRemoval(meta.id).catch((e) => appendLog('logo remove enable queue err: ' + (e?.message || e)));
+  if (logoJustEnabled || engineChanged) {
+    for (const meta of store.list()) queueLogoRemovalForEngine(meta.id).catch((e) => appendLog('logo remove enable queue err: ' + (e?.message || e)));
   }
 });
 
@@ -549,7 +552,8 @@ app.get('/api/flow/status', async (req, res) => {
   res.json({ ...st, paused, queued: queue.length, auto: autoOn, interrupted: interruptedCount, fireflyQuotaPaused: !!logoRemovePausedQuota,
     fireflyDaily: cfg.fireflyDailyFree(),
     fireflyStatus: await firefly.status(),
-    logoQueue: { active: logoRemoveActiveKey, waiting: logoRemoveQueue.length, pausedQuota: !!logoRemovePausedQuota } });
+    logoQueue: { active: logoRemoveActiveKey, waiting: logoRemoveQueue.length, pausedQuota: !!logoRemovePausedQuota },
+    localLogo: { model: localLogo.modelStatus(), active: localLogoActive.size, queued: localLogoQueue.length } });
 });
 app.post('/api/auto', (req, res) => { setAuto(!!req.body.on); if (autoOn) resumeAuto(); res.json({ auto: autoOn }); });
 app.post('/api/flow/resume', (req, res) => { setPaused(null); pump(); resumePendingSharpUpgrades(); res.json({ ok: true }); });
@@ -645,6 +649,51 @@ app.get('/api/firefly/preview', async (req, res) => {
   } catch (_) { res.json({ ok: false }); }
 });
 
+// ---------- Xóa logo Local: cửa sổ Chrome riêng + trạng thái cho trang local ----------
+app.get('/api/local-logo/state', (req, res) => {
+  const projectId = String(req.query.projectId || '');
+  const p = projectId ? store.load(projectId) : null;
+  if (!p) return res.status(404).json({ error: 'Không tìm thấy dự án.' });
+  const scenes = (p.s3?.scenes || []).slice().sort((a, b) => sceneNo(p, a.id) - sceneNo(p, b.id)).map((s, i) => {
+    const lr = s.logoRemoval || {};
+    const t = encodeURIComponent(lr.updatedAt || 0);
+    const prepared = lr.prepared && ['waiting_ok', 'approved'].includes(lr.status)
+      ? `/api/local-logo/prepared?projectId=${encodeURIComponent(p.id)}&sceneId=${encodeURIComponent(s.id)}&t=${t}` : '';
+    const clean = lr.status === 'approved' && lr.cleanFile
+      ? `/files/saved/${encodeURIComponent(p.id)}/${encodeURIComponent(s.id)}?clean=1&t=${t}` : '';
+    return {
+      id: s.id, no: +(s.order || i + 1), label: s.label || `Cảnh ${i + 1}`,
+      status: lr.status || 'queued', note: lr.note || '', error: lr.error || '',
+      preview: prepared, clean, src: `/files/saved/${encodeURIComponent(p.id)}/${encodeURIComponent(s.id)}`,
+      updatedAt: lr.updatedAt || 0,
+    };
+  });
+  res.set('Cache-Control', 'no-store');
+  res.json({
+    project: { id: p.id, name: p.name },
+    model: localLogo.modelStatus(),
+    engine: logoEngine(), enabled: logoRemovalEnabled(),
+    active: [...localLogoActive.values()], queued: localLogoQueue.length, scenes,
+  });
+});
+app.get('/api/local-logo/prepared', (req, res) => {
+  const img = localLogo.preparedImage(String(req.query.projectId || ''), String(req.query.sceneId || ''));
+  const buf = img?.buffer?.length ? img.buffer : (img?.file && fs.existsSync(img.file) ? fs.readFileSync(img.file) : null);
+  if (!buf?.length) return res.status(404).json({ error: 'Ảnh xem trước đã hết. Bấm “Làm lại” để tạo lại ảnh này.' });
+  res.set('Cache-Control', 'no-store');
+  res.type((img.ext || '.png').replace('.', '').replace(/^jpg$/, 'jpeg')).send(buf);
+});
+app.get('/api/local-logo/preview', async (req, res) => {
+  try {
+    const out = await localLogo.previewFrame();
+    res.json(out?.ok ? out : { ok: false });
+  } catch (_) { res.json({ ok: false }); }
+});
+app.post('/api/local-logo/open', async (req, res) => {
+  try { res.json(await localLogo.openWindow(String(req.body?.projectId || ''))); }
+  catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // Mở Flow ở đúng dự án đang gặp lỗi (body: { url } hoặc { projectId, stage, sceneId })
 app.post('/api/flow/reveal', async (req, res) => {
   try {
@@ -674,7 +723,7 @@ app.post('/api/flow/close', async (req, res) => {
         if (ch) pushProject(full);
       }
     });
-    await Promise.allSettled([flow.close(), firefly.closeAll()]);
+    await Promise.allSettled([flow.close(), firefly.closeAll(), localLogo.closeAll()]);
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -911,7 +960,7 @@ app.post('/api/projects/clean-all', async (req, res) => {
       }
       return { ok: true, cleaned: removed.length, skipped, startLogo };
     });
-    for (const id of result.startLogo || []) queueLogoRemoval(id).catch((e) => appendLog('logo remove queue err: ' + (e?.message || e)));
+    for (const id of result.startLogo || []) queueLogoRemovalForEngine(id).catch((e) => appendLog('logo remove queue err: ' + (e?.message || e)));
     res.json(result);
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -923,6 +972,8 @@ function projectHasFlowWork(p) {
 function projectHasActiveWork(p) {
   return projectHasFlowWork(p) || store.hasActiveWork(p)
     || logoRemoveQueue.some((job) => job.projectId === p.id)
+    || localLogoQueue.some((job) => job.projectId === p.id)
+    || [...localLogoActive.values()].some((job) => job.projectId === p.id)
     || (!!logoRemoveActiveKey && logoRemoveActiveKey.startsWith(p.id + ':'));
 }
 // File tạm còn sót do lần lưu 2K bị gián đoạn (mất điện, tắt app…) — chỉ xóa khi dự án đang rảnh.
@@ -1569,6 +1620,8 @@ function cancelProjectWork(projectId) {
   timer.unref?.();
   for (let i = queue.length - 1; i >= 0; i--) if (queue[i].projectId === projectId) queue.splice(i, 1);
   for (let i = logoRemoveQueue.length - 1; i >= 0; i--) if (logoRemoveQueue[i].projectId === projectId) logoRemoveQueue.splice(i, 1);
+  for (let i = localLogoQueue.length - 1; i >= 0; i--) if (localLogoQueue[i].projectId === projectId) localLogoQueue.splice(i, 1);
+  localLogo.cancelProject(projectId);
   flow.closeProjectTabs(projectId).catch(() => {});
   firefly.closeProjectTabs(projectId).catch(() => {});
   releaseLogoJobForProject(projectId); // dự án bị xóa: nhả khóa hàng đợi để ảnh khác vẫn chạy tiếp
@@ -1584,6 +1637,10 @@ function cancelLogoScene(projectId, sceneId) {
   for (let i = logoRemoveQueue.length - 1; i >= 0; i--) {
     const j = logoRemoveQueue[i];
     if (j.projectId === projectId && j.sceneId === sceneId) logoRemoveQueue.splice(i, 1);
+  }
+  for (let i = localLogoQueue.length - 1; i >= 0; i--) {
+    const j = localLogoQueue[i];
+    if (j.projectId === projectId && j.sceneId === sceneId) localLogoQueue.splice(i, 1);
   }
 }
 function logoIsCanceled(projectId, sceneId) {
@@ -2025,6 +2082,7 @@ function logoCleanTargetPath(p, sceneId) {
   return path.join(logoRemovalDirFor(p), `${sceneFileBase(p, sceneId)}.png`);
 }
 function logoRemovalEnabled() { return !!cfg.get().removeLogoEnabled; }
+function logoEngine() { return cfg.get().logoEngine === 'local' ? 'local' : 'firefly'; }
 function sceneWantsLogoRemoval(sc) {
   return !!(sc?.chosen?.status === 'saved' && sc?.chosen?.target);
 }
@@ -2056,6 +2114,7 @@ function cleanupLogoOriginalsIfComplete(p) {
 // Xong cả khung Bước 4 (mọi ảnh đã bấm “Chọn” hoặc “Bỏ qua”): dọn thư mục xem trước tạm.
 function cleanupLogoPreviewIfComplete(p) {
   if (!allLogoRemovalDone(p)) return false;
+  localLogo.cancelProject(p.id);
   return firefly.removePreviewDir(p.id);
 }
 // ---------- Telegram: gửi ảnh Bước 4 khi cả dự án đã xong ----------
@@ -2215,6 +2274,7 @@ function ensureLogoRemovalState(p) {
     if (!sc.logoRemoval) {
       sc.logoRemoval = {
         status: 'queued',
+        engine: logoEngine(),
         code: '',
         error: '',
         note: 'Chờ xóa logo sau khi đã tải hết ảnh Bước 3',
@@ -2532,7 +2592,7 @@ app.post('/api/projects/:id/finish', async (req, res) => {
       return { ok: true, startedLogo };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
-    if (out.startedLogo) queueLogoRemoval(req.params.id).catch((e) => appendLog('logo remove queue err: ' + (e?.message || e)));
+    if (out.startedLogo) queueLogoRemovalForEngine(req.params.id).catch((e) => appendLog('logo remove queue err: ' + (e?.message || e)));
     res.json({ ok: true, startedLogo: !!out.startedLogo });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -2640,11 +2700,223 @@ async function queueLogoRemoval(projectId) {
     ensureLogoRemovalState(p);
     // Xếp hàng theo đúng thứ tự ảnh 1, 2, 3, … chứ không theo thứ tự mảng (có thể bị xóa/chèn).
     for (const sc of p.s3.scenes.slice().sort((a, b) => sceneNo(p, a.id) - sceneNo(p, b.id))) {
-      if (['queued', 'retrying'].includes(sc.logoRemoval?.status)) enqueueLogoRemoval(projectId, sc.id);
+      if (sc.logoRemoval && !sc.logoRemoval.engine) sc.logoRemoval.engine = 'firefly';
+      if (['queued', 'retrying'].includes(sc.logoRemoval?.status) && sc.logoRemoval?.engine !== 'local') enqueueLogoRemoval(projectId, sc.id);
     }
     pushProject(p);
   });
 }
+
+// ---------- Xóa logo Local: AI cục bộ (LaMa) chạy song song tối đa 4 ảnh ----------
+// Mỗi job chỉ chiếm 1 trong 4 "khe" CPU; ảnh còn lại nằm trong localLogoQueue chờ tới lượt.
+// Không cần Gmail, không giới hạn lượt, không mở tab Firefly.
+const localLogoQueue = [];
+const localLogoActive = new Map(); // "projectId:sceneId" -> { projectId, sceneId }
+const LOCAL_LOGO_CONCURRENCY = 4;
+function localLogoCancelled(projectId, sceneId) {
+  return canceledProjects.has(projectId) || canceledLogoScenes.has(logoSceneCancelKey(projectId, sceneId))
+    || !logoRemovalEnabled() || logoEngine() !== 'local';
+}
+function localLogoPump() {
+  while (localLogoActive.size < LOCAL_LOGO_CONCURRENCY && localLogoQueue.length) {
+    const next = localLogoQueue.shift();
+    const key = logoJobKey(next.projectId, next.sceneId);
+    if (localLogoActive.has(key)) continue;
+    const p = store.load(next.projectId);
+    const sc = p?.s3?.scenes?.find((s) => s.id === next.sceneId);
+    if (!p || !shouldStartLogoRemoval(p) || logoEngine() !== 'local') continue;
+    if (!['queued', 'retrying'].includes(sc?.logoRemoval?.status)) continue;
+    if (localLogoCancelled(next.projectId, next.sceneId)) continue;
+    localLogoActive.set(key, { projectId: next.projectId, sceneId: next.sceneId });
+    runLocalLogoScene(next.projectId, next.sceneId)
+      .catch((e) => appendLog('local logo err: ' + (e?.message || e)))
+      .finally(() => { localLogoActive.delete(key); setImmediate(localLogoPump); });
+  }
+}
+function enqueueLocalLogo(projectId, sceneId) {
+  const key = logoJobKey(projectId, sceneId);
+  if (localLogoActive.has(key)) return;
+  if (localLogoQueue.some((j) => j.projectId === projectId && j.sceneId === sceneId)) return;
+  localLogoQueue.push({ projectId, sceneId });
+  setImmediate(localLogoPump);
+}
+async function queueLocalLogoRemoval(projectId) {
+  await writeLock.run(() => {
+    const p = store.load(projectId);
+    if (!p || !shouldStartLogoRemoval(p) || logoEngine() !== 'local') return;
+    ensureLogoRemovalState(p);
+    for (const sc of p.s3.scenes.slice().sort((a, b) => sceneNo(p, a.id) - sceneNo(p, b.id))) {
+      if (['queued', 'retrying'].includes(sc.logoRemoval?.status)) enqueueLocalLogo(projectId, sc.id);
+    }
+    pushProject(p);
+  });
+  localLogoPump();
+}
+async function queueLogoRemovalForEngine(projectId) {
+  if (logoEngine() === 'local') return queueLocalLogoRemoval(projectId);
+  return queueLogoRemoval(projectId);
+}
+async function runLocalLogoScene(projectId, sceneId) {
+  const prep = await writeLock.run(() => {
+    const p = store.load(projectId);
+    if (!p || !shouldStartLogoRemoval(p) || logoEngine() !== 'local') return null;
+    const sc = p.s3.scenes.find((s) => s.id === sceneId);
+    if (!sc?.chosen?.target || !fs.existsSync(sc.chosen.target)) {
+      if (sc?.logoRemoval) {
+        sc.logoRemoval.status = 'error';
+        sc.logoRemoval.error = 'Không tìm thấy ảnh 2K Bước 3 để xóa logo.';
+        sc.logoRemoval.note = sc.logoRemoval.error;
+        appendLogoPhase(sc.logoRemoval, sc.logoRemoval.note);
+        sc.logoRemoval.updatedAt = Date.now();
+        pushProject(p);
+      }
+      return null;
+    }
+    if (!sc.logoRemoval) sc.logoRemoval = normalizeLogoRemoval({ status: 'queued', sourceTarget: sc.chosen.target, createdAt: Date.now() });
+    if (!['queued', 'retrying'].includes(sc.logoRemoval.status)) return null;
+    sc.logoRemoval.engine = 'local';
+    sc.logoRemoval.status = 'preparing';
+    sc.logoRemoval.code = '';
+    sc.logoRemoval.error = '';
+    sc.logoRemoval.prepared = false;
+    sc.logoRemoval.generated = false;
+    sc.logoRemoval.cleanFile = '';
+    sc.logoRemoval.sourceTarget = sc.chosen.target;
+    sc.logoRemoval.note = 'AI cục bộ đang xóa logo (chạy tối đa 4 ảnh song song)…';
+    appendLogoPhase(sc.logoRemoval, sc.logoRemoval.note);
+    sc.logoRemoval.updatedAt = Date.now();
+    pushProject(p);
+    return { imagePath: sc.chosen.target };
+  });
+  if (!prep) return;
+  const onPhase = (note) => writeLock.run(() => {
+    const p = store.load(projectId); const sc = p?.s3.scenes.find((s) => s.id === sceneId);
+    if (!sc?.logoRemoval || sc.logoRemoval.status !== 'preparing' || sc.logoRemoval.note === note) return;
+    sc.logoRemoval.note = note; appendLogoPhase(sc.logoRemoval, note);
+    sc.logoRemoval.updatedAt = Date.now(); pushProject(p);
+  }).catch(() => {});
+  try {
+    const c = cfg.get();
+    const result = await localLogo.inpaintFile({
+      imagePath: prep.imagePath,
+      mask: c.logoRemoveMask,
+      brushSize: c.logoBrushSize,
+      onProgress: onPhase,
+      isCanceled: () => localLogoCancelled(projectId, sceneId),
+    });
+    if (localLogoCancelled(projectId, sceneId)) throw Object.assign(new Error('Đã dừng xóa logo theo yêu cầu.'), { code: 'STOPPED' });
+    localLogo.storePrepared(projectId, sceneId, result);
+    await writeLock.run(() => {
+      const p = store.load(projectId); const sc = p?.s3.scenes.find((s) => s.id === sceneId);
+      if (!sc?.logoRemoval || sc.logoRemoval.status !== 'preparing') { localLogo.discardScene(projectId, sceneId); return; }
+      sc.logoRemoval.status = 'waiting_ok';
+      sc.logoRemoval.engine = 'local';
+      sc.logoRemoval.generated = true;
+      sc.logoRemoval.prepared = true;
+      sc.logoRemoval.cleanFile = '';
+      sc.logoRemoval.code = '';
+      sc.logoRemoval.error = '';
+      sc.logoRemoval.note = 'AI cục bộ đã xóa xong. Ảnh đang hiện trong khung “Ảnh đã xóa logo” để bạn xem; bấm “Chọn” để lưu vào anhdaxoalogo.';
+      appendLogoPhase(sc.logoRemoval, sc.logoRemoval.note);
+      sc.logoRemoval.updatedAt = Date.now();
+      pushProject(p);
+    });
+  } catch (e) {
+    await writeLock.run(() => {
+      const p = store.load(projectId); const sc = p?.s3.scenes.find((s) => s.id === sceneId);
+      if (!sc?.logoRemoval || sc.logoRemoval.status !== 'preparing') return;
+      sc.logoRemoval.status = 'error';
+      sc.logoRemoval.code = e?.code || '';
+      sc.logoRemoval.error = e?.message || 'Lỗi xóa logo cục bộ.';
+      sc.logoRemoval.note = sc.logoRemoval.error;
+      appendLogoPhase(sc.logoRemoval, sc.logoRemoval.note);
+      sc.logoRemoval.updatedAt = Date.now();
+      pushProject(p);
+    });
+  }
+}
+
+// Bấm “Chọn” ở chế độ Local: ảnh AI đã nằm sẵn trong _tamanhxoalogo / RAM → ghi sang anhdaxoalogo.
+async function downloadLogoRemovalLocal(projectId, sceneId) {
+  const out = await writeLock.run(() => {
+    const p = store.load(projectId); if (!p) return { code: 404 };
+    const sc = p.s3.scenes.find((s) => s.id === sceneId);
+    const lr = sc?.logoRemoval;
+    if (!lr) return { code: 400, error: 'Cảnh này chưa có trạng thái xóa logo.' };
+    if (lr.status !== 'waiting_ok') return { code: 400, error: 'Chỉ có thể chọn ảnh đang chờ bạn bấm “Chọn”.' };
+    const prep = localLogo.preparedImage(projectId, sceneId);
+    if (!prep?.buffer?.length) return { code: 400, error: 'Ảnh xem trước đã hết. Bấm “Làm lại” để tạo lại ảnh này.' };
+    const target = logoCleanTargetPath(p, sceneId);
+    fs.writeFileSync(target, prep.buffer);
+    const oldClean = lr.cleanFile;
+    discardOldCleanFile(p, oldClean, target);
+    lr.status = 'approved';
+    lr.engine = 'local';
+    lr.cleanFile = target;
+    lr.prepared = false;
+    lr.code = '';
+    lr.error = '';
+    lr.note = 'Đã lưu ảnh sạch vào thư mục anhdaxoalogo.';
+    appendLogoPhase(lr, lr.note);
+    lr.updatedAt = Date.now();
+    cleanupLogoOriginalsIfComplete(p);
+    cleanupLogoPreviewIfComplete(p);
+    pushProject(p);
+    return { ok: true };
+  });
+  if (out?.code) return out;
+  localLogo.discardScene(projectId, sceneId);
+  localLogoPump();
+  maybeAutoSendTelegram(projectId).catch(() => {});
+  return { ok: true };
+}
+
+// “Chọn tất cả” (chỉ có ở Local): chỉ chạy khi MỌI ảnh đã xử lý xong (chờ Chọn / đã Chọn / bỏ qua).
+async function approveAllLocalLogo(projectId) {
+  const out = await writeLock.run(() => {
+    const p = store.load(projectId); if (!p) return { code: 404 };
+    if (!shouldStartLogoRemoval(p)) return { code: 400, error: 'Hãy hoàn tất Bước 3: bấm “Tải hết ảnh về & Dọn dẹp” rồi mới xóa logo.' };
+    const scenes = (p.s3.scenes || []).slice().sort((a, b) => sceneNo(p, a.id) - sceneNo(p, b.id));
+    if (!scenes.length) return { code: 400, error: 'Chưa có ảnh nào để chọn.' };
+    const pending = scenes.filter((s) => !['waiting_ok', 'approved', 'skipped'].includes(s.logoRemoval?.status));
+    if (pending.length) return { code: 409, error: `Còn ${pending.length} ảnh chưa xử lý xong. Hãy đợi tất cả ảnh hoàn tất rồi mới bấm “Chọn tất cả”.` };
+    const waiting = scenes.filter((s) => s.logoRemoval?.status === 'waiting_ok');
+    if (!waiting.length) return { code: 400, error: 'Không còn ảnh nào đang chờ Chọn.' };
+    const prepared = new Map();
+    for (const sc of waiting) {
+      const prep = localLogo.preparedImage(projectId, sc.id);
+      if (!prep?.buffer?.length) return { code: 409, error: `Ảnh xem trước của ảnh ${String(scSceneNo(p, sc.id)).padStart(2, '0')} đã hết. Bấm “Làm lại” trên ảnh đó rồi thử lại.` };
+      prepared.set(sc.id, prep);
+    }
+    let saved = 0;
+    for (const sc of waiting) {
+      const lr = sc.logoRemoval;
+      const target = logoCleanTargetPath(p, sc.id);
+      fs.writeFileSync(target, prepared.get(sc.id).buffer);
+      discardOldCleanFile(p, lr.cleanFile, target);
+      lr.status = 'approved';
+      lr.engine = 'local';
+      lr.cleanFile = target;
+      lr.prepared = false;
+      lr.code = '';
+      lr.error = '';
+      lr.note = 'Bạn đã bấm “Chọn tất cả”: ảnh sạch được giữ trong anhdaxoalogo.';
+      appendLogoPhase(lr, lr.note);
+      lr.updatedAt = Date.now();
+      saved++;
+    }
+    cleanupLogoOriginalsIfComplete(p);
+    cleanupLogoPreviewIfComplete(p);
+    pushProject(p);
+    return { ok: true, saved };
+  });
+  if (out?.code) return out;
+  for (const sc of store.load(projectId)?.s3?.scenes || []) localLogo.discardScene(projectId, sc.id);
+  localLogoPump();
+  maybeAutoSendTelegram(projectId).catch(() => {});
+  return { ok: true, saved: out.saved };
+}
+function scSceneNo(p, sceneId) { return sceneNo(p, sceneId); }
 
 async function prepareLogoRemoval(projectId, sceneId) {
   const dailyBefore = cfg.fireflyDailyFree();
@@ -2667,6 +2939,7 @@ async function prepareLogoRemoval(projectId, sceneId) {
     }
     if (!sc.logoRemoval) sc.logoRemoval = normalizeLogoRemoval({ status: 'queued', sourceTarget: sc.chosen.target, createdAt: Date.now() });
     if (['waiting_ok', 'downloading', 'approved', 'skipped', 'error', 'quota_blocked', 'stopped'].includes(sc.logoRemoval.status)) return null;
+    sc.logoRemoval.engine = 'firefly';
     sc.logoRemoval.status = 'preparing';
     sc.logoRemoval.generated = false; // mỗi lần tạo mới là một lượt Firefly mới
     sc.logoRemoval.code = '';
@@ -3003,6 +3276,12 @@ app.post('/api/projects/:id/retry-save', async (req, res) => {
 app.post('/api/projects/:id/logo-remove/ok', async (req, res) => {
   try {
     const { sceneId } = req.body || {};
+    if (logoEngine() === 'local') {
+      const result = await downloadLogoRemovalLocal(req.params.id, sceneId);
+      if (result?.code) return res.status(result.code).json({ error: result.error });
+      res.json({ ok: true });
+      return;
+    }
     const result = await downloadLogoRemoval(req.params.id, sceneId);
     if (result?.code) return res.status(result.code).json({ error: result.error });
     // Ảnh này đã Chọn xong → xếp ảnh kế tiếp CHƯA Chọn vào hàng đợi (nếu có).
@@ -3011,11 +3290,52 @@ app.post('/api/projects/:id/logo-remove/ok', async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+// “Chọn tất cả” Bước 4 — chỉ có ở chế độ Xóa logo Local.
+app.post('/api/projects/:id/logo-remove/ok-all', async (req, res) => {
+  try {
+    if (logoEngine() !== 'local') return res.status(400).json({ error: '“Chọn tất cả” chỉ dùng cho Xóa logo Local.' });
+    const result = await approveAllLocalLogo(req.params.id);
+    if (result?.code) return res.status(result.code).json({ error: result.error });
+    res.json({ ok: true, saved: result.saved });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+
 // “Chạy tất cả” Bước 4: đưa MỌI ảnh chưa xong vào hàng chờ theo đúng số 01, 02, 03…
 // Tool vẫn mở từng ảnh một; đạt 3 ảnh/mail thì dừng và báo đổi Gmail (không tự tăng lượt).
 // Ảnh đã có ảnh sạch (approved/skipped) KHÔNG bao giờ bị đưa lại vào hàng đợi.
 app.post('/api/projects/:id/logo-remove/run-all', async (req, res) => {
   try {
+    if (logoEngine() === 'local') {
+      const out = await writeLock.run(() => {
+        const p = store.load(req.params.id); if (!p) return { code: 404 };
+        if (!shouldStartLogoRemoval(p)) return { code: 400, error: 'Hãy hoàn tất Bước 3: bấm “Tải hết ảnh về & Dọn dẹp” rồi mới xóa logo.' };
+        ensureLogoRemovalState(p);
+        let queued = 0;
+        const ordered = p.s3.scenes.slice().sort((a, b) => sceneNo(p, a.id) - sceneNo(p, b.id));
+        for (const sc of ordered) {
+          if (logoSceneDone(p, sc)) continue; // đã Chọn/Bỏ qua: giữ nguyên
+          const lr = sc.logoRemoval;
+          const st = lr?.status;
+          // Ảnh Local đang chạy / đang chờ Chọn / đã xếp hàng: giữ nguyên, không tạo lại.
+          if (lr?.engine === 'local' && ['preparing', 'downloading', 'waiting_ok', 'queued', 'retrying'].includes(st)) {
+            if (['queued', 'retrying'].includes(st)) { clearLogoSceneCancel(p.id, sc.id); queued++; }
+            continue;
+          }
+          resetLogoSceneForRetry(sc, 'Chạy tất cả: AI cục bộ xóa logo', 'retrying');
+          sc.logoRemoval.engine = 'local';
+          clearLogoSceneCancel(p.id, sc.id);
+          queued++;
+        }
+        pushProject(p);
+        return { queued };
+      });
+      if (out.code) return res.status(out.code).json({ error: out.error });
+      // Cửa sổ Chrome riêng của Local hiện trang tiến trình (không cần đăng nhập).
+      await localLogo.openWindow(req.params.id).catch(() => {});
+      await queueLocalLogoRemoval(req.params.id);
+      res.json({ ok: true, queued: out.queued });
+      return;
+    }
     const out = await writeLock.run(() => {
       const p = store.load(req.params.id); if (!p) return { code: 404 };
       if (!shouldStartLogoRemoval(p)) return { code: 400, error: 'Hãy hoàn tất Bước 3: bấm “Tải hết ảnh về & Dọn dẹp” rồi mới xóa logo.' };
@@ -3088,10 +3408,15 @@ app.post('/api/projects/:id/logo-remove/stop', async (req, res) => {
     });
     if (out.code) return res.status(404).json({ error: 'Không tìm thấy dự án.' });
     if (out.stopped) {
-      // Đóng tab Firefly của đúng các ảnh vừa dừng để thoát ngay cả khi Firefly đang chờ mạng.
-      await firefly.cancelScenes(projectId, out.sceneIds).catch(() => {});
-      // Chỉ nhả khóa của đúng ảnh vừa dừng; ảnh khác trong dự án đang chờ Chọn vẫn giữ khóa của nó.
-      for (const sid of out.sceneIds) releaseLogoJob(projectId, sid);
+      if (logoEngine() === 'local') {
+        // Ảnh Local đang chạy sẽ thấy cờ hủy sau khi AI trả kết quả rồi tự nhả khe; ảnh chờ bị bỏ khỏi hàng đợi.
+        localLogoPump();
+      } else {
+        // Đóng tab Firefly của đúng các ảnh vừa dừng để thoát ngay cả khi Firefly đang chờ mạng.
+        await firefly.cancelScenes(projectId, out.sceneIds).catch(() => {});
+        // Chỉ nhả khóa của đúng ảnh vừa dừng; ảnh khác trong dự án đang chờ Chọn vẫn giữ khóa của nó.
+        for (const sid of out.sceneIds) releaseLogoJob(projectId, sid);
+      }
     }
     res.json({ ok: true, stopped: out.stopped });
   } catch (e) { res.status(400).json({ error: e.message }); }
@@ -3112,6 +3437,7 @@ app.post('/api/projects/:id/logo-remove/resume-stopped', async (req, res) => {
         sc.logoRemoval = normalizeLogoRemoval({
           ...sc.logoRemoval,
           status: 'queued',
+          engine: logoEngine(),
           code: '',
           error: '',
           note: onlySceneId ? 'Đã tiếp tục: chờ đến lượt xóa logo ảnh này' : 'Đã tiếp tục: chờ đến lượt xóa logo',
@@ -3126,7 +3452,7 @@ app.post('/api/projects/:id/logo-remove/resume-stopped', async (req, res) => {
       return { resumed };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
-    if (out.resumed) await queueLogoRemoval(req.params.id);
+    if (out.resumed) await queueLogoRemovalForEngine(req.params.id);
     res.json({ ok: true, resumed: out.resumed });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -3144,7 +3470,7 @@ app.post('/api/projects/:id/logo-remove/retry', async (req, res) => {
       // không huỷ tab đang chạy rồi xếp lại từ đầu (tốn lượt free Firefly theo vòng lặp).
       if (['preparing', 'downloading', 'queued', 'retrying'].includes(sc.logoRemoval?.status)) return { ok: true, ignored: true };
       // Trạng thái RIÊNG để giao diện báo “đang làm lại” thay vì “chờ hàng đợi” như lần đầu.
-      sc.logoRemoval = { status: 'retrying', code: '', error: '', note: 'Đang làm lại: chờ đến lượt xóa logo', sourceTarget: sc.chosen.target, cleanFile: '', prepared: false, createdAt: Date.now(), updatedAt: Date.now() };
+      sc.logoRemoval = { status: 'retrying', engine: logoEngine(), code: '', error: '', note: 'Đang làm lại: chờ đến lượt xóa logo', sourceTarget: sc.chosen.target, cleanFile: '', prepared: false, createdAt: Date.now(), updatedAt: Date.now() };
       logoRemovePausedQuota = null;
       clearLogoSceneCancel(p.id, sceneId);
       pushProject(p);
@@ -3152,6 +3478,12 @@ app.post('/api/projects/:id/logo-remove/retry', async (req, res) => {
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
     if (out.ignored) return res.json({ ok: true, ignored: true });
+    if (logoEngine() === 'local') {
+      localLogo.discardScene(req.params.id, sceneId);
+      enqueueLocalLogo(req.params.id, sceneId);
+      localLogoPump();
+      return res.json({ ok: true });
+    }
     // Làm lại từ waiting_ok: nhả khóa cũ trước khi xếp lại hàng đợi.
     releaseLogoJob(req.params.id, sceneId, false);
     firefly.discardScene({ projectId: req.params.id, sceneId }).catch(() => {});
@@ -3179,6 +3511,12 @@ app.post('/api/projects/:id/logo-remove/skip', async (req, res) => {
       return { ok: true };
     });
     if (out.code) return res.status(out.code).json({ error: out.error });
+    localLogo.discardScene(req.params.id, sceneId);
+    if (logoEngine() === 'local') {
+      maybeAutoSendTelegram(req.params.id).catch(() => {});
+      localLogoPump();
+      return res.json({ ok: true });
+    }
     // Bỏ qua ảnh đang chờ Chọn thì mới được mở ảnh kế tiếp.
     releaseLogoJob(req.params.id, sceneId);
     maybeAutoSendTelegram(req.params.id).catch(() => {});
@@ -3218,7 +3556,7 @@ app.post('/api/projects/:id/logo-remove/resume', async (req, res) => {
     });
     if (!allowed) return res.status(400).json({ error: 'Hãy hoàn tất Bước 3: bấm “Tải hết ảnh về & Dọn dẹp” rồi mới xóa logo.' });
     if (allowed.changed) cfg.resetFireflyDailyFree();
-    await queueLogoRemoval(req.params.id);
+    await queueLogoRemovalForEngine(req.params.id);
     res.json({ ok: true });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -3369,7 +3707,17 @@ function recoverInterruptedRuns() {
     }
     // waiting_ok cũng phải đưa về error: tool mất bộ nhớ tab Firefly sau khi khởi động lại,
     // nếu cứ giữ trạng thái chờ Chọn thì hàng đợi Bước 4 bị kẹt vĩnh viễn (kể cả dự án khác).
-    for (const sc of p.s3.scenes) if (['queued', 'retrying', 'preparing', 'waiting_ok', 'downloading'].includes(sc.logoRemoval?.status)) { sc.logoRemoval.status = 'error'; sc.logoRemoval.error = 'Bị gián đoạn vì tool khởi động lại. Bấm “Làm lại xóa logo”.'; sc.logoRemoval.updatedAt = Date.now(); n++; }
+    // Riêng ảnh Local đã xong: file xem trước còn trong _tamanhxoalogo → khôi phục luôn để bấm Chọn.
+    for (const sc of p.s3.scenes) {
+      const lr = sc.logoRemoval;
+      if (lr?.engine === 'local' && lr.status === 'waiting_ok' && localLogo.previewExists(p.id, sc.id)) {
+        lr.prepared = true; lr.cleanFile = '';
+        continue;
+      }
+      if (['queued', 'retrying', 'preparing', 'waiting_ok', 'downloading'].includes(sc.logoRemoval?.status)) {
+        lr.status = 'error'; lr.error = 'Bị gián đoạn vì tool khởi động lại. Bấm “Làm lại xóa logo”.'; lr.updatedAt = Date.now(); n++;
+      }
+    }
     if (n) { store.save(p); removeStaleTemp(store.outputDirFor(p)); interruptedCount += n; }
   }
 }
@@ -3407,7 +3755,7 @@ try {
 flow.closeStrayTabs().catch(() => {}).finally(() => {
   if (!paused) resumePendingSharpUpgrades(true);
   if (logoRemovalEnabled()) {
-    for (const meta of store.list()) queueLogoRemoval(meta.id).catch((e) => appendLog('logo remove resume startup err: ' + (e?.message || e)));
+    for (const meta of store.list()) queueLogoRemovalForEngine(meta.id).catch((e) => appendLog('logo remove resume startup err: ' + (e?.message || e)));
   }
 });
 
