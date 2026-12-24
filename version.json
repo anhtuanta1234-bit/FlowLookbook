@@ -1,5 +1,5 @@
 {
-  "version": "1.12.3",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.12.3/Flow.Lookbook.Setup.1.12.3.exe",
-  "notes": "- Chạy song song nhiều dự án: tối đa 3 trình duyệt Flow riêng (cùng loại trình duyệt đã chọn trong Cài đặt), mỗi trình duyệt có hồ sơ và cổng điều khiển riêng, mỗi dự án giữ 1 trình duyệt đến khi xong.\n- Trước khi giao trình duyệt cho dự án khác: tự đóng trình duyệt, xóa sạch hồ sơ cũ và yêu cầu đăng nhập Gmail lại; chỉ chạy tiếp khi người dùng bấm “Đăng nhập” cho đúng trình duyệt đó.\n- Tối ưu RAM/CPU: trình duyệt phụ chỉ mở khi thật sự cần, tự đóng khi rảnh 2 phút, tác vụ nền đang chạy (tải 2K…) không bị đóng nhầm; giao diện vẫn gọn như 1 trình duyệt khi chỉ chạy 1 dự án.\n- Xóa dự án / hủy hàng đợi thì trả lại trình duyệt đã giữ chỗ và dọn hồ sơ để không kẹt slot."
+  "version": "1.12.4",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.12.4/Flow.Lookbook.Setup.1.12.4.exe",
+  "notes": "Bản cập nhật 1.12.4."
 }

@@ -505,18 +505,15 @@ function renderFlowSlots() {
   const host = $('#flowSlots');
   if (!host) return;
   const slots = Array.isArray(S.flow && S.flow.slots) ? S.flow.slots : [];
-  if (slots.length <= 1) { host.classList.add('hidden'); host.innerHTML = ''; return; }
-  host.classList.remove('hidden');
+  if (!slots.length) { host.innerHTML = ''; return; }
   const text = (s) => {
-    const name = s.projectName ? ` · ${s.projectName}` : '';
-    if (s.state === 'preparing') return `Đang dọn hồ sơ cũ${s.projectName ? ` · ${s.projectName}` : ''}`;
-    if (s.state === 'login') return `Chờ đăng nhập Gmail${name}`;
-    if (s.state === 'running') return `Đang chạy${name}`;
-    if (s.state === 'ready') return `Sẵn sàng${name}`;
-    if (s.state === 'idle') return `Đã gán${name}`;
-    return 'Trống';
+    const project = s.projectName ? ` · ${s.projectName}` : '';
+    if (s.state === 'preparing') return `Đang dọn hồ sơ cũ${project}`;
+    if (s.state === 'login') return 'Chưa đăng nhập';
+    if (s.state === 'running') return `Đang chạy${project}`;
+    return `Sẵn sàng${project}`;
   };
-  host.innerHTML = slots.map((s) => `<span class="flow-slot ${esc(s.state)}" data-slot="${s.id}"><span class="flow-slot-dot"></span><span class="flow-slot-text">${esc(`Flow ${s.id + 1}: ${text(s)}`)}</span>${s.state === 'login' ? `<button class="btn ghost sm" type="button" data-flow-slot-login="${s.id}">Đăng nhập</button>` : ''}</span>`).join('');
+  host.innerHTML = slots.map((s) => `<span class="flow-slot ${esc(s.state)}" data-slot="${s.id}" data-tip="${esc(s.state === 'login' ? 'Bấm Đăng nhập để mở trình duyệt này và đăng nhập Gmail trước khi chạy' : text(s))}"><span class="flow-slot-dot"></span><span class="flow-slot-text">${esc(`Flow ${s.id + 1}: ${text(s)}`)}</span>${s.state === 'login' ? `<button class="btn sm flow-slot-login" type="button" data-flow-slot-login="${s.id}">Đăng nhập</button>` : ''}</span>`).join('');
   host.querySelectorAll('[data-flow-slot-login]').forEach((btn) => {
     btn.onclick = () => openFlowSlot(Number(btn.dataset.flowSlotLogin));
   });

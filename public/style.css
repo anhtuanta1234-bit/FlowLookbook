@@ -798,14 +798,15 @@ b,strong{
   min-width:0;
 }
 
-/* H�ng tr�nh duy?t Flow ri�ng cho nhi?u d? �n ch?y song song (t?i da 3) */
-.flow-slots{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.flow-slots.hidden{display:none}
-.flow-slot{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--bar-line);font-size:12px;color:var(--muted);white-space:nowrap}
+/* Hàng trình duyệt Flow riêng cho nhiều dự án chạy song song (tối đa 3) */
+.flow-bar{flex:none;display:flex;justify-content:center;align-items:center;gap:8px;padding:6px 16px;border-bottom:1px solid var(--bar-line);background:var(--bar-bg)}
+.flow-slots{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-height:31px}
+.flow-slot{display:inline-flex;align-items:center;gap:7px;padding:4px 10px 4px 12px;border-radius:99px;background:var(--surface);border:1px solid var(--bar-line);font-size:12px;color:var(--muted);white-space:nowrap;min-height:31px}
 .flow-slot-dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
 .flow-slot.running .flow-slot-dot{background:var(--ok);animation:pulse 1.6s ease-out infinite}
-.flow-slot.ready .flow-slot-dot{background:var(--ok)}
+.flow-slot.ready .flow-slot-dot,.flow-slot.idle .flow-slot-dot{background:var(--ok)}
 .flow-slot.login .flow-slot-dot{background:var(--warn)}
 .flow-slot.preparing .flow-slot-dot{background:var(--warn);animation:pulse 1.6s ease-out infinite}
 .flow-slot.login{color:var(--warn)}
-.flow-slot .btn{padding:2px 8px;min-height:0}
+.flow-slot .flow-slot-login{padding:2px 9px;min-height:22px;font-size:11.5px;border-radius:99px}
+@media (max-width:720px){.flow-slots{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto}}

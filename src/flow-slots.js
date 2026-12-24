@@ -108,11 +108,10 @@ function slotIdOfProject(projectId) {
   return s ? s.id : null;
 }
 
-// Các slot cần hiện trên giao diện: luôn có trình duyệt chính; trình duyệt phụ chỉ hiện khi đang được dùng.
-// Nhờ vậy lúc chỉ chạy 1 dự án, giao diện giữ nguyên trải nghiệm 1 trình duyệt như cũ.
+// Luôn hiện đủ các trình duyệt Flow đang bật (mặc định 3) để người dùng thấy và đăng nhập trước khi chạy.
 function slotsForStatus() {
   const n = enabledCount();
-  return slots.filter((s) => s.id === 0 || (s.id < n && (s.ownerProjectId || s.reserved || s.purging || s.activeTasks > 0)));
+  return slots.filter((s, i) => i < n || s.ownerProjectId || s.reserved || s.purging || s.activeTasks > 0);
 }
 
 function markVisible(id, ms = HOLD_MS) {

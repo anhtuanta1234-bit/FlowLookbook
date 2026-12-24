@@ -586,7 +586,7 @@ function slotUiState(s, st) {
   if (flowSlots.needsLogin(s.id)) return 'login';
   if (s.activeTasks > 0) return 'running';
   if (s.ownerProjectId) return st && st.loggedIn ? 'ready' : 'idle';
-  return 'free';
+  return 'ready';
 }
 app.get('/api/flow/status', async (req, res) => {
   const visible = flowSlots.slotsForStatus();
