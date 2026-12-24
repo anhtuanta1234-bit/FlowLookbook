@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.12.2 - 2026-12-24
+- Kết quả lấy ảnh/video từ link Bước 0 được giữ trên đĩa cho đến khi dán link mới: ảnh được cache trên đĩa, video + metadata được lưu; mở lại app vẫn thấy và dùng được.
+- Dán link mới bấm “Lấy ảnh”/“Lấy video” thì bỏ kết quả cũ của dự án và chỉ lấy kết quả mới.
+- Khung chiếu trực tiếp (Local) chỉ chiếu đúng 1 cảnh đang chạy, không chiếu trùng lên các cảnh đang xếp hàng.
+- Sau khi bấm “Chọn tất cả” và xác nhận: nút “Chọn tất cả” đổi thành “Đã chọn tất cả” (không bấm lại được) và nút “Chạy tất cả” bị khóa khi đã chọn xong.
+
 ## v1.12.1 - 2026-12-22
 - Thêm chế độ "Xóa logo Local": xóa logo bằng AI cục bộ (LaMa ONNX) ngay trên máy, không cần Gmail/Firefly, không giới hạn lượt.
 - Hai nút "Xóa logo Firefly" và "Xóa logo Local" trên thanh công cụ; chỉ 1 chế độ được bật và dùng chung cỡ cọ + vùng logo.

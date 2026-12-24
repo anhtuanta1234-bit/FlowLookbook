@@ -165,7 +165,7 @@ test('UI: hai nút Xóa logo Firefly/Local trên thanh công cụ, Chọn tất 
   has(appSrc, "['#btnLogoLocal', 'local', 'Local'],", 'syncLogoToggle gồm cả 2 chế độ');
   has(appSrc, 'id="btnLogoChooseAll"', 'Phải có nút Chọn tất cả');
   has(appSrc, 'data-act="logoallok"', 'nút Chọn tất cả dùng data-act="logoallok"');
-  has(appSrc, '>Chọn tất cả</button>', 'nút Chọn tất cả hiển thị đúng');
+  has(appSrc, "${allDoneFinal ? 'Đã chọn tất cả' : 'Chọn tất cả'}</button>", 'nút Chọn tất cả hiển thị đúng (đổi nhãn khi đã chọn xong)');
   const chooseAllFn = appSrc.slice(appSrc.indexOf('function localChooseAllState'), appSrc.indexOf('function syncLogoChooseAll'));
   has(chooseAllFn, "const allDone = scenes.length > 0 && scenes.every((s) => ['waiting_ok', 'approved', 'skipped'].includes(s.logoRemoval?.status));", 'Chọn tất cả chỉ bật khi tất cả ảnh đã xử lý xong');
   has(chooseAllFn, "const waiting = scenes.some((s) => s.logoRemoval?.status === 'waiting_ok');", 'Chọn tất cả chỉ bật khi còn ảnh đang chờ Chọn');
@@ -191,4 +191,36 @@ test('UI: ảnh xem trước của engine Local dùng endpoint /api/local-logo/*
 test('src/config.js mặc định engine Firefly; src/local-logo.js dùng patch 512x512 của LaMa', () => {
   has(cfgSrc, "logoEngine: 'firefly'", 'mặc định engine là Firefly');
   has(localSrc, 'const PATCH = 512; // LaMa ONNX nhận đúng 512×512', 'LaMa nhận đúng 512x512');
+});
+
+test('UI: sau khi chọn tất cả xong thì nút Chạy tất cả bị khóa và nút Chọn tất cả đổi thành Đã chọn tất cả', () => {
+  has(appSrc, "const allDoneFinal = !!(allState.allDone && !allState.waiting);", 'phải tính trạng thái đã chọn tất cả xong');
+  has(appSrc, "${allDoneFinal ? 'Đã chọn tất cả' : 'Chọn tất cả'}</button>", 'nút Chọn tất cả đổi nhãn khi đã xong');
+  has(appSrc, "allDoneFinal ? 'Đã chọn tất cả ảnh. Không thể bấm lại.' : 'Chỉ bật khi TẤT CẢ ảnh đã xử lý xong'", 'nút Đã chọn tất cả phải có tip rõ ràng');
+  has(appSrc, "data-act=\"logoall\" ${allDoneFinal ? 'disabled' : ''}", 'Chạy tất cả phải bị disabled khi đã chọn xong');
+  has(appSrc, "allDoneFinal ? 'Tất cả ảnh đã chọn xong nên không thể chạy lại.' : runTip", 'Chạy tất cả phải có tip khi bị khóa');
+  has(appSrc, "if (stAll.allDone && !stAll.waiting) { toast('Tất cả ảnh đã chọn xong nên không thể chạy lại.', 'warn'); return; }", 'handler Chạy tất cả phải chặn khi đã chọn xong');
+  has(appSrc, "b.textContent = allDoneFinal ? 'Đã chọn tất cả' : 'Chọn tất cả';", 'syncLogoChooseAll phải cập nhật nhãn');
+});
+
+test('UI: Local chỉ chiếu trực tiếp cảnh đang chạy (1 cảnh), không chiếu cảnh đang xếp hàng', () => {
+  has(appSrc, "const activeIds = (S.localStatus?.active || []).map((x) => x.sceneId);", 'phải lấy danh sách cảnh Local đang chạy');
+  has(appSrc, "const firstActive = activeIds[0];", 'chỉ chiếu 1 cảnh đang chạy');
+  has(appSrc, "if (!isActive) { setLiveDot(s.id, false); continue; }", 'cảnh không active thì không chiếu trực tiếp');
+});
+
+test('UI: sau khi chọn tất cả xong thì nút Chạy tất cả bị khóa và nút Chọn tất cả đổi thành Đã chọn tất cả', () => {
+  has(appSrc, "const allDoneFinal = !!(allState.allDone && !allState.waiting);", 'phải tính trạng thái đã chọn tất cả xong');
+  has(appSrc, "${allDoneFinal ? 'Đã chọn tất cả' : 'Chọn tất cả'}</button>", 'nút Chọn tất cả đổi nhãn khi đã xong');
+  has(appSrc, "allDoneFinal ? 'Đã chọn tất cả ảnh. Không thể bấm lại.' : 'Chỉ bật khi TẤT CẢ ảnh đã xử lý xong'", 'nút Đã chọn tất cả phải có tip rõ ràng');
+  has(appSrc, "data-act=\"logoall\" ${allDoneFinal ? 'disabled' : ''}", 'Chạy tất cả phải bị disabled khi đã chọn xong');
+  has(appSrc, "allDoneFinal ? 'Tất cả ảnh đã chọn xong nên không thể chạy lại.' : runTip", 'Chạy tất cả phải có tip khi bị khóa');
+  has(appSrc, "if (stAll.allDone && !stAll.waiting) { toast('Tất cả ảnh đã chọn xong nên không thể chạy lại.', 'warn'); return; }", 'handler Chạy tất cả phải chặn khi đã chọn xong');
+  has(appSrc, "b.textContent = allDoneFinal ? 'Đã chọn tất cả' : 'Chọn tất cả';", 'syncLogoChooseAll phải cập nhật nhãn');
+});
+
+test('UI: Local chỉ chiếu trực tiếp cảnh đang chạy (1 cảnh), không chiếu cảnh đang xếp hàng', () => {
+  has(appSrc, "const activeIds = (S.localStatus?.active || []).map((x) => x.sceneId);", 'phải lấy danh sách cảnh Local đang chạy');
+  has(appSrc, "const firstActive = activeIds[0];", 'chỉ chiếu 1 cảnh đang chạy');
+  has(appSrc, "if (!isActive) { setLiveDot(s.id, false); continue; }", 'cảnh không active thì không chiếu trực tiếp');
 });

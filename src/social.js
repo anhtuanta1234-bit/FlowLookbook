@@ -187,34 +187,133 @@ function videoMime(ext) {
 }
 
 // ---------- phiên lấy ảnh (giữ URL ở server, giao diện chỉ cầm id) ----------
+// Phiên gắn với dự án được lưu xuống đĩa (_tamanhgoc/session.json + cache ảnh, _tamvideo/session.json)
+// để kết quả lấy xong vẫn còn nguyên khi mở lại app / chờ lâu; chỉ bị thay khi người dùng bấm lấy link mới.
 const sessions = new Map();
+const SESSION_FILE = 'session.json';
 
 function pruneSessions() {
   const now = Date.now();
-  for (const [id, s] of sessions) if (now - s.at > SESSION_TTL) sessions.delete(id);
-  while (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value);
+  for (const [id, s] of sessions) {
+    if (!s.persistent && now - s.at > SESSION_TTL) sessions.delete(id);
+  }
+  // Chỉ giới hạn phiên tạm (không thuộc dự án); kết quả đã lấy của từng dự án được giữ tới khi có link mới.
+  const temporary = [...sessions.values()].filter((s) => !s.persistent).sort((a, b) => a.at - b.at);
+  while (temporary.length > MAX_SESSIONS) {
+    const oldest = temporary.shift();
+    if (oldest) sessions.delete(oldest.id);
+  }
 }
 
-function createSession(platform, sourceUrl, images) {
+function outputBaseForSession(s) {
+  if (s.projectId) {
+    try {
+      const p = store.load(s.projectId);
+      if (p) return store.outputDirFor(p);
+    } catch (_) {}
+  }
+  return s.baseDir || '';
+}
+
+function imageCacheDirFor(s) {
+  const base = outputBaseForSession(s);
+  return base ? path.join(base, TAM_DIRNAME, 'cache', s.id) : '';
+}
+function imageSessionFile(project) {
+  return path.join(store.outputDirFor(project), TAM_DIRNAME, SESSION_FILE);
+}
+function videoSessionFile(project) {
+  return path.join(store.outputDirFor(project), VIDEO_DIRNAME, SESSION_FILE);
+}
+
+function saveImageSession(project, s) {
+  try {
+    const file = imageSessionFile(project);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({
+      id: s.id,
+      kind: 'images',
+      platform: s.platform,
+      sourceUrl: s.sourceUrl,
+      images: s.images.map((im) => ({ url: im.url, width: im.width || 0, height: im.height || 0 })),
+      at: Date.now(),
+    }));
+  } catch (_) {}
+}
+
+function saveVideoSession(project, s) {
+  try {
+    const file = videoSessionFile(project);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({
+      id: s.id,
+      kind: 'video',
+      platform: s.platform,
+      sourceUrl: s.sourceUrl,
+      file: path.basename(s.file),
+      ext: s.ext,
+      bytes: s.bytes,
+      width: s.width || 0,
+      height: s.height || 0,
+      duration: s.duration || 0,
+      at: Date.now(),
+    }));
+  } catch (_) {}
+}
+
+function dropProjectSessions(projectId, kind) {
+  for (const [id, s] of sessions) {
+    if (s.projectId === projectId && (!kind || s.kind === kind)) {
+      s.cleared = true;
+      sessions.delete(id);
+    }
+  }
+}
+
+// Bấm lấy link mới (hoặc bỏ qua Bước 0): bỏ hẳn kết quả ảnh cũ của dự án.
+function clearImageResult(project) {
+  if (!project) return;
+  dropProjectSessions(project.id, 'images');
+  try { fs.rmSync(path.join(store.outputDirFor(project), TAM_DIRNAME), { recursive: true, force: true }); } catch (_) {}
+}
+
+// Bấm lấy video link mới (hoặc bỏ qua Bước 0): bỏ hẳn video + ảnh chụp cũ của dự án.
+function clearVideoResult(project) {
+  if (!project) return;
+  dropProjectSessions(project.id, 'video');
+  try { fs.rmSync(path.join(store.outputDirFor(project), VIDEO_DIRNAME), { recursive: true, force: true }); } catch (_) {}
+}
+
+function createSession(platform, sourceUrl, images, opts = {}) {
   pruneSessions();
   const id = crypto.randomBytes(12).toString('hex');
-  sessions.set(id, {
+  const project = opts.project || null;
+  const s = {
     id, kind: 'images', platform, sourceUrl, images, at: Date.now(), cache: new Map(),
-  });
+    projectId: project ? project.id : '',
+    persistent: !!project,
+    baseDir: project ? store.outputDirFor(project) : '',
+  };
+  sessions.set(id, s);
+  if (project) {
+    saveImageSession(project, s);
+    warmImageCache(s).catch(() => {});
+  }
   return id;
 }
 
 function getSession(id) {
   const s = sessions.get(String(id || ''));
   if (!s) return null;
-  if (Date.now() - s.at > SESSION_TTL) { sessions.delete(s.id); return null; }
+  if (!s.persistent && Date.now() - s.at > SESSION_TTL) { sessions.delete(s.id); return null; }
   return s;
 }
 
-function createVideoSession(platform, sourceUrl, saved, meta = {}) {
+function createVideoSession(platform, sourceUrl, saved, meta = {}, opts = {}) {
   pruneSessions();
   const id = crypto.randomBytes(12).toString('hex');
-  sessions.set(id, {
+  const project = opts.project || null;
+  const s = {
     id,
     kind: 'video',
     platform,
@@ -226,8 +325,68 @@ function createVideoSession(platform, sourceUrl, saved, meta = {}) {
     height: Number(meta.height) || 0,
     duration: Number(meta.duration) || 0,
     at: Date.now(),
-  });
+    projectId: project ? project.id : '',
+    persistent: !!project,
+    baseDir: project ? store.outputDirFor(project) : '',
+  };
+  sessions.set(id, s);
+  if (project) saveVideoSession(project, s);
   return id;
+}
+
+function loadProjectImageSession(project) {
+  if (!project) return null;
+  let data;
+  try { data = JSON.parse(fs.readFileSync(imageSessionFile(project), 'utf8')); } catch (_) { return null; }
+  if (!data || data.kind !== 'images' || !Array.isArray(data.images) || !data.images.length) return null;
+  const known = data.id && sessions.get(data.id);
+  if (known && known.kind === 'images' && known.projectId === project.id) { known.at = Date.now(); return known; }
+  const id = /^[a-f0-9]{24}$/.test(String(data.id || '')) ? data.id : crypto.randomBytes(12).toString('hex');
+  const s = {
+    id,
+    kind: 'images',
+    platform: data.platform === 'tiktok' ? 'tiktok' : 'instagram',
+    sourceUrl: String(data.sourceUrl || ''),
+    images: data.images.map((im) => ({ url: String(im?.url || ''), width: Number(im?.width) || 0, height: Number(im?.height) || 0 })),
+    at: Date.now(),
+    cache: new Map(),
+    projectId: project.id,
+    persistent: true,
+    baseDir: store.outputDirFor(project),
+  };
+  sessions.set(id, s);
+  return s;
+}
+
+function loadProjectVideoSession(project) {
+  if (!project) return null;
+  let data;
+  try { data = JSON.parse(fs.readFileSync(videoSessionFile(project), 'utf8')); } catch (_) { return null; }
+  if (!data || data.kind !== 'video' || !data.file) return null;
+  const dir = path.join(store.outputDirFor(project), VIDEO_DIRNAME);
+  const file = path.join(dir, path.basename(String(data.file)));
+  try { if (!fs.statSync(file).isFile()) return null; } catch (_) { return null; }
+  const known = data.id && sessions.get(data.id);
+  if (known && known.kind === 'video' && known.projectId === project.id) { known.at = Date.now(); return known; }
+  const id = /^[a-f0-9]{24}$/.test(String(data.id || '')) ? data.id : crypto.randomBytes(12).toString('hex');
+  const s = {
+    id,
+    kind: 'video',
+    platform: data.platform === 'tiktok' ? 'tiktok' : 'instagram',
+    sourceUrl: String(data.sourceUrl || ''),
+    file,
+    ext: data.ext === 'webm' ? 'webm' : 'mp4',
+    bytes: Number(data.bytes) || 0,
+    width: Number(data.width) || 0,
+    height: Number(data.height) || 0,
+    duration: Number(data.duration) || 0,
+    at: Date.now(),
+    projectId: project.id,
+    persistent: true,
+    baseDir: store.outputDirFor(project),
+  };
+  sessions.set(id, s);
+  return s;
 }
 
 function getVideoSession(id) {
@@ -1219,6 +1378,38 @@ async function fetchImage(url, platform) {
   throw new Error('Không tải được ảnh: ' + (lastErr?.message || 'lỗi mạng'));
 }
 
+function readCachedImage(s, index) {
+  const dir = s.projectId ? imageCacheDirFor(s) : '';
+  if (!dir) return null;
+  for (const ext of ['jpg', 'jpeg', 'png', 'webp']) {
+    const file = path.join(dir, `${index}.${ext}`);
+    try {
+      if (!fs.existsSync(file)) continue;
+      const buffer = fs.readFileSync(file);
+      if (!buffer.length) continue;
+      const size = imageDimensionsFromBuffer(buffer);
+      return {
+        buffer,
+        ext: ext === 'jpeg' ? 'jpg' : ext,
+        width: size?.width || s.images[index]?.width || 0,
+        height: size?.height || s.images[index]?.height || 0,
+      };
+    } catch (_) {}
+  }
+  return null;
+}
+
+function writeCachedImage(s, index, got) {
+  if (!s || s.cleared || sessions.get(s.id) !== s || !s.projectId) return;
+  const dir = imageCacheDirFor(s);
+  if (!dir) return;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    if (s.cleared || sessions.get(s.id) !== s) return;
+    fs.writeFileSync(path.join(dir, `${index}.${got.ext}`), got.buffer);
+  } catch (_) {}
+}
+
 async function readImage(sessionId, index) {
   const s = getSession(sessionId);
   if (!s || s.kind === 'video') throw expiredError();
@@ -1230,9 +1421,24 @@ async function readImage(sessionId, index) {
     throw e;
   }
   if (s.cache.has(i)) return s.cache.get(i);
+  const cached = readCachedImage(s, i);
+  if (cached) { s.cache.set(i, cached); return cached; }
   const got = await fetchImage(img.url, s.platform);
+  if (s.cleared || sessions.get(s.id) !== s) throw expiredError();
   s.cache.set(i, got);
+  writeCachedImage(s, i, got);
   return got;
+}
+
+// Tải sẵn toàn bộ ảnh vừa lấy về cache trên đĩa để kết quả không mất khi CDN hết hạn / mở lại app.
+async function warmImageCache(s) {
+  if (!s || !s.projectId) return;
+  const count = Array.isArray(s.images) ? s.images.length : 0;
+  if (!count) return;
+  await mapLimit(Array.from({ length: count }, (_, i) => i), 4, async (i) => {
+    if (s.cleared || sessions.get(s.id) !== s) return;
+    try { await readImage(s.id, i); } catch (_) {}
+  });
 }
 
 async function mapLimit(items, limit, fn) {
@@ -1294,6 +1500,7 @@ module.exports = {
   platformFromUrl, isAllowedImageUrl, isAllowedVideoUrl, looksLikePhoto, shortcodeToMediaId, shortcodeFromUrl,
   normalizeImages, normalizeVideoCandidates, tiktokVideoCandidates,
   createSession, getSession, createVideoSession, getVideoSession,
+  clearImageResult, clearVideoResult, loadProjectImageSession, loadProjectVideoSession,
   extract, extractVideo, readImage, prepareProjectImages, extToMime, videoMime,
   downloadVideo, downloadVideoViaBrowser, pickCapturedVideos, saveCapture, capturePath, clearCaptures, prepareCaptures,
   tiktokDirect, jsonScripts, collectTikTokPosts, tiktokVideoFromPage, instagramVideoFromPage,

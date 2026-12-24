@@ -203,3 +203,90 @@ test('social: ảnh chụp phải là JPEG/PNG/WebP hợp lệ, không nhận d�
   assert.throws(() => social._test.decodeImageDataUrl('data:image/png;base64,'), /không hợp lệ|bị rỗng/i);
   assert.throws(() => social._test.decodeImageDataUrl('data:image/png;base64,aGVsbG8='), /JPEG|PNG|WebP/i);
 });
+
+test('social: kết quả ảnh của dự án được giữ trên đĩa, không hết hạn, chỉ bỏ khi lấy link mới', async () => {
+  const store = require('./store');
+  const origOut = store.outputDirFor;
+  const origFetch = global.fetch;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-social-'));
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAIAAAAC64paAAAAGElEQVR4nGOYQAFgGNU8qnlU86jmgdUMAMj8ox+5+Ln6AAAAAElFTkSuQmCC', 'base64');
+  store.outputDirFor = (p) => { const d = path.join(tmp, p.id); fs.mkdirSync(d, { recursive: true }); return d; };
+  global.fetch = () => new Promise(() => {}); // không gọi mạng; test đọc ảnh từ cache đã ghi
+  const project = { id: 'p_test' };
+  try {
+    social._test.sessions.clear();
+    const images = [{ url: 'https://scontent.cdninstagram.com/a.jpg', width: 1080, height: 1350 }];
+    const id = social.createSession('instagram', 'https://www.instagram.com/p/abc/', images, { project });
+    const sessionDir = path.join(tmp, project.id, social.TAM_DIRNAME);
+    assert.ok(fs.existsSync(path.join(sessionDir, 'session.json')), 'phải lưu phiên ảnh xuống đĩa');
+
+    // Giả lập khởi động lại server: mất Map trong RAM nhưng vẫn khôi phục được kết quả đã lấy.
+    social._test.sessions.clear();
+    assert.equal(social.getSession(id), null);
+    const back = social.loadProjectImageSession(project);
+    assert.ok(back, 'phải khôi phục được phiên ảnh từ đĩa');
+    assert.equal(back.id, id);
+    assert.equal(back.images.length, 1);
+    assert.equal(social.getSession(id), back);
+
+    // Ghi ảnh đã cache vào đĩa (luồng cache sau khi lấy xong) rồi đọc lại không cần gọi mạng.
+    const cacheDir = path.join(sessionDir, 'cache', id);
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, '0.png'), png);
+    const cached = await social.readImage(id, 0);
+    assert.equal(cached.ext, 'png');
+    assert.ok(cached.buffer.length > 0);
+
+    // Phiên của dự án không bị hết hạn theo 30 phút.
+    back.at = Date.now() - 31 * 60 * 1000;
+    assert.equal(social.getSession(id), back);
+
+    // Dán link mới bấm lấy -> bỏ hẳn kết quả cũ.
+    social.clearImageResult(project);
+    assert.equal(social.getSession(id), null);
+    assert.equal(fs.existsSync(sessionDir), false);
+    assert.equal(social.loadProjectImageSession(project), null);
+  } finally {
+    global.fetch = origFetch;
+    store.outputDirFor = origOut;
+    social._test.sessions.clear();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test('social: video đã lấy của dự án được giữ trên đĩa, không hết hạn, chỉ bỏ khi lấy video mới', () => {
+  const store = require('./store');
+  const origOut = store.outputDirFor;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-video-p-'));
+  store.outputDirFor = (p) => { const d = path.join(tmp, p.id); fs.mkdirSync(d, { recursive: true }); return d; };
+  const project = { id: 'p_video' };
+  try {
+    social._test.sessions.clear();
+    const dir = path.join(tmp, project.id, social.VIDEO_DIRNAME);
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'video-test.mp4');
+    fs.writeFileSync(file, Buffer.alloc(32 * 1024, 1));
+    const id = social.createVideoSession('tiktok', 'https://www.tiktok.com/@shop/video/7312345678901234567', {
+      file, ext: 'mp4', size: fs.statSync(file).size,
+    }, { width: 1080, height: 1920 }, { project });
+    assert.ok(fs.existsSync(path.join(dir, 'session.json')), 'phải lưu phiên video xuống đĩa');
+
+    social._test.sessions.clear();
+    assert.equal(social.getVideoSession(id), null);
+    const back = social.loadProjectVideoSession(project);
+    assert.ok(back, 'phải khôi phục được phiên video từ đĩa');
+    assert.equal(back.id, id);
+    assert.equal(back.file, file);
+    back.at = Date.now() - 31 * 60 * 1000;
+    assert.equal(social.getVideoSession(id), back, 'video của dự án không hết hạn khi chưa lấy video mới');
+
+    social.clearVideoResult(project);
+    assert.equal(social.getVideoSession(id), null);
+    assert.equal(fs.existsSync(dir), false);
+    assert.equal(social.loadProjectVideoSession(project), null);
+  } finally {
+    store.outputDirFor = origOut;
+    social._test.sessions.clear();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

@@ -129,9 +129,17 @@ app.post('/api/social/extract', async (req, res) => {
   if (detected !== platform) {
     return res.status(400).json({ error: `Link này là ${detected === 'instagram' ? 'Instagram' : 'TikTok'}. Hãy chọn đúng nền tảng ở phía trên rồi thử lại.` });
   }
+  const projectId = String(req.body?.projectId || '').trim();
+  let project = null;
+  if (projectId) {
+    project = store.load(projectId);
+    if (!project) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  }
   try {
+    // Dán link mới bấm lấy: bỏ kết quả ảnh cũ của dự án rồi lấy kết quả mới.
+    if (project) social.clearImageResult(project);
     const images = await social.extract(platform, url);
-    const sessionId = social.createSession(platform, url, images);
+    const sessionId = social.createSession(platform, url, images, project ? { project } : {});
     res.json({
       sessionId,
       platform,
@@ -160,14 +168,41 @@ app.post('/api/projects/:id/social/cleanup', async (req, res) => {
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
   try {
-    const outDir = store.outputDirFor(p);
-    await Promise.all([
-      fs.promises.rm(path.join(outDir, social.TAM_DIRNAME), { recursive: true, force: true }),
-      fs.promises.rm(path.join(outDir, social.VIDEO_DIRNAME), { recursive: true, force: true }),
-    ]);
+    social.clearImageResult(p);
+    social.clearVideoResult(p);
     res.json({ ok: true });
   } catch (e) {
     res.status(400).json({ error: e.message || 'Không xóa được thư mục tạm.' });
+  }
+});
+
+// Trạng thái kết quả lấy ảnh / video đã lấy xong của dự án (khôi phục khi mở lại app / đổi dự án).
+app.get('/api/projects/:id/social/result', (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  try {
+    const img = social.loadProjectImageSession(p);
+    const vid = social.loadProjectVideoSession(p);
+    res.json({
+      ok: true,
+      image: img ? {
+        sessionId: img.id,
+        platform: img.platform,
+        url: img.sourceUrl,
+        items: img.images.map((im, index) => ({ index, width: im.width || 0, height: im.height || 0 })),
+      } : null,
+      video: vid ? {
+        sessionId: vid.id,
+        platform: vid.platform,
+        sourceUrl: vid.sourceUrl,
+        url: `/api/social/video/${vid.id}`,
+        width: vid.width || 0,
+        height: vid.height || 0,
+      } : null,
+    });
+  } catch (e) {
+    res.status(500).json({ error: e.message || 'Không đọc được kết quả lấy ảnh / video.' });
   }
 });
 
@@ -252,7 +287,7 @@ app.post('/api/projects/:id/social/video', async (req, res) => {
     return res.status(400).json({ error: `Link này là ${detected === 'instagram' ? 'Instagram' : 'TikTok'}. Hãy chọn đúng nền tảng ở phía trên rồi thử lại.` });
   }
   const dir = path.join(store.outputDirFor(p), social.VIDEO_DIRNAME);
-  try { await fs.promises.rm(dir, { recursive: true, force: true }); } catch (_) {}
+  social.clearVideoResult(p); // dán link mới bấm lấy video: bỏ video + ảnh chụp cũ
   fs.mkdirSync(path.join(dir, 'captures'), { recursive: true });
   try {
     const info = await social.extractVideo(platform, url);
@@ -284,7 +319,7 @@ app.post('/api/projects/:id/social/video', async (req, res) => {
     }
     const sessionId = social.createVideoSession(platform, url, saved, {
       width: used?.width || 0, height: used?.height || 0, duration: info.duration || 0,
-    });
+    }, { project: p });
     res.json({
       sessionId,
       platform,
@@ -294,7 +329,7 @@ app.post('/api/projects/:id/social/video', async (req, res) => {
       bytes: saved.size || 0,
     });
   } catch (e) {
-    fs.promises.rm(dir, { recursive: true, force: true }).catch(() => {});
+    social.clearVideoResult(p);
     res.status(400).json({ error: e.message || 'Không lấy được video từ link này.' });
   }
 });

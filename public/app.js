@@ -742,6 +742,27 @@ async function selectProject(id) {
     videoUrl: soc.videoUrl || '',
     videoSessionId: '', video: null, captures: [], videoBusy: false,
   };
+  // Khôi phục kết quả lấy ảnh / video đã lấy xong (server giữ trên đĩa tới khi bấm lấy link mới).
+  let savedSocial = null;
+  try { savedSocial = await api('GET', `/api/projects/${id}/social/result`); } catch (_) {}
+  if (my !== selectSeq) return;
+  if (savedSocial?.image?.sessionId) {
+    const im = savedSocial.image;
+    if (im.platform === 'tiktok' || im.platform === 'instagram') S.social.platform = im.platform;
+    if (!S.social.url && im.url) S.social.url = im.url;
+    S.social.sessionId = im.sessionId;
+    S.social.items = (im.items || []).map((x) => ({
+      index: x.index, width: x.width, height: x.height, imported: false, busy: false,
+      got: { s1: false, s2: false, s3: false },
+    }));
+  }
+  if (savedSocial?.video?.sessionId) {
+    const vd = savedSocial.video;
+    if (vd.platform === 'tiktok' || vd.platform === 'instagram') S.social.videoPlatform = vd.platform;
+    if (!S.social.videoUrl && vd.sourceUrl) S.social.videoUrl = vd.sourceUrl;
+    S.social.videoSessionId = vd.sessionId;
+    S.social.video = { url: vd.url, width: vd.width || 0, height: vd.height || 0 };
+  }
   S.lastGo = S.p.autoGo?.at;
   try { localStorage.setItem('lastProject', id); } catch (_) {} // trình duyệt chặn lưu thì vẫn phải vẽ giao diện
   renderSidebar(); renderMain();
@@ -1060,12 +1081,22 @@ function localChooseAllState(p = S.p) {
   return { can: allDone && waiting, allDone, waiting };
 }
 function syncLogoChooseAll() {
-  const b = $('#btnLogoChooseAll'); if (!b) return;
+  const b = $('#btnLogoChooseAll');
   const st = localChooseAllState();
-  b.disabled = !st.can;
-  b.dataset.tip = st.can
-    ? 'Lưu TẤT CẢ ảnh đã xóa vào thư mục anhdaxoalogo rồi gửi Telegram như bình thường'
-    : (st.allDone ? 'Mọi ảnh đã được Chọn hoặc bỏ qua' : 'Chỉ bật khi TẤT CẢ ảnh đã xử lý xong');
+  const allDoneFinal = !!(st.allDone && !st.waiting);
+  if (b) {
+    b.disabled = !st.can;
+    b.textContent = allDoneFinal ? 'Đã chọn tất cả' : 'Chọn tất cả';
+    b.dataset.tip = st.can
+      ? 'Lưu TẤT CẢ ảnh đã xóa vào thư mục anhdaxoalogo rồi gửi Telegram như bình thường'
+      : (allDoneFinal ? 'Đã chọn tất cả ảnh. Không thể bấm lại.' : 'Chỉ bật khi TẤT CẢ ảnh đã xử lý xong');
+  }
+  // Khi đã chọn xong thì khóa luôn nút "Chạy tất cả" (chỉ sau khi đã chọn hết).
+  const run = document.querySelector('[data-act="logoall"]');
+  if (run) {
+    run.disabled = allDoneFinal;
+    if (allDoneFinal) run.dataset.tip = 'Tất cả ảnh đã chọn xong nên không thể chạy lại.';
+  }
 }
 function syncLocalChips() {
   const mc = $('#localModelChip'); const qc = $('#localQueueChip');
@@ -1215,8 +1246,9 @@ function buildLogoCtl(p) {
   const runTip = local
     ? 'Xếp mọi ảnh chưa xong vào hàng chờ: AI cục bộ chạy song song tối đa 4 ảnh, ảnh còn lại xếp hàng. Không cần Gmail, không giới hạn lượt.'
     : `Xếp mọi ảnh chưa xong vào hàng chờ; tool mở từng tab Firefly một, xong ảnh 1 mới mở ảnh 2. Tối đa ${+(S.flow?.fireflyDaily?.limit || 3)} ảnh cho mỗi Gmail. Hết lượt thì đổi Gmail: làm lại đúng ảnh chưa bấm Chọn, ảnh đã Chọn giữ nguyên`;
+  const allDoneFinal = !!(allState.allDone && !allState.waiting);
   const chooseAllBtn = local
-    ? `<button class="btn primary" id="btnLogoChooseAll" data-act="logoallok" ${allState.can ? '' : 'disabled'} data-tip="${allState.can ? 'Lưu TẤT CẢ ảnh đã xóa vào thư mục anhdaxoalogo rồi gửi Telegram như bình thường' : (allState.allDone ? 'Mọi ảnh đã được Chọn hoặc bỏ qua' : 'Chỉ bật khi TẤT CẢ ảnh đã xử lý xong')}">Chọn tất cả</button>`
+    ? `<button class="btn primary" id="btnLogoChooseAll" data-act="logoallok" ${allState.can ? '' : 'disabled'} data-tip="${allState.can ? 'Lưu TẤT CẢ ảnh đã xóa vào thư mục anhdaxoalogo rồi gửi Telegram như bình thường' : (allDoneFinal ? 'Đã chọn tất cả ảnh. Không thể bấm lại.' : 'Chỉ bật khi TẤT CẢ ảnh đã xử lý xong')}">${allDoneFinal ? 'Đã chọn tất cả' : 'Chọn tất cả'}</button>`
     : '';
   const guide = local
     ? `Cùng vùng logo và cỡ cọ với Firefly: AI cắt khung quanh logo, xóa bằng mô hình <b>LaMa</b> chạy ngay trên máy (CPU), rồi ghép lại đúng kích thước ảnh gốc. Tối đa <b>4 ảnh song song</b>; ảnh xong hiện trong khung <b>Ảnh đã xóa logo</b> để bạn xem; bấm <b>Chọn</b> (từng ảnh) hoặc <b>Chọn tất cả</b> để lưu vào <code>output/&lt;project&gt;/anhdaxoalogo/</code>.`
@@ -1227,7 +1259,7 @@ function buildLogoCtl(p) {
       ${logoFlowHtml(lr, local)}
       <div id="logoQueue">${logoQueueHtml(p)}</div>
       ${toolbar}
-      <div class="logo-runrow"><button class="btn stop" id="btnStopStep" data-act="stopstage" data-stage="4" data-tip="Dừng tất cả các ảnh đang xóa logo/đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên">${I.stop}<span>Dừng tất cả</span></button><button class="btn primary" data-act="logoall" data-tip="${esc(runTip)}">Chạy tất cả</button>${chooseAllBtn}</div>
+      <div class="logo-runrow"><button class="btn stop" id="btnStopStep" data-act="stopstage" data-stage="4" data-tip="Dừng tất cả các ảnh đang xóa logo/đang chờ. Ảnh đã xong hoặc đã tạo nhưng chưa bấm Chọn vẫn giữ nguyên">${I.stop}<span>Dừng tất cả</span></button><button class="btn primary" data-act="logoall" ${allDoneFinal ? 'disabled' : ''} data-tip="${esc(allDoneFinal ? 'Tất cả ảnh đã chọn xong nên không thể chạy lại.' : runTip)}">Chạy tất cả</button>${chooseAllBtn}</div>
       <details class="lite-details"><summary>Tùy chỉnh cọ &amp; vùng logo (dùng chung Firefly / Local)</summary>
         <label class="lbl" for="fBrush" style="margin:0">Cỡ cọ (mặc định 16)</label>
         <input id="fBrush" type="number" min="5" max="128" step="1" value="${+(S.cfg?.logoBrushSize || 16)}">
@@ -1627,6 +1659,14 @@ async function patchFireflyPreviews() {
     // không chụp lại nữa để ô chiếu không bật lên tắt xuống / nháy liên tục.
     if (s.logoRemoval?.status === 'waiting_ok' && S.preview.has(s.id)) { setLiveDot(s.id, false); continue; }
     const local = s.logoRemoval?.engine === 'local' || (!s.logoRemoval?.engine && logoMode() === 'local');
+    // Local: 1 cửa sổ Chrome chung cho cả dự án -> chỉ chiếu trực tiếp đúng 1 cảnh đang chạy (không chiếu lên cảnh xếp hàng/cảnh khác).
+    if (local) {
+      const activeIds = (S.localStatus?.active || []).map((x) => x.sceneId);
+      const firstActive = activeIds[0];
+      const st = s.logoRemoval?.status || '';
+      const isActive = firstActive ? (s.id === firstActive) : ((st === 'preparing' || st === 'downloading') && !activeIds.length);
+      if (!isActive) { setLiveDot(s.id, false); continue; }
+    }
     const apiUrl = local ? '/api/local-logo/preview' : '/api/firefly/preview';
     let out;
     try { out = await api('GET', `${apiUrl}?projectId=${encodeURIComponent(S.p.id)}&sceneId=${encodeURIComponent(s.id)}`); } catch (_) { setLiveDot(s.id, false); continue; }
@@ -1990,6 +2030,8 @@ async function act(b) {
     return refresh();
   }
   if (a === 'logoall') {
+    const stAll = localChooseAllState(p);
+    if (stAll.allDone && !stAll.waiting) { toast('Tất cả ảnh đã chọn xong nên không thể chạy lại.', 'warn'); return; }
     const r = await api('POST', `/api/projects/${p.id}/logo-remove/run-all`);
     const local = logoMode() === 'local';
     toast(r.queued
@@ -2487,7 +2529,7 @@ function socialCtl() {
     renderGrid();
     setStatus('Đang mở link và đọc ảnh… Có thể mất 10–30 giây.');
     try {
-      const r = await api('POST', '/api/social/extract', { platform: state.platform, url });
+      const r = await api('POST', '/api/social/extract', { platform: state.platform, url, projectId: S.p.id });
       state.sessionId = r.sessionId;
       state.items = (r.images || []).map((x) => ({ index: x.index, width: x.width, height: x.height, imported: false, busy: false, got: { s1: false, s2: false, s3: false } }));
       setStatus(`Tìm thấy ${state.items.length} ảnh. Bấm “Chọn ảnh này” ở từng ảnh, rồi bấm Đưa sang Bước 1/2; hoặc Đưa sang Bước 3 để đưa tất cả.`);

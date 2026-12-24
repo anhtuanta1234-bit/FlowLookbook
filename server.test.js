@@ -42,6 +42,25 @@ test('Bước 0: ảnh đang chọn đưa sang Bước 3 vào mục ảnh phụ 
   assert.match(cap, /target === 's3ex'[\s\S]*?fresh\.s3\.extras\.push\(file\)/, 'cảnh chụp đang chọn cũng vào ảnh phụ kiện');
 });
 
+test('Bước 0: giữ kết quả ảnh/video đã lấy; chỉ bỏ cái cũ khi bấm lấy link mới', () => {
+  const ext = slice("app.post('/api/social/extract'", '// Xem trước ảnh');
+  assert.match(ext, /const projectId = String\(req\.body\?\.projectId/, 'nhận projectId để lưu kết quả theo dự án');
+  assert.match(ext, /if \(project\) social\.clearImageResult\(project\)/, 'lấy link mới thì bỏ kết quả ảnh cũ');
+  assert.match(ext, /social\.createSession\(platform, url, images, project \? \{ project \} : \{\}\)/, 'lưu phiên ảnh gắn với dự án');
+
+  const result = slice("app.get('/api/projects/:id/social/result'", '// Tải ảnh đã chọn');
+  assert.match(result, /social\.loadProjectImageSession\(p\)/, 'khôi phục kết quả ảnh đã lấy');
+  assert.match(result, /social\.loadProjectVideoSession\(p\)/, 'khôi phục kết quả video đã lấy');
+
+  const vid = slice("app.post('/api/projects/:id/social/video'", '// Phát video đã tải');
+  assert.match(vid, /social\.clearVideoResult\(p\)/, 'lấy video mới thì bỏ video + ảnh chụp cũ');
+  assert.match(vid, /social\.createVideoSession\([\s\S]*?\{ project: p \}\)/, 'lưu phiên video gắn với dự án');
+
+  const clean = slice("app.post('/api/projects/:id/social/cleanup'", '// Trạng thái kết quả');
+  assert.match(clean, /social\.clearImageResult\(p\)/, 'bỏ qua Bước 0 thì dọn ảnh cũ');
+  assert.match(clean, /social\.clearVideoResult\(p\)/, 'bỏ qua Bước 0 thì dọn video cũ');
+});
+
 test('xóa 1 cảnh chỉ hủy lượt Firefly của cảnh đó, không hủy cả dự án', () => {
   assert.match(src, /const canceledLogoScenes = new Set\(\)/, 'có danh sách hủy riêng theo cảnh');
   assert.match(src, /function cancelLogoScene\(projectId, sceneId\)[\s\S]*?logoRemoveQueue\.splice\(i, 1\)/, 'bỏ job đang chờ của đúng cảnh đó khỏi hàng đợi');

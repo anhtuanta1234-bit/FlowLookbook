@@ -682,3 +682,15 @@ test('nghe tiến độ tải bản mới chỉ đăng ký một lần, đóng h
   const preload = fs.readFileSync(path.join(__dirname, '..', 'app', 'preload.js'), 'utf8');
   assert.match(preload, /return \(\) => ipcRenderer\.removeListener\('flow:update-progress', handler\);/, 'preload trả hàm huỷ để giao diện gọi');
 });
+
+test('Bước 0: giữ kết quả ảnh/video đã lấy khi mở lại; chỉ bỏ cái cũ khi bấm lấy link mới', () => {
+  const sel = src.slice(src.indexOf('async function selectProject'), src.indexOf('// ---------- khung chính'));
+  assert.match(sel, /api\('GET', `\/api\/projects\/\$\{id\}\/social\/result`\)/, 'mở lại dự án thì tải kết quả ảnh/video đã lấy');
+  assert.match(sel, /S\.social\.sessionId = im\.sessionId;/, 'khôi phục phiên ảnh đã lấy');
+  assert.match(sel, /S\.social\.video = \{ url: vd\.url, width: vd\.width \|\| 0, height: vd\.height \|\| 0 \};/, 'khôi phục video đã lấy');
+  const fetchFn = src.slice(src.indexOf('const doFetch = async'), src.indexOf('// ----- chế độ video'));
+  assert.match(fetchFn, /api\('POST', '\/api\/social\/extract', \{ platform: state\.platform, url, projectId: S\.p\.id \}\)/, 'gửi projectId để lưu kết quả ảnh theo dự án');
+  assert.match(fetchFn, /state\.sessionId = ''; state\.items = \[\];/, 'bấm lấy link mới thì bỏ kết quả ảnh cũ');
+  const vidFn = src.slice(src.indexOf('const doVideoFetch = async'), src.indexOf('const seekVideoBy'));
+  assert.match(vidFn, /state\.videoSessionId = ''; state\.video = null; state\.captures = \[\];/, 'bấm lấy video mới thì bỏ video cũ');
+});
