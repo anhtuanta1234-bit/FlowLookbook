@@ -6,7 +6,9 @@ const os = require('os');
 const path = require('path');
 const cfg = require('./config');
 const chrome = require('./chrome');
+const flowPool = require('./flow-slots');
 const { validate2kFile } = require('./image');
+const chromeFor = (slot) => flowPool.chromeFor(slot);
 
 const FLOW_HOME = 'https://flow.google.com/';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -67,7 +69,8 @@ class Semaphore {
 // ---------------- trạng thái ----------------
 const browserName = () => (chrome.browserLabel ? chrome.browserLabel() : 'Google Chrome');
 
-async function status() {
+async function status(slot = 0) {
+  const chrome = chromeFor(slot);
   const c = cfg.get();
   const browserType = c.flowBrowser || 'chrome';
   const browserLabel = browserName();
@@ -99,7 +102,11 @@ function focusAppWindow() {
 
 // Hiện cửa sổ Chrome để đăng nhập / xem; còn lại tool chạy ngầm.
 async function open() {
-  const before = await status().catch(() => ({ loggedIn: true }));
+  const slot = Number.isInteger(arguments[0]) ? arguments[0] : 0;
+  const chrome = chromeFor(slot);
+  flowPool.markVisible(slot);
+  const before = await status();
+  if (slot) Object.assign(before, await status(slot).catch(() => ({ loggedIn: true })));
   await chrome.ensureBrowser({ visible: true });
   if (!before.loggedIn) {
     // Lần đầu đăng nhập: mở full màn hình nhưng để Chrome ở dưới app.
@@ -115,7 +122,7 @@ async function open() {
     ?.find((p) => /^https:\/\/flow\.google\.com\/?(\?|$)/.test(p.url()));
   if (home) await dismissCoachmark(home).catch(() => {});
 }
-const hide = () => chrome.hideWindow().catch(() => {});
+const hide = (slot = 0) => chromeFor(slot).hideWindow().catch(() => {});
 
 // Kết nối trình duyệt Flow đã chọn trong Cài đặt (Chrome/Brave/Cốc Cốc):
 // đổi loại thì đóng hẳn trình duyệt cũ, mở trình duyệt mới chạy ngầm với tab Flow.
@@ -124,7 +131,8 @@ async function connectBrowser(type) {
   const found = (chrome.listBrowsers ? chrome.listBrowsers() : []).find((b) => b.id === want);
   if (found && !found.installed) throw new Error(`Chưa tìm thấy ${found.label} trên máy này. Hãy cài trình duyệt đó rồi thử lại.`);
   if (want !== (cfg.get().flowBrowser || 'chrome')) {
-    await chrome.close().catch(() => {});
+    // Đổi loại trình duyệt: đóng hẳn mọi trình duyệt Flow của tool (cả các slot phụ), đổi cài đặt rồi mở lại trình duyệt chính.
+    await flowPool.resetForBrowserChange().catch(() => {});
     cfg.set({ flowBrowser: want });
     // Đợi cổng CDP trống hẳn rồi mới mở trình duyệt mới (tránh nối nhầm tiến trình cũ).
     const t0 = Date.now();
@@ -136,12 +144,15 @@ async function connectBrowser(type) {
   } else {
     cfg.set({ flowBrowser: want });
   }
-  await chrome.ensureBrowser({ visible: false });
-  await chrome.hideWindow().catch(() => {});
+  const primary = chromeFor(0);
+  await primary.ensureBrowser({ visible: false });
+  await primary.hideWindow().catch(() => {});
   return status();
 }
 // Hiện cửa sổ Chrome và đưa tới đúng dự án Flow (để người dùng tự xem/xử lý lỗi trực tiếp).
-async function reveal(url) {
+async function reveal(url, slot = 0) {
+  const chrome = chromeFor(slot);
+  flowPool.markVisible(slot);
   await chrome.ensureBrowser({ visible: true });
   await chrome.showWindow();
   const ctx = await chrome.getContext();
@@ -300,13 +311,14 @@ const waitProjectState = async (page, timeout) => {
 };
 
 // Lấy (hoặc tạo) tab của một dự án Flow. url có sẵn -> mở lại đúng dự án; chưa có -> bấm "Dự án mới".
-function getTab({ key, url, onUrl }) {
+function getTab({ key, url, onUrl, slot = 0 }) {
   const existing = tabs.get(key);
   if (existing) return existing.then((t) => { t.users++; return t; });
   const pr = (async () => {
+    const chrome = chromeFor(slot);
     const page = await chrome.newBackgroundPage();
     liveTabs.add(page);
-    const t = { key, page, lock: new Lock(), settingsOk: false, uploaded: new Map(), users: 1, url: null };
+    const t = { key, page, lock: new Lock(), settingsOk: false, uploaded: new Map(), users: 1, url: null, slot };
     try {
       if (url) {
         await page.goto(url, { waitUntil: 'domcontentloaded' });
@@ -382,6 +394,8 @@ async function closeProjectTabs(projectId) {
 // Giữ lại một tab thật của cửa sổ; đóng các tab dự án mở ở nền và các tab about:blank rỗng
 // (tab rỗng còn sót lại qua nhiều lần chạy trước đây — chính là các tab trống người dùng thấy).
 async function closeStrayTabs() {
+  const slot = Number.isInteger(arguments[0]) ? arguments[0] : 0;
+  const chrome = chromeFor(slot);
   if (!(await chrome.isRunning())) return 0;
   const ctx = await chrome.getContext();
   const pages = ctx.pages();
@@ -409,11 +423,13 @@ async function closeStrayTabs() {
 // Kiểm tra danh sách model hiện có trên Flow (mở 1 tab nền, tạo dự án tạm rồi đọc menu model).
 // Dùng cho nút "Kiểm tra model mới" ở Bước 3.
 let probingModels = false;
-async function probeModels() {
+async function probeModels(slot = 0) {
   if (probingModels) throw new Error('Đang kiểm tra model trên Flow, vui lòng chờ…');
   probingModels = true;
+  flowPool.beginTask(slot);
   let page = null;
   try {
+    const chrome = chromeFor(slot);
     page = await chrome.newBackgroundPage();
     await page.goto(FLOW_HOME, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(1500);
@@ -432,6 +448,7 @@ async function probeModels() {
   } finally {
     probingModels = false;
     if (page) await page.close().catch(() => {});
+    flowPool.endTask(slot);
   }
 }
 
@@ -1131,12 +1148,18 @@ function canceledError() {
   return e;
 }
 
-async function generate({ key, url, files, prompt, rerunRef, isCanceled, onUrl, onProgress, onPhase, onTile }) {
+async function generate({ key, url, files, prompt, rerunRef, isCanceled, onUrl, onProgress, onPhase, onTile, slot = 0 }) {
   const c = cfg.get();
   const N = c.imagesPerRun;
   onPhase && onPhase('Đang kết nối Flow…');
-  hide(); // luôn chạy ngầm: thu nhỏ cửa sổ Chrome nếu đang hiện
-  const t = await getTab({ key, url, onUrl });
+  hide(slot); // luôn chạy ngầm: thu nhỏ cửa sổ Chrome nếu đang hiện
+  flowPool.beginTask(slot);
+  let taskEnded = false;
+  const endTask = () => { if (!taskEnded) { taskEnded = true; flowPool.endTask(slot); } };
+  let t;
+  try {
+    t = await getTab({ key, url, onUrl, slot });
+  } catch (e) { endTask(); throw e; }
   const p = t.page;
   const tag = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   let fetchingTiles = false;
@@ -1248,16 +1271,20 @@ async function generate({ key, url, files, prompt, rerunRef, isCanceled, onUrl, 
     return { url: t.url, count: sent.size };
   } finally {
     await releaseTab(t);
+    endTask();
   }
 }
 
 // Lấy BẢN NÉT của các ảnh đã tạo: mở từng ảnh ra xem chi tiết (lightbox) trong dự án Flow,
 // đọc địa chỉ ảnh độ phân giải cao rồi tải về. Khỏi động ở nền (tab riêng), không đụng tới tab đang chạy.
 // Trước đây chỉ đọc ảnh từ lưới (bản 768px -> mờ); giờ mở lightbox lấy bản lớn hơn nhiều.
-async function fetchFull({ url, refs }) {
+async function fetchFull({ url, refs, slot = 0 }) {
   if (!url) throw new Error('Lượt này chưa có dự án Flow.');
-  const page = await chrome.newBackgroundPage();
+  flowPool.beginTask(slot);
+  let page = null;
   try {
+    const chrome = chromeFor(slot);
+    page = await chrome.newBackgroundPage();
     await page.goto(url, { waitUntil: 'domcontentloaded' });
     const state = await waitProjectState(page);
     if (state === 'gone') {
@@ -1301,7 +1328,10 @@ async function fetchFull({ url, refs }) {
       } catch (_) { /* giữ ảnh cũ nếu tải bản nét lỗi */ }
     }
     return out;
-  } finally { await page.close().catch(() => {}); }
+  } finally {
+    if (page) await page.close().catch(() => {});
+    flowPool.endTask(slot);
+  }
 }
 
 // Đọc 1 địa chỉ blob: ngay trong trang đang mở, trả về Buffer.
@@ -1395,10 +1425,12 @@ function closeIdleDlPage(entry) {
   if (entry.timer) clearTimeout(entry.timer);
   entry.page.close().catch(() => {});
 }
-function takeDlPage() {
-  while (dlIdlePages.length) {
-    const entry = dlIdlePages.pop();
+function takeDlPage(slot = 0) {
+  for (let i = dlIdlePages.length - 1; i >= 0; i--) {
+    const entry = dlIdlePages[i];
+    if (entry.slot !== slot) continue;
     if (entry.timer) clearTimeout(entry.timer);
+    dlIdlePages.splice(i, 1);
     if (!entry.page.isClosed()) return entry.page;
   }
   return null;
@@ -1415,21 +1447,27 @@ async function download2k(args) {
   dlLock.setLimit(cfg.get().concurrent2k || 3); // đọc lại để đổi cài đặt có hiệu lực ngay
   const canceled = () => !!(args.isCanceled && args.isCanceled());
   if (canceled()) throw canceledError(); // dự án đã bị xóa: không chiếm suất chờ của dự án khác
+  const slot = Number.isInteger(args.slot) ? args.slot : 0;
+  // Giữ chỗ trình duyệt ngay cả lúc đang xếp hàng chờ dlLock để dự án khác không lấy mất và dọn hồ sơ.
+  flowPool.beginTask(slot);
+  let taskEnded = false;
+  const endTask = () => { if (!taskEnded) { taskEnded = true; flowPool.endTask(slot); } };
   return dlLock.run(async () => {
     let lastErr;
+    try {
     for (let i = 0; i < DL_ATTEMPTS; i++) {
       if (canceled()) throw canceledError();
       // Dọn file tạm còn sót của lần trước để lần đọc sau không nhầm file dở dang.
       try { fs.rmSync(args.target + '.part', { force: true }); } catch (_) {}
-      let page = takeDlPage();
+      let page = takeDlPage(slot);
       const reused = !!page;
-      if (!page) page = await chrome.newBackgroundPage();
-      const entry = { page, projectId: args.projectId || null };
+      if (!page) page = await chromeFor(slot).newBackgroundPage();
+      const entry = { page, projectId: args.projectId || null, slot };
       dlPages.add(entry);
       let keep = false;
       try {
         const result = await Promise.race([
-          download2kOnce({ ...args, page }),
+          download2kOnce({ ...args, slot, page }),
           new Promise((_, reject) => {
             const t = setTimeout(() => reject(new Error('Tải bản 2K quá lâu (quá 5 phút). Flow có thể đang bận; tool sẽ thử lại.')), DL_ATTEMPT_TIMEOUT_MS);
             t.unref?.();
@@ -1451,6 +1489,7 @@ async function download2k(args) {
       await sleep(reused ? 800 : 1500 * (i + 1));
     }
     throw lastErr;
+    } finally { endTask(); }
   });
 }
 
@@ -1504,10 +1543,10 @@ async function moveDownload(download, tmp) {
   return sizeOk();
 }
 
-async function download2kOnce({ url, flowRef, target, projectId, page: givenPage, isCanceled }) {
+async function download2kOnce({ url, flowRef, target, projectId, page: givenPage, isCanceled, slot = 0 }) {
   const base = (url || '').replace(/\/$/, '');
   if (!base) throw new Error('Chưa có liên kết dự án Flow của ảnh này.');
-  const page = givenPage || await chrome.newBackgroundPage();
+  const page = givenPage || await chromeFor(slot).newBackgroundPage();
   const ownPage = !givenPage;
   try {
     // Không đợi trang tải xong hẳn, bấm ngay khi nút xuất hiện (bỏ các chờ thừa). Phần còn lại là thời gian Flow tự nâng ảnh lên 2K.
@@ -1611,5 +1650,17 @@ async function download2kOnce({ url, flowRef, target, projectId, page: givenPage
 // Trình duyệt Flow vừa được mở lại (sau khi app/Chrome bị kill): dọn tab khôi phục từ phiên cũ
 // ngay trước lượt mở tab đầu tiên, không để tab about:blank/dự án cũ nằm cạnh tab Flow.
 chrome.setLaunchCleanup(() => closeStrayTabs().catch(() => {}));
+// Các trình duyệt Flow phụ (slot 2, 3) cũng dọn tab phiên cũ khi vừa được mở lại.
+for (const id of flowPool.allSlotIds()) {
+  if (id === 0) continue;
+  flowPool.chromeFor(id).setLaunchCleanup(() => closeStrayTabs(id).catch(() => {}));
+}
+// Khi một trình duyệt bị dọn hồ sơ để giao cho dự án khác: bỏ mọi tab 2K/tab dự án cũ khỏi sổ theo dõi.
+flowPool.onPurge((slotId) => {
+  for (const [key, pr] of [...tabs]) {
+    pr.then((t) => { if (t.slot === slotId && tabs.get(key) === pr) tabs.delete(key); }).catch(() => {});
+  }
+  for (const entry of [...dlPages]) if (entry.slot === slotId) dlPages.delete(entry);
+});
 
-module.exports = { status, open, reveal, hide, close: () => chrome.close(), connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, openPicker, waitPickerItem, waitPickerReady, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject, clickReusePrompt, dismissCoachmark } };
+module.exports = { status, open, reveal, hide, close: async () => { await flowPool.closeAll(); }, connectBrowser, listBrowsers: () => chrome.listBrowsers(), generate, download2k, fetchFull, closeSceneTab, closeProjectTabs, closeStrayTabs, probeModels, _test: { getTab, releaseTab, attachFiles, composerThumbSrcs, composerAttachCount, closePicker, openPicker, waitPickerItem, waitPickerReady, verifyComposerOrder, projectNotFound, backToProjects, reopenFlowProject, waitProjectLocator, waitProjectState, setAspect916, settingsOpen, ensureSettings, upscaleNotice, flowUpscaleError, waitDownloadButton, chipHasModel, visibleModelNames, srcId, verifyComposerOrder, cleanModelLabel, findModelButton, moveDownload, Semaphore, openProjectsTab, newFlowProject, clickReusePrompt, dismissCoachmark } };

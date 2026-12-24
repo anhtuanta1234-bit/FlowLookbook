@@ -499,6 +499,36 @@ function flowBrowserLabel() {
   return ({ chrome: 'Google Chrome', brave: 'Brave', coccoc: 'Cốc Cốc' })[id] || (S.flow && S.flow.browserLabel) || 'Google Chrome';
 }
 
+// Hiển thị các trình duyệt Flow đang dùng (tối đa 3): mỗi dự án 1 trình duyệt riêng.
+// Khi chỉ có 1 trình duyệt (chỉ 1 dự án) thì ẩn hàng này để giữ giao diện gọn như cũ.
+function renderFlowSlots() {
+  const host = $('#flowSlots');
+  if (!host) return;
+  const slots = Array.isArray(S.flow && S.flow.slots) ? S.flow.slots : [];
+  if (slots.length <= 1) { host.classList.add('hidden'); host.innerHTML = ''; return; }
+  host.classList.remove('hidden');
+  const text = (s) => {
+    const name = s.projectName ? ` · ${s.projectName}` : '';
+    if (s.state === 'preparing') return `Đang dọn hồ sơ cũ${s.projectName ? ` · ${s.projectName}` : ''}`;
+    if (s.state === 'login') return `Chờ đăng nhập Gmail${name}`;
+    if (s.state === 'running') return `Đang chạy${name}`;
+    if (s.state === 'ready') return `Sẵn sàng${name}`;
+    if (s.state === 'idle') return `Đã gán${name}`;
+    return 'Trống';
+  };
+  host.innerHTML = slots.map((s) => `<span class="flow-slot ${esc(s.state)}" data-slot="${s.id}"><span class="flow-slot-dot"></span><span class="flow-slot-text">${esc(`Flow ${s.id + 1}: ${text(s)}`)}</span>${s.state === 'login' ? `<button class="btn ghost sm" type="button" data-flow-slot-login="${s.id}">Đăng nhập</button>` : ''}</span>`).join('');
+  host.querySelectorAll('[data-flow-slot-login]').forEach((btn) => {
+    btn.onclick = () => openFlowSlot(Number(btn.dataset.flowSlotLogin));
+  });
+}
+async function openFlowSlot(slot) {
+  try {
+    await api('POST', '/api/flow/open', { slot });
+    toast(`Đã mở cửa sổ ${flowBrowserLabel()} cho trình duyệt Flow ${slot + 1}. Đăng nhập Gmail xong tool tự ẩn đi và chạy tiếp.`, 'ok');
+    refreshFlow();
+  } catch (e) { fail(e); }
+}
+
 async function refreshFlow() {
   const was = !!S.flow.paused;
   const wasAuto = S.flow.auto;
@@ -522,6 +552,7 @@ async function refreshFlow() {
   }
   const db = $('#btnDisconnectFlow');
   if (db) db.disabled = !S.flow.browser;
+  renderFlowSlots();
 }
 $('#btnAuto').onclick = async () => { try { const on = S.flow.auto === false; await api('POST', '/api/auto', { on }); toast(on ? 'Đã bật tự động. Tool kiểm tra các ảnh đã chọn và làm tiếp phần còn dở.' : 'Đã tắt tự động. Bạn thao tác bằng tay; bật lại thì tool tự làm tiếp.', 'ok'); refreshFlow(); } catch (e) { fail(e); } };
 $('#btnLogoFirefly').onclick = () => toggleLogo('firefly');

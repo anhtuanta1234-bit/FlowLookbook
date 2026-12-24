@@ -9,6 +9,7 @@ const { completeHqStage, finishHqBatch, dropQueuedRuns, MAX_FLOW_REOPEN, shouldR
 const { imageDimensions, imageDimensionsFromBuffer, imageExtFromBuffer, is2kDimensions, is2kForReference } = require('./src/image');
 const { viToEn } = require('./src/translate');
 const flow = require('./src/flow');
+const flowSlots = require('./src/flow-slots');
 const firefly = require('./src/firefly');
 const localLogo = require('./src/local-logo');
 const telegram = require('./src/telegram');
@@ -579,12 +580,48 @@ app.post('/api/output/open', (req, res) => {
 });
 
 // ---------- Flow ----------
-let loginPending = false;
+const loginPending = new Set(); // các slot đang chờ người dùng đăng nhập Google xong
+function slotUiState(s, st) {
+  if (s.reserved || s.purging) return 'preparing';
+  if (flowSlots.needsLogin(s.id)) return 'login';
+  if (s.activeTasks > 0) return 'running';
+  if (s.ownerProjectId) return st && st.loggedIn ? 'ready' : 'idle';
+  return 'free';
+}
 app.get('/api/flow/status', async (req, res) => {
-  const st = await flow.status();
-  // vừa đăng nhập xong thì tự thu nhỏ cửa sổ Chrome: từ đây tool chạy ngầm
-  if (loginPending && st.loggedIn) { loginPending = false; setTimeout(() => flow.hide(), 3000); }
-  res.json({ ...st, paused, queued: queue.length, auto: autoOn, interrupted: interruptedCount, fireflyQuotaPaused: !!logoRemovePausedQuota,
+  const visible = flowSlots.slotsForStatus();
+  const metas = store.list();
+  const states = await Promise.all(visible.map(async (s) => {
+    const st = await flow.status(s.id).catch(() => ({ browser: false, loggedIn: false }));
+    // Vừa đăng nhập xong thì tự thu nhỏ cửa sổ trình duyệt của slot đó: từ đây tool chạy ngầm.
+    // Không đánh dấu đã đăng nhập khi slot đang dọn hồ sơ cũ (trình duyệt cũ sắp bị xóa).
+    const preparing = !!(s.reserved || s.purging);
+    if (st.loggedIn && !preparing) {
+      if (loginPending.has(s.id)) {
+        loginPending.delete(s.id);
+        setTimeout(() => flow.hide(s.id), s.id === 0 ? 3000 : 1500);
+      }
+      if (flowSlots.needsLogin(s.id)) flowSlots.markNeedsLogin(s.id, false);
+    }
+    const ownerMeta = s.ownerProjectId ? metas.find((m) => m.id === s.ownerProjectId) : null;
+    return {
+      id: s.id,
+      active: s.id < flowSlots.enabledCount(),
+      ownerProjectId: s.ownerProjectId || null,
+      projectName: ownerMeta ? ownerMeta.name : '',
+      state: slotUiState(s, st),
+      needsLogin: flowSlots.needsLogin(s.id),
+      browser: !!st.browser,
+      loggedIn: !!st.loggedIn,
+      onLogin: !!st.onLogin,
+      browserType: st.browserType || cfg.get().flowBrowser || 'chrome',
+      browserLabel: st.browserLabel || flow.browserLabel || 'Google Chrome',
+      activeTasks: s.activeTasks || 0,
+    };
+  }));
+  const primary = states.find((x) => x.id === 0) || { browser: false, loggedIn: false, onLogin: false, browserType: cfg.get().flowBrowser || 'chrome', browserLabel: 'Google Chrome' };
+  const st = { browser: primary.browser, loggedIn: primary.loggedIn, onLogin: primary.onLogin, browserType: primary.browserType, browserLabel: primary.browserLabel };
+  res.json({ ...st, slots: states, paused, queued: queue.length, auto: autoOn, interrupted: interruptedCount, fireflyQuotaPaused: !!logoRemovePausedQuota,
     fireflyDaily: cfg.fireflyDailyFree(),
     fireflyStatus: await firefly.status(),
     logoQueue: { active: logoRemoveActiveKey, waiting: logoRemoveQueue.length, pausedQuota: !!logoRemovePausedQuota },
@@ -619,7 +656,9 @@ app.post('/api/flow/probe-models', async (req, res) => {
 // Lượt đã có ảnh thì giữ nguyên.
 app.post('/api/flow/clear-queue', async (req, res) => {
   try {
-    const n = queue.length; queue.length = 0;
+    const n = queue.length;
+    const queuedProjects = new Set(queue.map((j) => j.projectId));
+    queue.length = 0;
     await writeLock.run(() => {
       for (const p of store.list()) {
         const full = store.load(p.id); if (!full) continue; let ch = false;
@@ -628,6 +667,8 @@ app.post('/api/flow/clear-queue', async (req, res) => {
         if (ch) pushProject(full);
       }
     });
+    // Dự án chỉ còn chờ trong hàng đợi thì trả lại trình duyệt đã giữ chỗ (dọn hồ sơ) để không kẹt slot.
+    for (const id of queuedProjects) if (!busyProjects.has(id)) flowSlots.releaseProject(id);
     res.json({ cleared: n });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -647,7 +688,17 @@ app.delete('/api/projects/:id/runs/:rid', async (req, res) => {
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
 app.post('/api/flow/open', async (req, res) => {
-  try { await flow.open(); const st = await flow.status(); loginPending = !st.loggedIn; res.json(st); } catch (e) { res.status(500).json({ error: e.message }); }
+  try {
+    const n = flowSlots.enabledCount();
+    const slot = Number.isInteger(req.body?.slot) ? Math.min(n - 1, Math.max(0, req.body.slot)) : 0;
+    const slotInfo = flowSlots.slotsForStatus().find((s) => s.id === slot);
+    if (slotInfo && (slotInfo.reserved || slotInfo.purging)) return res.status(409).json({ error: 'Trình duyệt này đang được dọn hồ sơ cũ, đợi một chút rồi thử lại.' });
+    await flow.open(slot);
+    const st = await flow.status(slot).catch(() => ({ loggedIn: false }));
+    if (st.loggedIn) { flowSlots.markNeedsLogin(slot, false); loginPending.delete(slot); }
+    else loginPending.add(slot);
+    res.json({ ...st, slot, slots: flowSlots.slotsForStatus().map((s) => ({ id: s.id, ownerProjectId: s.ownerProjectId || null, needsLogin: flowSlots.needsLogin(s.id) })) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 app.get('/api/firefly/status', async (req, res) => {
@@ -740,7 +791,9 @@ app.post('/api/flow/reveal', async (req, res) => {
       url = (latestRun && latestRun.flowUrl) || st?.flowUrl || null;
     }
     if (url && !/^https:\/\/flow\.google\.com\//.test(url)) return res.status(400).json({ error: 'Địa chỉ không hợp lệ.' });
-    await flow.reveal(url); res.json({ ok: true });
+    const owner = req.body.projectId ? flowSlots.slotIdOfProject(req.body.projectId) : null;
+    const slot = owner !== null ? owner : (Number.isInteger(req.body.slot) ? req.body.slot : 0);
+    await flow.reveal(url, slot); res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
@@ -1658,6 +1711,7 @@ function cancelProjectWork(projectId) {
   for (let i = localLogoQueue.length - 1; i >= 0; i--) if (localLogoQueue[i].projectId === projectId) localLogoQueue.splice(i, 1);
   localLogo.cancelProject(projectId);
   flow.closeProjectTabs(projectId).catch(() => {});
+  flowSlots.releaseProject(projectId);
   firefly.closeProjectTabs(projectId).catch(() => {});
   releaseLogoJobForProject(projectId); // dự án bị xóa: nhả khóa hàng đợi để ảnh khác vẫn chạy tiếp
 }
@@ -1714,25 +1768,56 @@ function resumeAuto() {
 }
 function setPaused(v) { paused = v; try { if (v) fs.writeFileSync(pausedFile, JSON.stringify(v)); else fs.rmSync(pausedFile, { force: true }); } catch (_) {} }
 function enqueue(job) { queue.push(job); pump(); }
+// Một dự án đang có việc chờ/chạy thì giữ trình duyệt của mình, không bị dự án khác lấy lại.
+flowSlots.setBusyCheck((projectId) => {
+  if (busyProjects.has(projectId)) return true;
+  if (queue.some((j) => j.projectId === projectId)) return true;
+  const p = store.load(projectId);
+  return !!(p && store.hasFlowWork(p));
+});
+flowSlots.onChange(() => pump());
+const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+// Lấy slot trình duyệt cho việc nền (tải 2K…): đợi tới khi dự án có trình duyệt đã dọn xong và đã đăng nhập.
+async function slotForProjectTask(projectId, isCanceled) {
+  for (;;) {
+    if (isCanceled && isCanceled()) { const e = new Error('Đã hủy'); e.code = 'CANCELED'; throw e; }
+    const s = flowSlots.requestSlot(projectId);
+    if (s && !s.reserved && !s.purging && !flowSlots.needsLogin(s.id)) return s.id;
+    await sleepMs(500);
+  }
+}
 function pump() {
   if (paused) return;
   const max = cfg.get().maxParallelRuns;
   while (active < max && queue.length) {
-    const job = queue.shift();
-    active++;
-    busyProjects.set(job.projectId, (busyProjects.get(job.projectId) || 0) + 1);
-    execute(job).catch(() => {}).finally(() => {
-      active--;
-      const left = (busyProjects.get(job.projectId) || 1) - 1;
-      if (left <= 0) busyProjects.delete(job.projectId); else busyProjects.set(job.projectId, left);
-      pump();
-    });
+    let started = false;
+    for (let i = 0; i < queue.length; i++) {
+      if (active >= max) break;
+      const job = queue[i];
+      // Mỗi dự án chạy trên trình duyệt riêng; trình duyệt phải dọn xong hồ sơ cũ và đã đăng nhập mới chạy tiếp.
+      const slot = flowSlots.requestSlot(job.projectId);
+      if (!slot || slot.reserved || slot.purging || flowSlots.needsLogin(slot.id)) continue;
+      queue.splice(i, 1);
+      i--;
+      job.slot = slot.id;
+      active++;
+      started = true;
+      busyProjects.set(job.projectId, (busyProjects.get(job.projectId) || 0) + 1);
+      execute(job).catch(() => {}).finally(() => {
+        active--;
+        const left = (busyProjects.get(job.projectId) || 1) - 1;
+        if (left <= 0) busyProjects.delete(job.projectId); else busyProjects.set(job.projectId, left);
+        pump();
+      });
+    }
+    if (!started) break;
   }
 }
 
 async function execute(job) {
   const st = (p) => stageState(p, job.stage, job.sceneId);
   const find = (p) => st(p)?.runs.find((r) => r.id === job.runId);
+  const slot = Number.isInteger(job.slot) ? job.slot : (flowSlots.slotIdOfProject(job.projectId) ?? 0);
   // Mọi thay đổi project đều đi qua writeLock: nhiều cảnh chạy song song không ghi đè lẫn nhau.
   const update = (fn) => writeLock.run(() => {
     const p = store.load(job.projectId); if (!p) return null;
@@ -1808,6 +1893,7 @@ async function execute(job) {
           files,
           prompt: job.promptEn,
           rerunRef: job.rerunRef,
+          slot,
           isCanceled: canceled,
           onUrl: (url) => update((r, p) => { r.flowUrl = url; st(p).flowUrl = url; }),
           onPhase: (note) => { logPhase(note); return update((r) => { r.note = note; }); },
@@ -1979,7 +2065,8 @@ async function sharpUpgrade(projectId, stage, runId, sceneId, retryRefs = null, 
         await applyOne(im, final, true);
         return { im, final, cached: true };
       }
-      const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `prev-${im.flowRef}.png`), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch) });
+      const slot = await slotForProjectTask(projectId, () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch));
+      const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `prev-${im.flowRef}.png`), projectId, slot, isCanceled: () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch) });
       if (!final || !fs.existsSync(final)) throw new Error('Flow không trả về file 2K.');
       await applyOne(im, final, false);
       return { im, final, cached: false };
@@ -2503,7 +2590,8 @@ async function upgradeHq(projectId, stage, img) {
       // Lượt chứa ảnh này có dự án Flow riêng; dùng đúng dự án đó để tải 2K.
       const sourceRun = (p[key].runs || []).find((r) => (r.images || []).some((im) => im.id === img.id));
       const sourceUrl = sourceRun?.flowUrl || p[key].flowUrl;
-      const dl = name ? path.join(store.pdir(projectId), 'assets', name) : await flow.download2k({ url: sourceUrl, flowRef: img.flowRef, target: path.join(tam, base + '.png'), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch) });
+      const slot = name ? 0 : await slotForProjectTask(projectId, () => workCanceled(projectId, stage, stopEpoch));
+      const dl = name ? path.join(store.pdir(projectId), 'assets', name) : await flow.download2k({ url: sourceUrl, flowRef: img.flowRef, target: path.join(tam, base + '.png'), projectId, slot, isCanceled: () => workCanceled(projectId, stage, stopEpoch) });
       if (name) fs.copyFileSync(dl, path.join(tam, base + path.extname(dl))); else file = path.basename(dl);
     }
     if (!name) { file = file || have(); name = 'hq-' + img.flowRef + path.extname(file); fs.copyFileSync(path.join(tam, file), store.assetPath(projectId, name)); }
@@ -3225,7 +3313,8 @@ async function save2k(projectId, sceneId, img, targetOverride = null, runIdOverr
       downloaded = `${tempTarget}.cached${path.extname(src) || ext}`;
       fs.copyFileSync(src, downloaded);
     } else {
-      downloaded = await flow.download2k({ url: sourceUrl, flowRef: img.flowRef, target: tempTarget, projectId, isCanceled: () => workCanceled(projectId, 3, stopEpoch, sceneId, sceneStopEpoch) });
+      const slot = await slotForProjectTask(projectId, () => workCanceled(projectId, 3, stopEpoch, sceneId, sceneStopEpoch));
+      downloaded = await flow.download2k({ url: sourceUrl, flowRef: img.flowRef, target: tempTarget, projectId, slot, isCanceled: () => workCanceled(projectId, 3, stopEpoch, sceneId, sceneStopEpoch) });
     }
     if (!downloaded || !fs.existsSync(downloaded)) throw new Error('Flow không trả về file 2K.');
     const size = imageDimensions(downloaded);
@@ -3649,7 +3738,8 @@ app.post('/api/projects/:id/upgrade-run', async (req, res) => {
       await Promise.all(imagesToUpgrade.filter((im) => im.flowRef).map(async (im) => {
         try {
           if (paused) throw new Error('Flow đang tạm dừng.');
-          const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `up-${im.flowRef}.png`), projectId, isCanceled: () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch) });
+          const slot = await slotForProjectTask(projectId, () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch));
+          const final = await flow.download2k({ url: flowUrl, flowRef: im.flowRef, target: path.join(tmp, `up-${im.flowRef}.png`), projectId, slot, isCanceled: () => workCanceled(projectId, stage, stopEpoch, sceneId, sceneStopEpoch) });
           if (!final || !fs.existsSync(final)) throw new Error('Flow không trả về file 2K.');
           const size = imageDimensions(final);
           if (!is2kDimensions(size)) throw new Error(`File tải về ${size ? size.width + '×' + size.height : 'không đọc được'} chưa đạt 2K.`);

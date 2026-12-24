@@ -587,7 +587,7 @@ const localChrome = createChrome({
 module.exports = {
   ...flowChrome,
   createChrome,
-  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS, FLOW_BROWSER_PORTS, downloadStagingDir, cleanStagingDir, sweepStagingDir, setDownloadPrefs,
+  listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS, FLOW_BROWSER_PORTS, flowProfileName, downloadStagingDir, cleanStagingDir, sweepStagingDir, setDownloadPrefs,
   flow: flowChrome,
   firefly: fireflyChrome,
   local: localChrome,

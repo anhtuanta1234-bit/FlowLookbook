@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.12.3 - 2026-12-24
+- Chạy song song nhiều dự án: tối đa 3 trình duyệt Flow riêng (cùng loại trình duyệt đã chọn trong Cài đặt), mỗi trình duyệt có hồ sơ và cổng điều khiển riêng, mỗi dự án giữ 1 trình duyệt đến khi xong.
+- Trước khi giao trình duyệt cho dự án khác: tự đóng trình duyệt, xóa sạch hồ sơ cũ và yêu cầu đăng nhập Gmail lại; chỉ chạy tiếp khi người dùng bấm “Đăng nhập” cho đúng trình duyệt đó.
+- Tối ưu RAM/CPU: trình duyệt phụ chỉ mở khi thật sự cần, tự đóng khi rảnh 2 phút, tác vụ nền đang chạy (tải 2K…) không bị đóng nhầm; giao diện vẫn gọn như 1 trình duyệt khi chỉ chạy 1 dự án.
+- Xóa dự án / hủy hàng đợi thì trả lại trình duyệt đã giữ chỗ và dọn hồ sơ để không kẹt slot.
+
 ## v1.12.2 - 2026-12-24
 - Kết quả lấy ảnh/video từ link Bước 0 được giữ trên đĩa cho đến khi dán link mới: ảnh được cache trên đĩa, video + metadata được lưu; mở lại app vẫn thấy và dùng được.
 - Dán link mới bấm “Lấy ảnh”/“Lấy video” thì bỏ kết quả cũ của dự án và chỉ lấy kết quả mới.

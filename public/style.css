@@ -797,3 +797,15 @@ b,strong{
   flex:1 1 0;
   min-width:0;
 }
+
+/* Hàng trình duy?t Flow riêng cho nhi?u d? án ch?y song song (t?i da 3) */
+.flow-slots{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.flow-slots.hidden{display:none}
+.flow-slot{display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:8px;background:var(--surface);border:1px solid var(--bar-line);font-size:12px;color:var(--muted);white-space:nowrap}
+.flow-slot-dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex:none}
+.flow-slot.running .flow-slot-dot{background:var(--ok);animation:pulse 1.6s ease-out infinite}
+.flow-slot.ready .flow-slot-dot{background:var(--ok)}
+.flow-slot.login .flow-slot-dot{background:var(--warn)}
+.flow-slot.preparing .flow-slot-dot{background:var(--warn);animation:pulse 1.6s ease-out infinite}
+.flow-slot.login{color:var(--warn)}
+.flow-slot .btn{padding:2px 8px;min-height:0}

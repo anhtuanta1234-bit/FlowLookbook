@@ -36,6 +36,8 @@ const defaults = {
   imagesPerRun: 4,
   // Trình duyệt mở Flow để tool điều khiển: 'chrome' | 'brave' | 'coccoc' (mặc định Chrome).
   flowBrowser: 'chrome',
+  // Số trình duyệt Flow riêng tối đa để chạy nhiều dự án song song (tối đa 3, mặc định 3).
+  flowBrowserSlots: 3,
   // Model Flow dùng để tạo ảnh. Chọn theo TÊN (không theo vị trí) để Flow đổi giao diện
   // hay thêm model mới vẫn chọn đúng.
   flowModel: 'Nano Banana 2.1',
