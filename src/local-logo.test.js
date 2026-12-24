@@ -119,6 +119,15 @@ test('server: route API cho Xóa logo Local (trang Chrome riêng + ảnh xem tr�
   has(srvSrc, 'localLogo.modelStatus()', 'trang local cần biết trạng thái model LaMa');
   has(srvSrc, 'const img = localLogo.preparedImage(', 'prepared endpoint phải đọc ảnh xem trước từ localLogo.preparedImage');
   has(srvSrc, 'const out = await localLogo.previewFrame(String(req.query.projectId || \'\'));', 'preview endpoint phải chụp khung từ localLogo.previewFrame theo đúng dự án');
+  // Nút xem cửa sổ Flow: rê chuột / bấm mở menu chọn Flow 1 → Flow 3.
+  has(indexHtml, 'id="flowOpenAnchor"', 'bọc nút xem cửa sổ Flow + menu trong 1 khối để rê chuột không bị đóng');
+  has(indexHtml, 'id="flowOpenMenu" class="flow-open-menu" role="menu"', 'có menu chọn Flow 1 → Flow 3');
+  has(appSrc, "anchor.addEventListener('mouseenter', () => setFlowMenuOpen(true))", 'rê chuột vào nút là xổ menu các Flow');
+  has(appSrc, 'data-flow-slot-open="${s.id}"', 'mỗi Flow 1 → 3 có mục bấm mở đúng cửa sổ');
+  has(appSrc, "api('POST', '/api/flow/open', { slot })", 'gửi đúng số thứ tự trình duyệt Flow cần mở');
+  has(appSrc, 'setFlowMenuOpen(true, { focusFirst: true })', 'bàn phím ↓ cũng mở được menu');
+  has(srvSrc, 'const wasWaitingLogin = loginPending.has(slot) || (slotInfo ? flowSlots.needsLogin(slot) : false);', 'chỉ hết giữ cửa sổ khi vừa đăng nhập xong');
+  has(srvSrc, 'if (wasWaitingLogin) { loginPending.delete(slot); flowSlots.endHold(slot); }', 'mở xem cửa sổ đã đăng nhập thì vẫn giữ cửa sổ một lúc, không tự đóng ngay');
   has(srvSrc, "localLogo.openWindow(String(req.body?.projectId || ''))", 'open endpoint phải gọi localLogo.openWindow');
 });
 

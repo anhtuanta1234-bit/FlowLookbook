@@ -1,5 +1,5 @@
 {
-  "version": "1.12.6",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.12.6/Flow.Lookbook.Setup.1.12.6.exe",
-  "notes": "- Mỗi trình duyệt Flow chạy tối đa 4 tab song song (3 trình duyệt = 12 tab Flow cùng lúc), mỗi trình duyệt dùng 1 Gmail riêng; nâng giới hạn tải 2K song song và số tab Chrome cho phù hợp.\n- Giao diện 3 trình duyệt Flow hiện đúng 4 trạng thái đơn giản: “Chưa đăng nhập” kèm nút “Đăng nhập Gmail”, “Đang rảnh · Đã đăng nhập Gmail”, “Đang chạy …”, “Đang chuẩn bị hồ sơ…”.\n- Gửi hết ảnh sang Telegram xong mới dọn sạch nhật ký/hồ sơ trình duyệt Flow của dự án, đưa trình duyệt về “Chưa đăng nhập” và chỉ chạy tiếp dự án đang chờ sau khi đăng nhập Gmail lại; xóa dự án thông thường vẫn giữ phiên Gmail.\n- Xóa logo Local: mỗi dự án mở một cửa sổ Chrome riêng (hồ sơ + cổng riêng), xem đúng tiến trình từng dự án và tự đóng đúng cửa sổ khi dự án xong hoặc bị xóa."
+  "version": "1.12.7",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.12.7/Flow.Lookbook.Setup.1.12.7.exe",
+  "notes": "- Nút “Xem cửa sổ Flow” / “Đăng nhập Flow”: rê chuột hoặc bấm để xổ menu chọn **Flow 1 → Flow 3**, hiện trạng thái từng trình duyệt và bấm là mở đúng cửa sổ Chrome của trình duyệt đó; hỗ trợ bàn phím (↑/↓/Enter/Esc)."
 }

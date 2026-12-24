@@ -499,19 +499,21 @@ function flowBrowserLabel() {
   return ({ chrome: 'Google Chrome', brave: 'Brave', coccoc: 'Cốc Cốc' })[id] || (S.flow && S.flow.browserLabel) || 'Google Chrome';
 }
 
+// Nhãn trạng thái ngắn cho từng trình duyệt Flow (dùng chung thanh trạng thái + menu chọn cửa sổ).
+function flowSlotText(s) {
+  if (s.state === 'preparing') return 'Đang chuẩn bị hồ sơ…';
+  if (s.state === 'login') return 'Chưa đăng nhập';
+  if (s.state === 'running') return `Đang chạy ${s.projectName || 'dự án'}`;
+  return 'Đang rảnh · Đã đăng nhập Gmail';
+}
 // Hiển thị 3 trình duyệt Flow: mỗi trình duyệt 1 Gmail riêng, tối đa 4 tab song song.
 // 4 trạng thái đơn giản: chưa đăng nhập / đang rảnh đã đăng nhập / đang chạy dự án / đang chuẩn bị hồ sơ.
 function renderFlowSlots() {
   const host = $('#flowSlots');
   if (!host) return;
   const slots = Array.isArray(S.flow && S.flow.slots) ? S.flow.slots : [];
-  if (!slots.length) { host.innerHTML = ''; return; }
-  const text = (s) => {
-    if (s.state === 'preparing') return 'Đang chuẩn bị hồ sơ…';
-    if (s.state === 'login') return 'Chưa đăng nhập';
-    if (s.state === 'running') return `Đang chạy ${s.projectName || 'dự án'}`;
-    return 'Đang rảnh · Đã đăng nhập Gmail';
-  };
+  if (!slots.length) { host.innerHTML = ''; renderFlowOpenMenu(); return; }
+  const text = flowSlotText;
   host.innerHTML = slots.map((s) => {
     const label = `Flow ${s.id + 1} · ${text(s)}`;
     const loginBtn = s.state === 'login'
@@ -524,11 +526,103 @@ function renderFlowSlots() {
   host.querySelectorAll('[data-flow-slot-login]').forEach((btn) => {
     btn.onclick = () => openFlowSlot(Number(btn.dataset.flowSlotLogin));
   });
+  renderFlowOpenMenu();
+}
+// Menu xổ xuống khi rê chuột vào nút "Xem cửa sổ Flow": chọn Flow 1 → Flow 3 để mở đúng cửa sổ trình duyệt đó.
+function renderFlowOpenMenu() {
+  const wrap = $('#flowOpenWrap');
+  const menu = $('#flowOpenMenu');
+  if (!wrap || !menu) return;
+  const slots = Array.isArray(S.flow && S.flow.slots) ? S.flow.slots : [];
+  if (!slots.length) { setFlowMenuOpen(false); menu.innerHTML = ''; menu.dataset.sig = ''; return; }
+  const sig = slots.map((s) => `${s.id}:${s.state}:${s.projectName || ''}`).join('|');
+  if (menu.dataset.sig === sig) return;
+  menu.dataset.sig = sig;
+  // Đang mở và có tiêu điểm trong menu thì giữ lại đúng mục đang chọn sau khi vẽ lại.
+  const active = document.activeElement;
+  const focusSlot = menu.contains(active) && active?.dataset?.flowSlotOpen !== undefined
+    ? active.dataset.flowSlotOpen : null;
+  menu.innerHTML = `<div class="flow-open-card">${slots.map((s) => {
+    const label = `Flow ${s.id + 1} · ${flowSlotText(s)}`;
+    return `<button class="flow-open-item ${esc(s.state)}" type="button" role="menuitem" data-flow-slot-open="${s.id}"><span class="flow-slot-dot"></span><span class="flow-open-item-text">${esc(label)}</span><span class="flow-open-item-go">Mở cửa sổ</span></button>`;
+  }).join('')}</div>`;
+  menu.querySelectorAll('[data-flow-slot-open]').forEach((btn) => {
+    btn.onclick = (e) => {
+      e.stopPropagation();
+      openFlowSlot(Number(btn.dataset.flowSlotOpen));
+    };
+  });
+  if (focusSlot != null) menu.querySelector(`[data-flow-slot-open="${focusSlot}"]`)?.focus();
+}
+let flowMenuCloseTimer = null;
+function setFlowMenuOpen(open, opts = {}) {
+  const wrap = $('#flowOpenWrap');
+  const btn = $('#btnOpenFlow');
+  if (flowMenuCloseTimer) { clearTimeout(flowMenuCloseTimer); flowMenuCloseTimer = null; }
+  if (open) {
+    const slots = Array.isArray(S.flow && S.flow.slots) ? S.flow.slots : [];
+    if (!slots.length) { wrap?.classList.remove('open'); btn?.setAttribute('aria-expanded', 'false'); return; }
+    renderFlowOpenMenu();
+    wrap?.classList.add('open');
+    btn?.setAttribute('aria-expanded', 'true');
+    if (opts.focusFirst) $('#flowOpenMenu [data-flow-slot-open]')?.focus();
+  } else {
+    wrap?.classList.remove('open');
+    btn?.setAttribute('aria-expanded', 'false');
+  }
+}
+function scheduleFlowMenuClose() {
+  if (flowMenuCloseTimer) clearTimeout(flowMenuCloseTimer);
+  flowMenuCloseTimer = setTimeout(() => {
+    flowMenuCloseTimer = null;
+    const anchor = $('#flowOpenAnchor');
+    if (anchor?.matches(':hover') || anchor?.contains(document.activeElement)) return;
+    setFlowMenuOpen(false);
+  }, 200);
+}
+function bindFlowMenu() {
+  const anchor = $('#flowOpenAnchor');
+  const btn = $('#btnOpenFlow');
+  const menu = $('#flowOpenMenu');
+  if (!anchor || !btn || !menu) return;
+  anchor.addEventListener('mouseenter', () => setFlowMenuOpen(true));
+  anchor.addEventListener('mouseleave', scheduleFlowMenuClose);
+  anchor.addEventListener('focusin', () => setFlowMenuOpen(true));
+  anchor.addEventListener('focusout', scheduleFlowMenuClose);
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setFlowMenuOpen(true);
+  });
+  // Bàn phím: ↓ mở menu và vào mục đầu; ↑ vào mục cuối; Esc đóng và trả tiêu điểm về nút.
+  btn.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setFlowMenuOpen(true, { focusFirst: true });
+      const items = [...menu.querySelectorAll('[data-flow-slot-open]')];
+      if (items.length) (e.key === 'ArrowUp' ? items[items.length - 1] : items[0]).focus();
+    } else if (e.key === 'Escape') { setFlowMenuOpen(false); btn.focus(); }
+  });
+  menu.addEventListener('keydown', (e) => {
+    const items = [...menu.querySelectorAll('[data-flow-slot-open]')];
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); items[(idx + 1) % items.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(idx - 1 + items.length) % items.length].focus(); }
+    else if (e.key === 'Home') { e.preventDefault(); items[0].focus(); }
+    else if (e.key === 'End') { e.preventDefault(); items[items.length - 1].focus(); }
+    else if (e.key === 'Escape') { e.preventDefault(); setFlowMenuOpen(false); btn.focus(); }
+  });
+  document.addEventListener('click', (e) => { if (!anchor.contains(e.target)) setFlowMenuOpen(false); });
 }
 async function openFlowSlot(slot) {
+  setFlowMenuOpen(false);
   try {
-    await api('POST', '/api/flow/open', { slot });
-    toast(`Đã mở cửa sổ ${flowBrowserLabel()} cho trình duyệt Flow ${slot + 1}. Đăng nhập Gmail xong tool tự ẩn đi và chạy tiếp.`, 'ok');
+    const r = await api('POST', '/api/flow/open', { slot });
+    const name = `Flow ${slot + 1}`;
+    const msg = r?.loggedIn
+      ? `Đã mở cửa sổ ${flowBrowserLabel()} của ${name}.`
+      : `Đã mở cửa sổ ${flowBrowserLabel()} của ${name}. Đăng nhập Gmail xong tool tự ẩn đi và chạy tiếp.`;
+    toast(msg, 'ok');
     refreshFlow();
   } catch (e) { fail(e); }
 }
@@ -552,7 +646,8 @@ async function refreshFlow() {
   if (ob) {
     const logged = !!S.flow.loggedIn;
     ob.textContent = logged ? 'Xem cửa sổ Flow' : 'Đăng nhập Flow';
-    ob.dataset.tip = logged ? `Tool đang chạy ngầm trên ${flowBrowserLabel()}. Bấm để hiện cửa sổ Flow khi cần kiểm tra (tự ẩn lại ở lượt chạy sau)` : `Mở cửa sổ ${flowBrowserLabel()} để đăng nhập Google / Flow lần đầu. Sau đó tool tự chạy ngầm, không cần mở lại`;
+    ob.title = 'Rê chuột hoặc bấm để chọn cửa sổ Flow 1 → Flow 3';
+    ob.dataset.tip = logged ? `Tool đang chạy ngầm trên ${flowBrowserLabel()}. Rê chuột để chọn cửa sổ Flow 1 → Flow 3 cần xem` : `Mở cửa sổ ${flowBrowserLabel()} để đăng nhập Google / Flow từng trình duyệt. Sau đó tool tự chạy ngầm`;
   }
   const db = $('#btnDisconnectFlow');
   if (db) db.disabled = !S.flow.browser;
@@ -561,7 +656,8 @@ async function refreshFlow() {
 $('#btnAuto').onclick = async () => { try { const on = S.flow.auto === false; await api('POST', '/api/auto', { on }); toast(on ? 'Đã bật tự động. Tool kiểm tra các ảnh đã chọn và làm tiếp phần còn dở.' : 'Đã tắt tự động. Bạn thao tác bằng tay; bật lại thì tool tự làm tiếp.', 'ok'); refreshFlow(); } catch (e) { fail(e); } };
 $('#btnLogoFirefly').onclick = () => toggleLogo('firefly');
 $('#btnLogoLocal').onclick = () => toggleLogo('local');
-$('#btnOpenFlow').onclick = () => api('POST', '/api/flow/open').then(() => { toast(S.flow.loggedIn ? 'Đã hiện cửa sổ Flow. Lượt chạy sau tool tự ẩn lại.' : `Đã mở cửa sổ ${flowBrowserLabel()}. Đăng nhập Google rồi tool tự ẩn đi và chạy ngầm.`, 'ok'); refreshFlow(); }).catch(fail);
+// Nút xem cửa sổ Flow: rê chuột hoặc bấm để mở menu chọn Flow 1 → Flow 3.
+bindFlowMenu();
 $('#btnDisconnectFlow').onclick = async () => {
   try {
     await api('POST', '/api/flow/close');

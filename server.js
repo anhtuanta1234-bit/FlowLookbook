@@ -707,7 +707,13 @@ app.post('/api/flow/open', async (req, res) => {
     if (slotInfo && (slotInfo.reserved || slotInfo.purging)) return res.status(409).json({ error: 'Trình duyệt này đang được dọn hồ sơ cũ, đợi một chút rồi thử lại.' });
     await flow.open(slot);
     const st = await flow.status(slot).catch(() => ({ loggedIn: false }));
-    if (st.loggedIn) { flowSlots.markNeedsLogin(slot, false); loginPending.delete(slot); flowSlots.endHold(slot); }
+    const wasWaitingLogin = loginPending.has(slot) || (slotInfo ? flowSlots.needsLogin(slot) : false);
+    if (st.loggedIn) {
+      flowSlots.markNeedsLogin(slot, false);
+      // Chỉ khi vừa hoàn tất đăng nhập mới hết giữ cửa sổ; còn mở xem bình thường thì giữ
+      // cửa sổ mở một lúc (hold) để người dùng kịp xem, không tự đóng ngay sau 30 giây.
+      if (wasWaitingLogin) { loginPending.delete(slot); flowSlots.endHold(slot); }
+    }
     else {
       loginPending.add(slot);
       if (!slotInfo || (!slotInfo.reserved && !slotInfo.purging)) flowSlots.markNeedsLogin(slot, true);

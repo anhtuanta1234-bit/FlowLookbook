@@ -810,3 +810,17 @@ b,strong{
 .flow-slot.login{color:var(--warn)}
 .flow-slot .flow-slot-login{padding:2px 9px;min-height:22px;font-size:11.5px;border-radius:99px}
 @media (max-width:720px){.flow-slots{justify-content:flex-start;flex-wrap:nowrap;overflow-x:auto}}
+/* Nút "Xem cửa sổ Flow": rê chuột / bấm để chọn Flow 1 → Flow 3 */
+.flow-open-anchor{position:relative;display:inline-flex}
+.flow-open-wrap{display:none;position:absolute;top:100%;right:0;padding-top:8px;z-index:80}
+.flow-open-wrap.open{display:block}
+.flow-open-card{min-width:290px;max-width:min(360px,92vw);padding:6px;border-radius:12px;background:var(--surface);border:1px solid var(--line2);box-shadow:var(--shadow);color:var(--text)}
+.flow-open-item{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:var(--text);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.flow-open-item:hover,.flow-open-item:focus-visible{background:var(--surface2);outline:none}
+.flow-open-item-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.flow-open-item-go{flex:none;font-size:11px;color:var(--accent);opacity:.9}
+.flow-open-item.running .flow-slot-dot{background:var(--ok);animation:pulse 1.6s ease-out infinite}
+.flow-open-item.ready .flow-slot-dot,.flow-open-item.idle .flow-slot-dot{background:var(--ok)}
+.flow-open-item.login .flow-slot-dot{background:var(--warn)}
+.flow-open-item.preparing .flow-slot-dot{background:var(--warn);animation:pulse 1.6s ease-out infinite}
+.flow-open-item.login .flow-open-item-text{color:var(--warn)}

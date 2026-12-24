@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.12.7 - 2026-12-24
+- Nút “Xem cửa sổ Flow” / “Đăng nhập Flow”: rê chuột hoặc bấm để xổ menu chọn **Flow 1 → Flow 3**, hiện trạng thái từng trình duyệt và bấm là mở đúng cửa sổ Chrome của trình duyệt đó; hỗ trợ bàn phím (↑/↓/Enter/Esc).
+
 ## v1.12.6 - 2026-12-24
 - Mỗi trình duyệt Flow chạy tối đa 4 tab song song (3 trình duyệt = 12 tab Flow cùng lúc), mỗi trình duyệt dùng 1 Gmail riêng; nâng giới hạn tải 2K song song và số tab Chrome cho phù hợp.
 - Giao diện 3 trình duyệt Flow hiện đúng 4 trạng thái đơn giản: “Chưa đăng nhập” kèm nút “Đăng nhập Gmail”, “Đang rảnh · Đã đăng nhập Gmail”, “Đang chạy …”, “Đang chuẩn bị hồ sơ…”.
