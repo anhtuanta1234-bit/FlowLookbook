@@ -290,3 +290,34 @@ test('social: video đã lấy của dự án được giữ trên đĩa, không
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('social: ảnh cảnh đang chọn lưu vào _tamcanh và chỉ bỏ khi lấy link mới', () => {
+  const store = require('./store');
+  const origOut = store.outputDirFor;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'flb-canh-'));
+  store.outputDirFor = (p) => { const d = path.join(tmp, p.id); fs.mkdirSync(d, { recursive: true }); return d; };
+  const pngB64 = 'iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAIAAAAC64paAAAAGElEQVR4nGOYQAFgGNU8qnlU86jmgdUMAMj8ox+5+Ln6AAAAAElFTkSuQmCC';
+  const project = { id: 'p_canh' };
+  try {
+    assert.equal(social.CANH_DIRNAME, '_tamcanh');
+    const cap = social.saveCapture(project, 'data:image/png;base64,' + pngB64);
+    assert.equal(social.listCaptures(project).length, 1, 'ảnh chụp được liệt kê để khôi phục khi mở lại dự án');
+    const out = social.saveSceneCaptures(project, [cap.name]);
+    assert.equal(out.count, 1);
+    const canhDir = path.join(tmp, project.id, social.CANH_DIRNAME);
+    const names = fs.readdirSync(canhDir);
+    assert.equal(names.length, 1);
+    assert.match(names[0], /^canh-01-[a-f0-9]{8}\.png$/);
+    // Gửi bộ ảnh cảnh mới thì thay bộ cũ.
+    const out2 = social.saveSceneCaptures(project, [cap.name]);
+    assert.equal(out2.count, 1);
+    assert.equal(fs.readdirSync(canhDir).length, 1);
+    // Dán link mới lấy lại thì bỏ ảnh cảnh cũ.
+    social.clearVideoResult(project);
+    assert.equal(fs.existsSync(canhDir), false);
+  } finally {
+    store.outputDirFor = origOut;
+    social._test.sessions.clear();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});

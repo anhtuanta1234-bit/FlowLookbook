@@ -1,8 +1,9 @@
 // Quản lý tối đa 3 trình duyệt Flow riêng (cùng loại trình duyệt đã chọn trong Cài đặt).
-// - Mỗi dự án được gán 1 trình duyệt riêng để chạy song song, không dùng chung tab/phiên Flow.
-// - Trình duyệt thứ 2, 3 chỉ được mở khi thật sự có nhiều dự án chạy cùng lúc (tiết kiệm RAM/CPU).
-// - Khi trình duyệt được giao cho dự án khác: đóng hẳn, xóa sạch hồ sơ cũ và yêu cầu đăng nhập Gmail lại.
-// - Trình duyệt phụ rảnh lâu sẽ tự đóng (giữ hồ sơ để lần sau mở lại nhanh, không cần đăng nhập lại nếu cùng dự án).
+// - Mỗi dự án được gán cố định 1 trình duyệt riêng để chạy song song, không dùng chung tab/phiên Flow.
+// - Phân công dự án ↔ trình duyệt được lưu xuống đĩa: khởi động lại app vẫn chạy đúng trình duyệt cũ.
+// - Trình duyệt trống chờ dự án mới; không chiếm trình duyệt của dự án khác (hết chỗ thì dự án xếp hàng chờ).
+// - Khi dự án bị xóa/giải phóng trình duyệt: đóng hẳn, xóa sạch hồ sơ cũ và bắt buộc đăng nhập Gmail lại.
+// - Trình duyệt phụ chỉ mở khi thật sự có dự án dùng, rảnh lâu sẽ tự đóng để tiết kiệm RAM/CPU.
 const fs = require('fs');
 const path = require('path');
 const cfg = require('./config');
@@ -30,6 +31,7 @@ function profileNameFor(id) {
 function profileDir(id) {
   return path.join(cfg.dataDir, profileNameFor(id));
 }
+let profileDirResolver = profileDir; // test có thể trỏ sang thư mục tạm để không đụng hồ sơ thật
 
 function portFor(id) {
   const type = cfg.get().flowBrowser || 'chrome';
@@ -52,7 +54,7 @@ function makeChrome(id) {
 const slots = Array.from({ length: MAX_SLOTS }, (_, id) => ({
   id,
   chrome: makeChrome(id),
-  ownerProjectId: null, // dự án đang "sở hữu" trình duyệt này
+  ownerProjectId: null, // dự án "sở hữu" cố định trình duyệt này
   reserved: null, // đang chuẩn bị (dọn hồ sơ) cho dự án này
   needsLogin: true, // hồ sơ mới/dọn xong → phải đăng nhập Gmail trước khi chạy
   initialized: false,
@@ -67,6 +69,71 @@ const purgeHooks = [];
 const changeListeners = new Set();
 let isOwnerBusy = () => false;
 let notifyTimer = null;
+const state = { file: '' }; // file lưu phân công dự án ↔ trình duyệt (server gắn lúc khởi động)
+
+function saveState() {
+  if (!state.file) return;
+  const owners = {};
+  const needs = {};
+  for (const s of slots) {
+    if (s.ownerProjectId) owners[s.id] = s.ownerProjectId;
+    if (s.initialized) needs[s.id] = !!s.needsLogin;
+  }
+  try {
+    fs.mkdirSync(path.dirname(state.file), { recursive: true });
+    fs.writeFileSync(state.file, JSON.stringify({ owners, needsLogin: needs }, null, 2));
+  } catch (_) {}
+}
+
+// Gắn file trạng thái (server gọi 1 lần lúc khởi động) và khôi phục phân công trình duyệt của từng dự án.
+function attachState(file) {
+  state.file = file;
+  let data = null;
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (_) {}
+  if (data && typeof data === 'object') {
+    const seen = new Set();
+    const owners = data.owners && typeof data.owners === 'object' ? data.owners : {};
+    for (const [k, v] of Object.entries(owners)) {
+      const id = Number(k);
+      if (!Number.isInteger(id) || id < 0 || id >= MAX_SLOTS) continue;
+      if (typeof v !== 'string' || !v || seen.has(v)) continue;
+      seen.add(v);
+      slots[id].ownerProjectId = v;
+    }
+    const needs = data.needsLogin && typeof data.needsLogin === 'object' ? data.needsLogin : {};
+    for (const [k, v] of Object.entries(needs)) {
+      const id = Number(k);
+      if (!Number.isInteger(id) || id < 0 || id >= MAX_SLOTS) continue;
+      // Chỉ áp dụng cho slot được lưu rõ ràng; slot chưa từng lưu (nâng cấp từ bản cũ) vẫn theo hồ sơ có sẵn.
+      if (slots[id].ownerProjectId || v === true) {
+        slots[id].initialized = true;
+        slots[id].needsLogin = !!v;
+      }
+    }
+  }
+  notifyChanged();
+  return slotsForStatus();
+}
+
+// Bỏ chủ sở hữu của dự án không còn tồn tại (vd. dự án tự xóa lúc app tắt) + dọn hồ sơ còn sót cần đăng nhập lại.
+function reconcile(validOwner) {
+  let changed = false;
+  for (const s of slots) {
+    if (s.ownerProjectId && typeof validOwner === 'function' && !validOwner(s.ownerProjectId)) {
+      s.ownerProjectId = null;
+      s.needsLogin = true;
+      s.everUsed = false;
+      s.initialized = true;
+      changed = true;
+      if (!s.purging) s.purging = purgeSlot(s).finally(() => { s.purging = null; notifyChanged(); });
+    } else if (!s.ownerProjectId && s.initialized && s.needsLogin && fs.existsSync(profileDirResolver(s.id))) {
+      // Hồ sơ cũ chưa kịp xóa (app tắt giữa chừng): dọn nốt để dự án mới bắt buộc đăng nhập lại.
+      if (!s.purging) s.purging = purgeSlot(s).finally(() => { s.purging = null; notifyChanged(); });
+    }
+  }
+  if (changed) saveState();
+  return changed;
+}
 
 function onPurge(fn) { if (typeof fn === 'function') purgeHooks.push(fn); }
 function onChange(fn) { if (typeof fn === 'function') changeListeners.add(fn); }
@@ -87,7 +154,7 @@ function initSlot(s) {
   s.initialized = true;
   // Slot 1 (hồ sơ cũ) có sẵn đăng nhập từ trước → không bắt đăng nhập lại khi nâng cấp.
   // Slot mới chưa có hồ sơ → cần đăng nhập Gmail lần đầu.
-  try { s.needsLogin = !fs.existsSync(profileDir(s.id)); } catch (_) { s.needsLogin = true; }
+  try { s.needsLogin = !fs.existsSync(profileDirResolver(s.id)); } catch (_) { s.needsLogin = true; }
   return s;
 }
 
@@ -151,6 +218,7 @@ function markNeedsLogin(id, v = true) {
   const next = !!v;
   if (s.needsLogin === next) return;
   s.needsLogin = next;
+  saveState();
   notifyChanged();
 }
 
@@ -171,6 +239,8 @@ function claim(s, projectId) {
   s.ownerProjectId = projectId;
   s.reserved = null;
   s.lastUsedAt = Date.now();
+  s.everUsed = true;
+  saveState();
   return s;
 }
 
@@ -178,7 +248,7 @@ function claim(s, projectId) {
 async function purgeSlot(s) {
   for (const hook of purgeHooks) { try { hook(s.id); } catch (_) {} }
   try { await s.chrome.close(); } catch (_) {}
-  const dir = profileDir(s.id);
+  const dir = profileDirResolver(s.id);
   for (let i = 0; i < 8; i++) {
     try {
       if (!fs.existsSync(dir)) break;
@@ -190,9 +260,12 @@ async function purgeSlot(s) {
   s.purging = null;
 }
 
-// Xin cấp trình duyệt cho dự án (đồng bộ). Trả về slot đã có/đang chuẩn bị, hoặc null nếu cả 3 đang bận.
-// Nếu phải lấy lại trình duyệt của dự án cũ (đang rảnh): bắt đầu dọn hồ sơ bất đồng bộ, xong sẽ tự báo để chạy tiếp.
+// Xin cấp trình duyệt cho dự án (đồng bộ).
+// - Dự án đã có trình duyệt riêng thì LUÔN dùng lại đúng trình duyệt đó (giữ phiên đăng nhập).
+// - Dự án mới chỉ nhận trình duyệt đang trống; KHÔNG chiếm trình duyệt của dự án khác.
+// - Hết trình duyệt trống thì trả null: dự án xếp hàng chờ tới khi có dự án bị xóa/giải phóng.
 function requestSlot(projectId) {
+  if (!projectId) return null;
   const existing = slotOfProject(projectId);
   if (existing) return existing;
   const n = enabledCount();
@@ -201,33 +274,30 @@ function requestSlot(projectId) {
     if (s.ownerProjectId || s.reserved || s.purging || s.activeTasks > 0) continue;
     return claim(s, projectId);
   }
-  const cand = slots.slice(0, n)
-    .filter((s) => s.ownerProjectId && s.ownerProjectId !== projectId && !s.reserved && !s.purging && s.activeTasks === 0 && Date.now() >= (s.holdUntil || 0))
-    .filter((s) => { try { return !isOwnerBusy(s.ownerProjectId); } catch (_) { return false; } })
-    .sort((a, b) => (a.lastUsedAt || 0) - (b.lastUsedAt || 0))[0];
-  if (!cand) return null;
-  initSlot(cand);
-  cand.ownerProjectId = projectId; // giữ chỗ ngay để dự án khác không lấy mất
-  cand.reserved = projectId;
-  cand.needsLogin = true; // bắt buộc đăng nhập Gmail lại sau khi dọn hồ sơ cũ
-  cand.everUsed = true;
-  cand.purging = purgeSlot(cand).finally(() => {
-    cand.reserved = null;
-    notifyChanged();
-  });
-  return cand;
+  return null;
 }
 
 // Dự án bị xóa / hủy khỏi hàng đợi: trả trình duyệt của dự án đó về trạng thái trống và dọn sạch hồ sơ.
-// (Dự án khác dùng lại trình duyệt này sẽ phải đăng nhập Gmail lại như quy định.)
+// Dự án mới dùng lại trình duyệt này sẽ bắt buộc phải đăng nhập Gmail lại.
 function releaseProject(projectId) {
   if (!projectId) return;
   const s = slotOfProject(projectId);
-  if (!s || s.reserved || s.purging) return;
+  if (!s) return;
   initSlot(s);
+  if (s.purging) {
+    // Đang dọn hồ sơ của lần giải phóng trước: vẫn bỏ chủ để dự án mới không bị kẹt, dọn lại cho sạch.
+    s.ownerProjectId = null;
+    s.needsLogin = true;
+    s.everUsed = false;
+    saveState();
+    notifyChanged();
+    return;
+  }
   s.ownerProjectId = null;
+  s.reserved = null;
   s.needsLogin = true;
   s.everUsed = false;
+  saveState();
   s.purging = purgeSlot(s).finally(() => { s.purging = null; notifyChanged(); });
   notifyChanged();
 }
@@ -239,6 +309,14 @@ async function ensureSlot(projectId) {
     if (s && !s.reserved && !s.purging && !needsLogin(s.id)) return s;
     await sleep(500);
   }
+}
+
+// Người dùng vừa đăng nhập xong: hết thời gian giữ cửa sổ mở, cho phép tự đóng trình duyệt phụ khi rảnh.
+function endHold(id) {
+  const s = slots[id];
+  if (!s) return;
+  s.holdUntil = 0;
+  if (s.lastUsedAt) s.lastUsedAt = Math.min(s.lastUsedAt, Date.now() - IDLE_CLOSE_MS);
 }
 
 // Đóng toàn bộ trình duyệt Flow (giữ nguyên hồ sơ + chủ sở hữu để lần sau cùng dự án mở lại không phải đăng nhập lại).
@@ -262,6 +340,7 @@ async function resetForBrowserChange() {
     s.holdUntil = 0;
     s.initialized = false;
   }
+  saveState();
 }
 
 // Đóng trình duyệt phụ đang rảnh lâu để nhả RAM/CPU. Không đóng trình duyệt chính (slot 1) để giữ nguyên trải nghiệm cũ.
@@ -271,6 +350,7 @@ async function closeIdleExtras() {
     const s = slots[i];
     if (!s.initialized || !s.everUsed) continue;
     if (s.activeTasks > 0 || s.reserved || s.purging) continue;
+    if (s.ownerProjectId) { try { if (isOwnerBusy(s.ownerProjectId)) continue; } catch (_) {} }
     if (Date.now() < s.holdUntil) continue;
     if (Date.now() - (s.lastUsedAt || 0) < IDLE_CLOSE_MS) continue;
     let running = false;
@@ -303,6 +383,7 @@ module.exports = {
   endTask,
   isSlotBusy,
   markVisible,
+  endHold,
   markNeedsLogin,
   needsLogin,
   closeAll,
@@ -310,6 +391,8 @@ module.exports = {
   onPurge,
   onChange,
   setBusyCheck,
+  attachState,
+  reconcile,
   closeIdleExtras,
-  _test: { slots, purgeSlot, IDLE_CLOSE_MS },
+  _test: { slots, purgeSlot, IDLE_CLOSE_MS, saveState, setProfileDir: (fn) => { profileDirResolver = typeof fn === 'function' ? fn : profileDir; } },
 };

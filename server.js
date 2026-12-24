@@ -163,18 +163,13 @@ app.get('/api/social/image/:sid/:index', async (req, res) => {
   }
 });
 
-// Xóa thư mục tạm _tamanhgoc khi đã chuyển qua Bước 1.
+// Giữ cố định ảnh/video/ảnh chụp đã lấy ở Bước 0 cho tới khi dán link mới bấm lấy lại.
+// Chuyển sang Bước 1/2/3 hoặc bấm “Tôi có ảnh sẵn” không được xóa kết quả đã lấy.
 app.post('/api/projects/:id/social/cleanup', async (req, res) => {
   if (rejectInvalidProjectId(req, res)) return;
   const p = store.load(req.params.id);
   if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
-  try {
-    social.clearImageResult(p);
-    social.clearVideoResult(p);
-    res.json({ ok: true });
-  } catch (e) {
-    res.status(400).json({ error: e.message || 'Không xóa được thư mục tạm.' });
-  }
+  res.json({ ok: true });
 });
 
 // Trạng thái kết quả lấy ảnh / video đã lấy xong của dự án (khôi phục khi mở lại app / đổi dự án).
@@ -187,6 +182,7 @@ app.get('/api/projects/:id/social/result', (req, res) => {
     const vid = social.loadProjectVideoSession(p);
     res.json({
       ok: true,
+      captures: social.listCaptures(p),
       image: img ? {
         sessionId: img.id,
         platform: img.platform,
@@ -437,7 +433,7 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
       pushProject(fresh);
       return { p: fresh, added };
     });
-    // KHÔNG xoá _tamvideo ở đây: còn phải chụp/đưa thêm cảnh vào Bước 1/2/3. Chỉ dọn ở route cleanup.
+    // Giữ cố định _tamvideo/captures cho tới khi dán link video mới bấm lấy lại.
     if (out.code) return res.status(out.code).json({ error: 'Dự án không còn tồn tại.' });
     res.json({
       project: out.p,
@@ -449,6 +445,23 @@ app.post('/api/projects/:id/social/captures/import', async (req, res) => {
     });
   } catch (e) {
     res.status(e.code || 400).json({ error: e.message || 'Không thêm được ảnh chụp vào dự án.' });
+  }
+});
+
+// Lưu ảnh cảnh đang chọn ở Bước 0 vào _tamcanh để gửi Telegram cùng ảnh xóa logo của dự án.
+app.post('/api/projects/:id/social/scene-images', async (req, res) => {
+  if (rejectInvalidProjectId(req, res)) return;
+  const p = store.load(req.params.id);
+  if (!p) return res.status(404).json({ error: 'Dự án không còn tồn tại.' });
+  const captures = Array.isArray(req.body?.captures) ? req.body.captures.map(String) : [];
+  const indexes = Array.isArray(req.body?.indexes) ? req.body.indexes.map(Number).filter((n) => Number.isInteger(n) && n >= 0) : [];
+  try {
+    const out = captures.length
+      ? social.saveSceneCaptures(p, captures)
+      : await social.prepareSceneImages(p, String(req.body?.sessionId || ''), indexes);
+    res.json({ ok: true, count: out.count, names: out.names, folder: social.CANH_DIRNAME });
+  } catch (e) {
+    res.status(e.code || 400).json({ error: e.message || 'Không lưu được ảnh cảnh.' });
   }
 });
 
@@ -599,9 +612,12 @@ app.get('/api/flow/status', async (req, res) => {
     if (st.loggedIn && !preparing) {
       if (loginPending.has(s.id)) {
         loginPending.delete(s.id);
-        setTimeout(() => flow.hide(s.id), s.id === 0 ? 3000 : 1500);
+        setTimeout(() => { flowSlots.endHold(s.id); flow.hide(s.id); }, s.id === 0 ? 3000 : 1500);
       }
       if (flowSlots.needsLogin(s.id)) flowSlots.markNeedsLogin(s.id, false);
+    } else if (st.browser && !st.loggedIn && !preparing) {
+      // Trình duyệt đang mở mà không còn phiên Flow (logout / hết hạn): bắt buộc đăng nhập lại trước khi chạy.
+      if (!flowSlots.needsLogin(s.id)) flowSlots.markNeedsLogin(s.id, true);
     }
     const ownerMeta = s.ownerProjectId ? metas.find((m) => m.id === s.ownerProjectId) : null;
     return {
@@ -695,8 +711,11 @@ app.post('/api/flow/open', async (req, res) => {
     if (slotInfo && (slotInfo.reserved || slotInfo.purging)) return res.status(409).json({ error: 'Trình duyệt này đang được dọn hồ sơ cũ, đợi một chút rồi thử lại.' });
     await flow.open(slot);
     const st = await flow.status(slot).catch(() => ({ loggedIn: false }));
-    if (st.loggedIn) { flowSlots.markNeedsLogin(slot, false); loginPending.delete(slot); }
-    else loginPending.add(slot);
+    if (st.loggedIn) { flowSlots.markNeedsLogin(slot, false); loginPending.delete(slot); flowSlots.endHold(slot); }
+    else {
+      loginPending.add(slot);
+      if (!slotInfo || (!slotInfo.reserved && !slotInfo.purging)) flowSlots.markNeedsLogin(slot, true);
+    }
     res.json({ ...st, slot, slots: flowSlots.slotsForStatus().map((s) => ({ id: s.id, ownerProjectId: s.ownerProjectId || null, needsLogin: flowSlots.needsLogin(s.id) })) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -1949,6 +1968,7 @@ async function execute(job) {
       }
       return;
     }
+    if (/Chưa đăng nhập Google/i.test(String(e?.message || ''))) flowSlots.markNeedsLogin(slot, true);
     appendLog(`flow error project=${job.projectId} stage=${job.stage}${job.sceneId ? ':' + job.sceneId : ''} run=${job.runId} +${Date.now() - startedAt}ms: ${e?.message || e}`);
     // Bước 3 đã mở lại Flow đủ 5 lần mà vẫn bị chặn: chỉ báo riêng cho cảnh này,
     // không tạm dừng toàn tool để các cảnh khác vẫn chạy bình thường.
@@ -2288,16 +2308,18 @@ function maybeAutoSendTelegram(projectId) {
   return enqueueTelegramSend(projectId, () => runTelegramJob(projectId, 'bộ ảnh', async () => {
     const fresh = store.load(projectId);
     if (!fresh || fresh.telegramSentDay === cfg.todayKey()) return 0;
-    const dir = path.join(store.outputDirFor(fresh), LOGO_OUTPUT_DIRNAME);
-    const files = telegram.imageFilesIn(dir);
-    if (!files.length) return 0;
+    const outDir = store.outputDirFor(fresh);
+    const logoFiles = telegram.imageFilesIn(path.join(outDir, LOGO_OUTPUT_DIRNAME));
+    const canhFiles = telegram.imageFilesIn(path.join(outDir, social.CANH_DIRNAME));
+    const files = [...logoFiles, ...canhFiles];
+    if (!logoFiles.length) return 0;
     await telegram.sendProjectImages({
       token: c.telegramBotToken,
       chatId: c.telegramChatId,
       files,
       caption: telegramCaption(fresh),
     });
-    appendLog(`telegram: đã gửi ${files.length} ảnh của dự án "${fresh.name}".`);
+    appendLog(`telegram: đã gửi ${logoFiles.length} ảnh xóa logo${canhFiles.length ? ` + ${canhFiles.length} ảnh cảnh` : ''} của dự án "${fresh.name}".`);
     return files.length;
   }));
 }
@@ -3846,6 +3868,11 @@ function recoverInterruptedRuns() {
     if (n) { store.save(p); removeStaleTemp(store.outputDirFor(p)); interruptedCount += n; }
   }
 }
+// Khôi phục phân công dự án ↔ trình duyệt Flow đã lưu xuống đĩa; dự án không còn tồn tại thì trả trình duyệt về trống.
+try {
+  flowSlots.attachState(path.join(cfg.dataDir, 'flow-slots.json'));
+  flowSlots.reconcile((id) => !!store.load(id));
+} catch (e) { appendLog('khôi phục phân công trình duyệt Flow lỗi: ' + (e?.message || e)); }
 recoverInterruptedRuns();
 // Dọn dự án đã gửi Telegram xong (xóa ngay sau khi gửi; quét định kỳ để dọn nốt nếu kẹt file).
 startAutoDeleteSentProjects();

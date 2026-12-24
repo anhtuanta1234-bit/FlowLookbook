@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.12.5 - 2026-12-24
+- Mỗi dự án gắn cố định 1 trình duyệt Flow (tối đa 3), lưu phân công xuống đĩa để khởi động lại vẫn đúng; dự án mới chỉ nhận trình duyệt đang trống, hết chỗ thì xếp hàng chờ, không chiếm trình duyệt của dự án khác.
+- Khi dự án bị xóa: trả trình duyệt về trống, xóa sạch hồ sơ cũ và bắt buộc đăng nhập Gmail lại; trình duyệt chưa đăng nhập thật (hoặc phiên hết hạn/logout) thì không bắt đầu lượt chạy và giao diện hiện “Chưa đăng nhập” + nút “Đăng nhập”.
+- Bước 0: giữ cố định ảnh/video/ảnh chụp đã lấy (kể cả khi chuyển bước, bấm “Tôi có ảnh sẵn” hay mở lại app), chỉ bỏ khi dán link mới bấm lấy lại.
+- Bước 0: thêm nút “Gửi ảnh cảnh” cho ảnh/cảnh đang chọn, lưu vào thư mục tạm `_tamcanh`; khi xóa logo xong (Local “Chọn tất cả” hoặc Firefly chọn ảnh cuối) gửi kèm ảnh cảnh của đúng dự án đó cùng ảnh xóa logo sang Telegram.
+
 ## v1.12.4 - 2026-12-24
 Bản cập nhật 1.12.4.
 

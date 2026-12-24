@@ -57,8 +57,36 @@ test('Bước 0: giữ kết quả ảnh/video đã lấy; chỉ bỏ cái cũ k
   assert.match(vid, /social\.createVideoSession\([\s\S]*?\{ project: p \}\)/, 'lưu phiên video gắn với dự án');
 
   const clean = slice("app.post('/api/projects/:id/social/cleanup'", '// Trạng thái kết quả');
-  assert.match(clean, /social\.clearImageResult\(p\)/, 'bỏ qua Bước 0 thì dọn ảnh cũ');
-  assert.match(clean, /social\.clearVideoResult\(p\)/, 'bỏ qua Bước 0 thì dọn video cũ');
+  assert.ok(!/social\.clearImageResult|social\.clearVideoResult/.test(clean), 'chuyển bước / bỏ qua Bước 0 không xóa kết quả ảnh/video đã lấy');
+  assert.match(clean, /res\.json\(\{ ok: true \}\)/, 'cleanup giữ nguyên kết quả cố định');
+  assert.match(result, /captures: social\.listCaptures\(p\)/, 'mở lại dự án vẫn khôi phục ảnh chụp video');
+});
+
+test('Bước 0: nút Gửi ảnh cảnh lưu vào _tamcanh và Telegram gửi kèm ảnh xóa logo của dự án', () => {
+  const scene = slice("app.post('/api/projects/:id/social/scene-images'", '// ---------- SSE:');
+  assert.match(scene, /social\.saveSceneCaptures\(p, captures\)/, 'cảnh chụp video gửi làm ảnh cảnh');
+  assert.match(scene, /social\.prepareSceneImages\(p,/, 'ảnh từ link gửi làm ảnh cảnh');
+  assert.match(fs.readFileSync(path.join(__dirname, 'src', 'social.js'), 'utf8'), /const CANH_DIRNAME = '_tamcanh'/, 'lưu tạm vào thư mục _tamcanh');
+
+  const tg = slice('function maybeAutoSendTelegram(', '// ---------- Đã gửi Telegram xong');
+  assert.match(tg, /telegram\.imageFilesIn\(path\.join\(outDir, social\.CANH_DIRNAME\)\)/, 'lấy ảnh cảnh của đúng dự án');
+  assert.match(tg, /const files = \[\.\.\.logoFiles, \.\.\.canhFiles\]/, 'gửi ảnh xóa logo + ảnh cảnh cùng lượt');
+  assert.match(tg, /telegram\.sendProjectImages\(\{/, 'gửi cả bộ qua Telegram');
+});
+
+test('Flow: trình duyệt chưa đăng nhập thật thì không chạy, logout giữa chừng thì báo đăng nhập lại', () => {
+  const status = slice("app.get('/api/flow/status'", "app.post('/api/auto'");
+  assert.match(status, /st\.browser && !st\.loggedIn[\s\S]*?flowSlots\.markNeedsLogin\(s\.id, true\)/, 'trình duyệt đang mở mà mất phiên thì đánh dấu cần đăng nhập lại');
+  assert.match(status, /flowSlots\.endHold\(s\.id\)/, 'đăng nhập xong mới cho trình duyệt phụ tự đóng khi rảnh');
+  const open = slice("app.post('/api/flow/open'", "app.get('/api/firefly/status'");
+  assert.match(open, /else \{[\s\S]*?flowSlots\.markNeedsLogin\(slot, true\)/, 'mở trình duyệt chưa đăng nhập thì giữ trạng thái cần đăng nhập');
+  const execute = slice('async function execute(', '// ---------- tự nâng ảnh xem trước lên bản 2K nét');
+  assert.match(execute, /if \(\/Chưa đăng nhập Google\/i\.test\(String\(e\?\.message \|\| ''\)\)\) flowSlots\.markNeedsLogin\(slot, true\)/, 'lượt chạy gặp lỗi chưa đăng nhập thì khóa trình duyệt tới khi đăng nhập lại');
+  const pump = slice('function pump() {', 'async function execute(');
+  assert.match(pump, /flowSlots\.requestSlot\(job\.projectId\)/, 'chỉ lấy trình duyệt đã gán/đang trống');
+  assert.match(pump, /slot \|\| slot\.reserved \|\| slot\.purging \|\| flowSlots\.needsLogin\(slot\.id\)/, 'chưa đăng nhập thì không bắt đầu lượt chạy');
+  assert.match(src, /flowSlots\.attachState\(path\.join\(cfg\.dataDir, 'flow-slots\.json'\)\)/, 'khôi phục phân công dự án ↔ trình duyệt khi khởi động');
+  assert.match(src, /flowSlots\.reconcile\(\(id\) => !!store\.load\(id\)\)/, 'dự án đã bị xóa thì trả trình duyệt về trống');
 });
 
 test('xóa 1 cảnh chỉ hủy lượt Firefly của cảnh đó, không hủy cả dự án', () => {

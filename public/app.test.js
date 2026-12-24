@@ -694,3 +694,15 @@ test('Bước 0: giữ kết quả ảnh/video đã lấy khi mở lại; chỉ 
   const vidFn = src.slice(src.indexOf('const doVideoFetch = async'), src.indexOf('const seekVideoBy'));
   assert.match(vidFn, /state\.videoSessionId = ''; state\.video = null; state\.captures = \[\];/, 'bấm lấy video mới thì bỏ video cũ');
 });
+
+test('Bước 0: có nút Gửi ảnh cảnh cho ảnh/cảnh đang chọn, khôi phục ảnh chụp đã lấy khi mở lại dự án', () => {
+  assert.match(src, /id="socialCanh"[\s\S]{0,220}>Gửi ảnh cảnh<\/button>/, 'chế độ ảnh có nút Gửi ảnh cảnh');
+  assert.match(src, /id="videoCanh"[\s\S]{0,220}>Gửi ảnh cảnh<\/button>/, 'chế độ video có nút Gửi ảnh cảnh');
+  assert.match(src, /canhBtn\.classList\.toggle\('hidden', !state\.items\.some\(\(x\) => x\.sel\)\)/, 'nút ảnh cảnh chỉ hiện khi có ảnh đang chọn');
+  assert.match(src, /getElementById\('videoCanh'\);\s*if \(canhBtn\) canhBtn\.classList\.toggle\('hidden', !state\.captures\.some\(\(x\) => x\.sel\)\)/, 'nút cảnh chỉ hiện khi có cảnh đang chọn');
+  const sel = src.slice(src.indexOf('async function selectProject'), src.indexOf('// ---------- khung chính'));
+  assert.match(sel, /Array\.isArray\(savedSocial\?\.captures\)[\s\S]*?S\.social\.captures = savedSocial\.captures\.map/, 'mở lại dự án vẫn khôi phục ảnh chụp video');
+  const canh = src.slice(src.indexOf("const canhBtn = document.getElementById('socialCanh')"), src.indexOf("const skipBtn = document.getElementById('socialSkip')"));
+  assert.match(canh, /\/api\/projects\/\$\{S\.p\.id\}\/social\/scene-images`, \{ sessionId: state\.sessionId, indexes: selected\.map\(\(x\) => x\.index\) \}/, 'ảnh đang chọn gửi lên server lưu vào _tamcanh');
+  assert.match(canh, /\/api\/projects\/\$\{S\.p\.id\}\/social\/scene-images`, \{ captures: selected\.map\(\(x\) => x\.name\) \}/, 'cảnh chụp đang chọn gửi lên server lưu vào _tamcanh');
+});

@@ -14,6 +14,7 @@ const store = require('./store');
 const { imageExtFromBuffer, imageDimensionsFromBuffer } = require('./image');
 
 const TAM_DIRNAME = '_tamanhgoc';
+const CANH_DIRNAME = '_tamcanh'; // ảnh cảnh đang chọn ở Bước 0, gửi kèm Telegram cùng ảnh xóa logo
 const VIDEO_DIRNAME = '_tamvideo';
 const CAPTURE_DIRNAME = 'captures';
 const SESSION_TTL = 30 * 60 * 1000; // 30 phút: đủ để xem và chọn ảnh
@@ -270,18 +271,29 @@ function dropProjectSessions(projectId, kind) {
   }
 }
 
-// Bấm lấy link mới (hoặc bỏ qua Bước 0): bỏ hẳn kết quả ảnh cũ của dự án.
+// Bấm lấy link mới: bỏ hẳn kết quả ảnh cũ của dự án (kể cả ảnh cảnh đã gửi).
 function clearImageResult(project) {
   if (!project) return;
   dropProjectSessions(project.id, 'images');
   try { fs.rmSync(path.join(store.outputDirFor(project), TAM_DIRNAME), { recursive: true, force: true }); } catch (_) {}
+  clearCanhResult(project);
 }
 
-// Bấm lấy video link mới (hoặc bỏ qua Bước 0): bỏ hẳn video + ảnh chụp cũ của dự án.
+// Bấm lấy video link mới: bỏ hẳn video + ảnh chụp cũ của dự án (kể cả ảnh cảnh đã gửi).
 function clearVideoResult(project) {
   if (!project) return;
   dropProjectSessions(project.id, 'video');
   try { fs.rmSync(path.join(store.outputDirFor(project), VIDEO_DIRNAME), { recursive: true, force: true }); } catch (_) {}
+  clearCanhResult(project);
+}
+
+function canhDirFor(project) {
+  return path.join(store.outputDirFor(project), CANH_DIRNAME);
+}
+
+function clearCanhResult(project) {
+  if (!project) return;
+  try { fs.rmSync(canhDirFor(project), { recursive: true, force: true }); } catch (_) {}
 }
 
 function createSession(platform, sourceUrl, images, opts = {}) {
@@ -1495,14 +1507,94 @@ async function prepareProjectImages(project, sessionId, indexes) {
   return { items, errors, dir, elapsedMs: Date.now() - started };
 }
 
+// Lưu một danh sách ảnh cảnh đã chọn vào _tamcanh (thay bộ ảnh cảnh cũ nếu có).
+function writeCanhDir(project, items) {
+  if (!items.length) {
+    const e = new Error('Chưa chọn ảnh cảnh nào để gửi.');
+    e.code = 400;
+    throw e;
+  }
+  const dir = canhDirFor(project);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  const names = [];
+  items.forEach((it, i) => {
+    const hash = crypto.createHash('sha1').update(it.buffer).digest('hex').slice(0, 8);
+    const name = `canh-${String(i + 1).padStart(2, '0')}-${hash}.${it.ext || 'jpg'}`;
+    fs.writeFileSync(path.join(dir, name), it.buffer);
+    names.push(name);
+  });
+  return { count: names.length, names, dir };
+}
+
+// Ảnh cảnh lấy từ ảnh của link ở Bước 0.
+async function prepareSceneImages(project, sessionId, indexes) {
+  const s = getSession(sessionId);
+  if (!s || s.kind === 'video') throw expiredError();
+  const list = [...new Set((Array.isArray(indexes) ? indexes : []).map(Number))]
+    .filter((i) => Number.isInteger(i) && i >= 0 && i < s.images.length)
+    .slice(0, MAX_IMAGES);
+  if (!list.length) {
+    const e = new Error('Chưa chọn ảnh nào để gửi làm ảnh cảnh.');
+    e.code = 400;
+    throw e;
+  }
+  const results = await mapLimit(list, 3, async (index) => {
+    try { return await readImage(sessionId, index); } catch (_) { return null; }
+  });
+  const items = results.filter(Boolean);
+  if (!items.length) {
+    const e = new Error('Không tải được ảnh cảnh nào. Hãy thử lại.');
+    e.code = 400;
+    throw e;
+  }
+  s.at = Date.now();
+  return writeCanhDir(project, items);
+}
+
+// Ảnh cảnh lấy từ cảnh đã chụp của video ở Bước 0.
+function saveSceneCaptures(project, names) {
+  const srcDir = captureDirFor(project);
+  const list = [...new Set((Array.isArray(names) ? names : []).map((n) => String(n || '')))]
+    .filter((n) => CAPTURE_NAME_RE.test(n))
+    .slice(0, MAX_CAPTURES);
+  const items = [];
+  for (const name of list) {
+    try {
+      const buffer = fs.readFileSync(path.join(srcDir, name));
+      const ext = imageExtFromBuffer(buffer);
+      if (!ext) continue;
+      items.push({ buffer, ext });
+    } catch (_) {}
+  }
+  if (!items.length) {
+    const e = new Error('Chưa chọn cảnh chụp nào để gửi làm ảnh cảnh.');
+    e.code = 400;
+    throw e;
+  }
+  return writeCanhDir(project, items);
+}
+
+function listCaptures(project) {
+  if (!project) return [];
+  const dir = captureDirFor(project);
+  try {
+    return fs.readdirSync(dir)
+      .filter((name) => CAPTURE_NAME_RE.test(name))
+      .sort((a, b) => a.localeCompare(b, 'vi', { numeric: true }))
+      .map((name) => ({ name, url: `/api/projects/${project.id}/social/capture/${name}`, width: 0, height: 0, time: 0 }));
+  } catch (_) { return []; }
+}
+
 module.exports = {
-  TAM_DIRNAME, VIDEO_DIRNAME, MAX_IMAGES, MAX_CAPTURES,
+  TAM_DIRNAME, CANH_DIRNAME, VIDEO_DIRNAME, MAX_IMAGES, MAX_CAPTURES,
   platformFromUrl, isAllowedImageUrl, isAllowedVideoUrl, looksLikePhoto, shortcodeToMediaId, shortcodeFromUrl,
   normalizeImages, normalizeVideoCandidates, tiktokVideoCandidates,
   createSession, getSession, createVideoSession, getVideoSession,
   clearImageResult, clearVideoResult, loadProjectImageSession, loadProjectVideoSession,
   extract, extractVideo, readImage, prepareProjectImages, extToMime, videoMime,
-  downloadVideo, downloadVideoViaBrowser, pickCapturedVideos, saveCapture, capturePath, clearCaptures, prepareCaptures,
+  downloadVideo, downloadVideoViaBrowser, pickCapturedVideos, saveCapture, capturePath, clearCaptures, prepareCaptures, listCaptures,
+  clearCanhResult, prepareSceneImages, saveSceneCaptures,
   tiktokDirect, jsonScripts, collectTikTokPosts, tiktokVideoFromPage, instagramVideoFromPage,
   _test: { pruneSessions, sessions, fetchImage, tiktokDirect, decodeImageDataUrl },
 };

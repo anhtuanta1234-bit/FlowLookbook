@@ -791,6 +791,12 @@ async function selectProject(id) {
     S.social.videoSessionId = vd.sessionId;
     S.social.video = { url: vd.url, width: vd.width || 0, height: vd.height || 0 };
   }
+  if (Array.isArray(savedSocial?.captures) && savedSocial.captures.length) {
+    S.social.captures = savedSocial.captures.map((c) => ({
+      name: c.name, url: c.url, width: c.width || 0, height: c.height || 0, time: c.time || 0,
+      imported: false, busy: false, got: { s1: false, s2: false, s3: false },
+    }));
+  }
   S.lastGo = S.p.autoGo?.at;
   try { localStorage.setItem('lastProject', id); } catch (_) {} // trình duyệt chặn lưu thì vẫn phải vẽ giao diện
   renderSidebar(); renderMain();
@@ -1377,6 +1383,7 @@ function buildSocialCtl() {
         <button class="btn outline" id="socialTo1" type="button" data-tip="Đưa các ảnh đã bấm chọn vào khung ảnh đầu vào Bước 1 rồi chuyển sang Bước 1">Đưa sang Bước 1</button>
         <button class="btn outline" id="socialTo2" type="button" data-tip="Đưa các ảnh đã bấm chọn vào khung ảnh đầu vào Bước 2 rồi chuyển sang Bước 2">Đưa sang Bước 2</button>
         <button class="btn outline" id="socialTo3" type="button" data-tip="Đang chọn ảnh: chỉ đưa các ảnh đó vào mục ảnh phụ kiện Bước 3. Không chọn ảnh nào: đưa tất cả ảnh sang Bước 3 thành cảnh người thật. Sau đó chuyển sang Bước 3">Đưa sang Bước 3</button>
+        <button class="btn outline hidden" id="socialCanh" type="button" data-tip="Lưu các ảnh đang chọn làm ảnh cảnh của dự án (thư mục _tamcanh); ảnh cảnh sẽ được gửi kèm Telegram cùng ảnh xóa logo">Gửi ảnh cảnh</button>
       </div>
     </div>
     <div id="socialVideoWrap" class="hidden">
@@ -1420,6 +1427,7 @@ function buildSocialCtl() {
               <button class="btn outline" id="videoTo1" type="button" data-tip="Đưa các cảnh đã bấm chọn vào khung ảnh đầu vào Bước 1 rồi chuyển sang Bước 1">Đưa sang Bước 1</button>
               <button class="btn outline" id="videoTo2" type="button" data-tip="Đưa các cảnh đã bấm chọn vào khung ảnh đầu vào Bước 2 rồi chuyển sang Bước 2">Đưa sang Bước 2</button>
               <button class="btn outline" id="videoTo3" type="button" data-tip="Đang chọn cảnh: chỉ đưa các cảnh đó vào mục ảnh phụ kiện Bước 3. Không chọn cảnh nào: đưa tất cả cảnh chụp sang Bước 3. Sau đó chuyển sang Bước 3">Đưa sang Bước 3</button>
+              <button class="btn outline hidden" id="videoCanh" type="button" data-tip="Lưu các cảnh đang chọn làm ảnh cảnh của dự án (thư mục _tamcanh); ảnh cảnh sẽ được gửi kèm Telegram cùng ảnh xóa logo">Gửi ảnh cảnh</button>
             </div>
           </div>
         </div>
@@ -2490,6 +2498,8 @@ function socialCtl() {
         acts.classList.remove('hidden');
       }
     }
+    const canhBtn = document.getElementById('socialCanh');
+    if (canhBtn) canhBtn.classList.toggle('hidden', !state.items.some((x) => x.sel));
     if (!state.sessionId || !state.items.length) { grid.innerHTML = ''; updateBar(); return; }
     grid.innerHTML = state.items.map((it) => {
       const src = `/api/social/image/${state.sessionId}/${it.index}`;
@@ -2656,6 +2666,8 @@ function socialCtl() {
     if (toolbar) toolbar.classList.toggle('hidden', n === 0);
     if (acts) acts.classList.toggle('hidden', n === 0);
     if (count) count.textContent = `${n} cảnh đã chụp`;
+    const canhBtn = document.getElementById('videoCanh');
+    if (canhBtn) canhBtn.classList.toggle('hidden', !state.captures.some((x) => x.sel));
     if (!n) { grid.innerHTML = ''; return; }
     grid.innerHTML = state.captures.map((cap, i) => {
       const dim = cap.width && cap.height ? `<span class="social-dim">${cap.width}×${cap.height} · ${fmtVideoTime(cap.time || 0)}</span>` : '';
@@ -2797,6 +2809,35 @@ function socialCtl() {
     if (already && !confirm('Các ảnh này đã được đưa vào Bước 3 rồi. Có chắc muốn đưa thêm vào Bước 3 nữa không?')) return;
     const todo = (already ? state.items : state.items.filter((x) => !normalizeGot(x).s3)).map((x) => x.index);
     importIndexes(todo, 's3', { allowAgain: already });
+  };
+  // Gửi ảnh cảnh đang chọn vào _tamcanh để gửi kèm Telegram cùng ảnh xóa logo của dự án.
+  const canhBtn = document.getElementById('socialCanh');
+  if (canhBtn) canhBtn.onclick = async () => {
+    const selected = state.items.filter((x) => x.sel);
+    if (!selected.length) { toast('Hãy bấm “Chọn ảnh này” ở từng ảnh muốn gửi làm ảnh cảnh.', 'warn'); return; }
+    canhBtn.disabled = true;
+    try {
+      const r = await api('POST', `/api/projects/${S.p.id}/social/scene-images`, { sessionId: state.sessionId, indexes: selected.map((x) => x.index) });
+      setStatus(`Đã lưu ${r.count} ảnh cảnh. Ảnh cảnh sẽ được gửi kèm Telegram cùng ảnh xóa logo của dự án.`, 'ok');
+      toast(`Đã gửi ${r.count} ảnh cảnh của dự án.`, 'ok');
+    } catch (er) {
+      setStatus(er.message, 'err');
+      fail(er);
+    } finally { canhBtn.disabled = false; }
+  };
+  const videoCanhBtn = document.getElementById('videoCanh');
+  if (videoCanhBtn) videoCanhBtn.onclick = async () => {
+    const selected = state.captures.filter((x) => x.sel);
+    if (!selected.length) { toast('Hãy bấm “Chọn cảnh này” ở từng cảnh muốn gửi làm ảnh cảnh.', 'warn'); return; }
+    videoCanhBtn.disabled = true;
+    try {
+      const r = await api('POST', `/api/projects/${S.p.id}/social/scene-images`, { captures: selected.map((x) => x.name) });
+      videoSetStatus(`Đã lưu ${r.count} ảnh cảnh. Ảnh cảnh sẽ được gửi kèm Telegram cùng ảnh xóa logo của dự án.`, 'ok');
+      toast(`Đã gửi ${r.count} ảnh cảnh của dự án.`, 'ok');
+    } catch (er) {
+      videoSetStatus(er.message, 'err');
+      fail(er);
+    } finally { videoCanhBtn.disabled = false; }
   };
   const skipBtn = document.getElementById('socialSkip');
   if (skipBtn) skipBtn.onclick = async () => {
