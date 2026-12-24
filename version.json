@@ -1,5 +1,5 @@
 {
-  "version": "1.12.7",
-  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.12.7/Flow.Lookbook.Setup.1.12.7.exe",
-  "notes": "- Nút “Xem cửa sổ Flow” / “Đăng nhập Flow”: rê chuột hoặc bấm để xổ menu chọn **Flow 1 → Flow 3**, hiện trạng thái từng trình duyệt và bấm là mở đúng cửa sổ Chrome của trình duyệt đó; hỗ trợ bàn phím (↑/↓/Enter/Esc)."
+  "version": "1.12.8",
+  "url": "https://github.com/anhtuanta1234-bit/FlowLookbook/releases/download/v1.12.8/Flow.Lookbook.Setup.1.12.8.exe",
+  "notes": "- Thu gọn hàng nút “Dừng tất cả / Chạy tất cả / Đã chọn tất cả” ở Xóa logo: cùng chiều cao, chia đều bề ngang, không còn thò ra khỏi khung."
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.12.8 - 2026-12-24
+- Thu gọn hàng nút “Dừng tất cả / Chạy tất cả / Đã chọn tất cả” ở Xóa logo: cùng chiều cao, chia đều bề ngang, không còn thò ra khỏi khung.
+
 ## v1.12.7 - 2026-12-24
 - Nút “Xem cửa sổ Flow” / “Đăng nhập Flow”: rê chuột hoặc bấm để xổ menu chọn **Flow 1 → Flow 3**, hiện trạng thái từng trình duyệt và bấm là mở đúng cửa sổ Chrome của trình duyệt đó; hỗ trợ bàn phím (↑/↓/Enter/Esc).
 

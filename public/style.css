@@ -265,9 +265,11 @@ details.old summary{cursor:pointer;color:var(--muted);font-size:12.5px;padding:4
 /* Nút “Kết nối Firefly” đứng ngay cạnh chip trạng thái; chip chuyển xanh + chấm nhấp nháy như chip Flow. */
 #fireflyStatus.chip{min-height:31px}
 #fireflyStatus.chip.ok::before{background:var(--ok);animation:pulse 1.6s ease-out infinite}
-/* Chạy tất cả: nằm chính giữa, to hơn các nút thường một chút. */
-.logo-runrow{display:flex;justify-content:center;gap:8px;margin-top:11px}
-.logo-runrow .btn.primary{min-width:168px;min-height:38px;padding:8px 18px;border-radius:11px;font-size:13px;font-weight:600}
+/* Hàng nút Logo: 3 nút gọn, cao bằng nhau, chia đều bề ngang để không bị tràn/thò ra khỏi khung. */
+.logo-runrow{display:flex;justify-content:center;align-items:stretch;gap:6px;margin-top:10px}
+.logo-runrow .btn{flex:1 1 0;min-width:0;min-height:32px;padding:5px 9px;border-radius:9px;font-size:12px;white-space:nowrap}
+.logo-runrow .btn.primary{min-width:0;min-height:32px;padding:5px 9px;border-radius:9px;font-size:12px;font-weight:600}
+.logo-runrow .btn svg{width:11px;height:11px}
 .lite-details{margin-top:8px;border-top:1px solid var(--line);padding-top:6px}
 .lite-details summary{cursor:pointer;color:var(--muted);font-size:12px;padding:2px 0}
 .lite-details .hint{margin-top:6px}

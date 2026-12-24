@@ -508,11 +508,13 @@ test('header Flow chỉ báo Flow; hết lượt Firefly không dán vào chip �
   assert.match(flow, /syncFireflyChip\(\)/, 'chỉ gọi chip Firefly để báo riêng');
 });
 
-test('Chạy tất cả căn giữa, to hơn và vẫn mở từng tab Firefly một', () => {
+test('Chạy tất cả gọn trong hàng nút căn giữa và vẫn mở từng tab Firefly một', () => {
   const css = fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8');
   const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
-  assert.match(css, /\.logo-runrow\{display:flex;justify-content:center/);
-  assert.match(css, /\.logo-runrow \.btn\.primary\{min-width:168px;min-height:38px/);
+  assert.match(css, /\.logo-runrow\{display:flex;justify-content:center;align-items:stretch;gap:6px/);
+  assert.match(css, /\.logo-runrow \.btn\{flex:1 1 0;min-width:0;min-height:32px;padding:5px 9px;border-radius:9px;font-size:12px/, '3 nút chia đều, cùng chiều cao, không tràn khung');
+  assert.match(css, /\.logo-runrow \.btn\.primary\{min-width:0;min-height:32px;padding:5px 9px/, 'nút Chạy tất cả / Đã chọn tất cả không còn phình to hơn nút Dừng');
+  assert.ok(!/min-width:168px/.test(css), 'bỏ bề ngang tối thiểu cũ gây thò ra khỏi khung');
   assert.match(src, /mở từng tab Firefly một, xong ảnh 1 mới mở ảnh 2/);
   assert.match(serverSrc, /if \(logoRemoveActive \|\| logoRemovePausedQuota \|\| anyLogoJobWaiting\(\)\) return;/, 'hàng đợi chặn không cho mở ảnh kế trước khi ảnh trước xong');
   assert.match(serverSrc, /logoRemoveActiveKey = logoJobKey\(next\.projectId, next\.sceneId\)/);
