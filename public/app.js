@@ -499,21 +499,28 @@ function flowBrowserLabel() {
   return ({ chrome: 'Google Chrome', brave: 'Brave', coccoc: 'Cốc Cốc' })[id] || (S.flow && S.flow.browserLabel) || 'Google Chrome';
 }
 
-// Hiển thị các trình duyệt Flow đang dùng (tối đa 3): mỗi dự án 1 trình duyệt riêng.
-// Khi chỉ có 1 trình duyệt (chỉ 1 dự án) thì ẩn hàng này để giữ giao diện gọn như cũ.
+// Hiển thị 3 trình duyệt Flow: mỗi trình duyệt 1 Gmail riêng, tối đa 4 tab song song.
+// 4 trạng thái đơn giản: chưa đăng nhập / đang rảnh đã đăng nhập / đang chạy dự án / đang chuẩn bị hồ sơ.
 function renderFlowSlots() {
   const host = $('#flowSlots');
   if (!host) return;
   const slots = Array.isArray(S.flow && S.flow.slots) ? S.flow.slots : [];
   if (!slots.length) { host.innerHTML = ''; return; }
   const text = (s) => {
-    const project = s.projectName ? ` · ${s.projectName}` : '';
-    if (s.state === 'preparing') return `Đang dọn hồ sơ cũ${project}`;
+    if (s.state === 'preparing') return 'Đang chuẩn bị hồ sơ…';
     if (s.state === 'login') return 'Chưa đăng nhập';
-    if (s.state === 'running') return `Đang chạy${project}`;
-    return `Sẵn sàng${project}`;
+    if (s.state === 'running') return `Đang chạy ${s.projectName || 'dự án'}`;
+    return 'Đang rảnh · Đã đăng nhập Gmail';
   };
-  host.innerHTML = slots.map((s) => `<span class="flow-slot ${esc(s.state)}" data-slot="${s.id}" data-tip="${esc(s.state === 'login' ? 'Bấm Đăng nhập để mở trình duyệt này và đăng nhập Gmail trước khi chạy' : text(s))}"><span class="flow-slot-dot"></span><span class="flow-slot-text">${esc(`Flow ${s.id + 1}: ${text(s)}`)}</span>${s.state === 'login' ? `<button class="btn sm flow-slot-login" type="button" data-flow-slot-login="${s.id}">Đăng nhập</button>` : ''}</span>`).join('');
+  host.innerHTML = slots.map((s) => {
+    const label = `Flow ${s.id + 1} · ${text(s)}`;
+    const loginBtn = s.state === 'login'
+      ? `<button class="btn sm flow-slot-login" type="button" data-flow-slot-login="${s.id}">Đăng nhập Gmail</button>` : '';
+    const tip = s.state === 'login'
+      ? 'Bấm Đăng nhập Gmail để mở trình duyệt này và đăng nhập trước khi chạy'
+      : label;
+    return `<span class="flow-slot ${esc(s.state)}" data-slot="${s.id}" data-tip="${esc(tip)}"><span class="flow-slot-dot"></span><span class="flow-slot-text">${esc(label)}</span>${loginBtn}</span>`;
+  }).join('');
   host.querySelectorAll('[data-flow-slot-login]').forEach((btn) => {
     btn.onclick = () => openFlowSlot(Number(btn.dataset.flowSlotLogin));
   });
@@ -1154,7 +1161,7 @@ function syncLocalChips() {
     }
   }
   if (qc) {
-    const act = Math.max(0, Number(ls.active) || 0), wait = Math.max(0, Number(ls.queued) || 0);
+    const act = Array.isArray(ls.active) ? ls.active.length : Math.max(0, Number(ls.active) || 0), wait = Math.max(0, Number(ls.queued) || 0);
     qc.className = 'chip' + (act || wait ? ' warn' : '');
     qc.textContent = act || wait ? `Đang chạy ${act}/4 · chờ ${wait}` : 'Chạy song song tối đa 4 ảnh';
   }
@@ -1695,9 +1702,9 @@ async function patchFireflyPreviews() {
     // không chụp lại nữa để ô chiếu không bật lên tắt xuống / nháy liên tục.
     if (s.logoRemoval?.status === 'waiting_ok' && S.preview.has(s.id)) { setLiveDot(s.id, false); continue; }
     const local = s.logoRemoval?.engine === 'local' || (!s.logoRemoval?.engine && logoMode() === 'local');
-    // Local: 1 cửa sổ Chrome chung cho cả dự án -> chỉ chiếu trực tiếp đúng 1 cảnh đang chạy (không chiếu lên cảnh xếp hàng/cảnh khác).
+    // Local: mỗi dự án 1 cửa sổ Chrome riêng -> chỉ chiếu đúng cảnh đang chạy của dự án này (không chiếu cảnh xếp hàng).
     if (local) {
-      const activeIds = (S.localStatus?.active || []).map((x) => x.sceneId);
+      const activeIds = (S.localStatus?.active || []).filter((x) => x.projectId === S.p.id).map((x) => x.sceneId);
       const firstActive = activeIds[0];
       const st = s.logoRemoval?.status || '';
       const isActive = firstActive ? (s.id === firstActive) : ((st === 'preparing' || st === 'downloading') && !activeIds.length);
@@ -1748,7 +1755,7 @@ function startLocalStatusPoll() {
     localStatusBusy = true;
     try {
       const st = await api('GET', `/api/local-logo/state?projectId=${encodeURIComponent(S.p.id)}`);
-      S.localStatus = { model: st.model || {}, active: st.active?.length || 0, queued: st.queued || 0 };
+      S.localStatus = { model: st.model || {}, active: Array.isArray(st.active) ? st.active : [], queued: st.queued || 0 };
       syncLocalChips();
     } catch (_) {}
     finally { localStatusBusy = false; }
@@ -2994,9 +3001,9 @@ async function openFlowSettings() {
     <div class="hint" id="fmProbeState">${newOnes.length
       ? `Flow có model mới: <b>${newOnes.map(esc).join(', ')}</b> — đã có sẵn trong ô chọn ở trên.`
       : 'Tool luôn chọn đúng model này trên tab Flow (theo tên, không theo vị trí).'}</div>
-    <label class="lbl" for="fmPar">Số lượt Flow chạy cùng lúc</label>
-    <input id="fmPar" type="number" min="1" max="8" value="${c.maxParallelRuns ?? 4}">
-    <div class="hint">Khuyên dùng 3–4. Chạy nhiều quá dễ bị Flow cảnh báo hoạt động bất thường; nếu gặp lỗi hãy giảm xuống.</div>
+    <label class="lbl" for="fmPar">Số tab Flow chạy song song trên MỖI trình duyệt</label>
+    <input id="fmPar" type="number" min="1" max="4" value="${c.maxParallelRuns ?? 4}">
+    <div class="hint">Tối đa 4 tab/trình duyệt × 3 trình duyệt = 12 tab Flow cùng lúc. Khuyên dùng 4; nếu Flow báo hoạt động bất thường hãy giảm xuống.</div>
     <label class="lbl" for="fm2k">Số ảnh 2K tải cùng lúc (các cảnh chạy song song)</label>
     <input id="fm2k" type="number" min="1" max="16" value="${c.concurrent2k ?? 3}">
     <div class="hint">Khuyên dùng 2–3. Cao quá (8+) dễ bị Flow cảnh báo, treo hoặc fail ảnh 2K; máy yếu càng nên để thấp.</div>

@@ -18,6 +18,7 @@ function resetSlots() {
     s.needsLogin = true;
     s.initialized = true;
     s.activeTasks = 0;
+    s.jobs = 0;
     s.everUsed = false;
     s.lastUsedAt = 0;
     s.holdUntil = 0;
@@ -55,26 +56,84 @@ test('mỗi dự án được gán cố định một trình duyệt; dự án t
   assert.equal(flowSlots.requestSlot('proj-B').id, 1, 'dự án 2 vẫn giữ Flow 2, không nhảy sang Flow 1 đang trống');
 });
 
-test('giải phóng trình duyệt: dọn hồ sơ cũ và bắt buộc đăng nhập Gmail lại trước khi dự án mới chạy', async () => {
+test('giải phóng trình duyệt bình thường (xóa dự án chưa gửi Telegram): giữ phiên Gmail, không dọn hồ sơ', async () => {
   resetSlots();
   flowSlots.setBusyCheck(() => false);
   flowSlots.requestSlot('proj-A');
   flowSlots.requestSlot('proj-B');
   flowSlots.requestSlot('proj-C');
+  flowSlots.markNeedsLogin(0, false);
   let purged = false;
   flowSlots.onPurge((id) => { if (id === 0) purged = true; });
-  flowSlots.markNeedsLogin(0, false);
   flowSlots.releaseProject('proj-A');
   assert.equal(flowSlots.ownerOf(0), null, 'dự án bị xóa thì trả lại trình duyệt');
+  assert.equal(flowSlots.needsLogin(0), false, 'giữ nguyên đăng nhập Gmail của trình duyệt');
+  assert.equal(slots[0].purging, null, 'không dọn hồ sơ');
+  assert.equal(purged, false, 'không xóa dữ liệu trình duyệt');
+  const d = flowSlots.requestSlot('proj-D');
+  assert.equal(d.id, 0, 'dự án mới nhận đúng trình duyệt vừa giải phóng');
+  assert.equal(d.ownerProjectId, 'proj-D');
+  assert.equal(flowSlots.needsLogin(0), false, 'vẫn dùng phiên Gmail đã đăng nhập');
+});
+
+test('chỉ khi gửi hết Telegram xong (wipe): dọn sạch hồ sơ và bắt buộc đăng nhập Gmail lại', async () => {
+  resetSlots();
+  flowSlots.setBusyCheck(() => false);
+  flowSlots.requestSlot('proj-A');
+  flowSlots.markNeedsLogin(0, false);
+  let purged = false;
+  flowSlots.onPurge((id) => { if (id === 0) purged = true; });
+  const purging = flowSlots.releaseProject('proj-A', { wipe: true });
+  assert.equal(flowSlots.ownerOf(0), null, 'bỏ chủ sở hữu');
   assert.equal(flowSlots.needsLogin(0), true, 'phải đăng nhập lại Gmail trước khi chạy');
-  assert.ok(slots[0].purging, 'đang dọn hồ sơ cũ');
-  await slots[0].purging;
+  assert.ok(purging, 'đang dọn hồ sơ cũ');
+  await purging;
   assert.equal(slots[0].purging, null);
-  assert.equal(purged, true, 'hồ sơ cũ bị xóa sạch');
+  assert.equal(purged, true, 'hồ sơ cũ (cookie/cache/lịch sử) bị xóa sạch');
   const d = flowSlots.requestSlot('proj-D');
   assert.equal(d.id, 0, 'dự án mới nhận đúng trình duyệt vừa giải phóng');
   assert.equal(d.ownerProjectId, 'proj-D');
   assert.equal(flowSlots.needsLogin(0), true, 'chưa đăng nhập thì không được chạy');
+});
+
+test('mỗi trình duyệt chạy tối đa 4 tab Flow song song (3 trình duyệt = 12 tab) và chờ suất theo từng trình duyệt', () => {
+  resetSlots();
+  flowSlots.setBusyCheck(() => false);
+  // Slot chưa đăng nhập thì không nhận dự án, cũng không chiếm giữ chỗ.
+  assert.equal(flowSlots.requestReadySlot('proj-X'), null, 'slot chưa đăng nhập thì không nhận');
+  assert.equal(flowSlots.ownerOf(0), null, 'không giữ chỗ slot chưa đăng nhập');
+  for (const id of ['proj-A', 'proj-B', 'proj-C']) {
+    const idx = ['proj-A', 'proj-B', 'proj-C'].indexOf(id);
+    flowSlots.markNeedsLogin(idx, false);
+    const s = flowSlots.requestReadySlot(id);
+    assert.ok(s, 'có trình duyệt cho ' + id);
+    assert.equal(s.id, idx, 'mỗi dự án 1 trình duyệt riêng');
+    for (let i = 0; i < 4; i++) {
+      assert.equal(flowSlots.hasCapacity(s.id), true, `${id} còn suất tab ${i + 1}/4`);
+      flowSlots.reserveTask(s.id);
+    }
+    assert.equal(flowSlots.hasCapacity(s.id), false, `${id} đã đủ 4 tab song song`);
+    flowSlots.releaseTask(s.id);
+    assert.equal(flowSlots.hasCapacity(s.id), true, 'xong 1 tab thì còn suất lại');
+  }
+  assert.equal(flowSlots.MAX_TABS_PER_BROWSER, 4);
+  // Đủ 12 tab trên 3 trình duyệt, dự án thứ 4 vẫn chờ vì hết trình duyệt trống.
+  for (const s of slots) { s.jobs = 4; }
+  assert.equal(flowSlots.requestReadySlot('proj-D'), null, 'hết trình duyệt trống thì dự án mới chờ');
+});
+
+test('slot chưa đăng nhập không chiếm giữ dự án mới; dự án đang chờ chỉ nhận slot sau khi đã đăng nhập', () => {
+  resetSlots();
+  flowSlots.setBusyCheck(() => false);
+  flowSlots.markNeedsLogin(0, false);
+  flowSlots.requestReadySlot('proj-A');
+  flowSlots.markNeedsLogin(0, true);
+  flowSlots.markNeedsLogin(1, false);
+  const b = flowSlots.requestReadySlot('proj-B');
+  assert.equal(b.id, 1, 'dự án mới dùng trình duyệt đã đăng nhập khác, không kẹt vào slot chưa đăng nhập');
+  assert.equal(flowSlots.slotOfProject('proj-A').id, 0, 'dự án A giữ đúng trình duyệt cũ');
+  assert.equal(flowSlots.ownerOf(0), 'proj-A');
+  assert.equal(flowSlots.needsLogin(0), true, 'trình duyệt cũ vẫn chờ đăng nhập lại');
 });
 
 test('phân công dự án ↔ trình duyệt được lưu xuống đĩa, khởi động lại vẫn đúng và bỏ dự án không còn tồn tại', async () => {

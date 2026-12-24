@@ -83,8 +83,11 @@ test('Flow: trình duyệt chưa đăng nhập thật thì không chạy, logout
   const execute = slice('async function execute(', '// ---------- tự nâng ảnh xem trước lên bản 2K nét');
   assert.match(execute, /if \(\/Chưa đăng nhập Google\/i\.test\(String\(e\?\.message \|\| ''\)\)\) flowSlots\.markNeedsLogin\(slot, true\)/, 'lượt chạy gặp lỗi chưa đăng nhập thì khóa trình duyệt tới khi đăng nhập lại');
   const pump = slice('function pump() {', 'async function execute(');
-  assert.match(pump, /flowSlots\.requestSlot\(job\.projectId\)/, 'chỉ lấy trình duyệt đã gán/đang trống');
+  assert.match(pump, /flowSlots\.requestReadySlot\(job\.projectId\)/, 'chỉ lấy trình duyệt đã gán/đang trống và đã đăng nhập');
   assert.match(pump, /slot \|\| slot\.reserved \|\| slot\.purging \|\| flowSlots\.needsLogin\(slot\.id\)/, 'chưa đăng nhập thì không bắt đầu lượt chạy');
+  assert.match(pump, /flowSlots\.hasCapacity\(slot\.id\)/, 'giới hạn số tab Flow song song theo từng trình duyệt');
+  assert.match(pump, /flowSlots\.reserveTask\(slot\.id\)/, 'chiếm 1 suất tab khi bắt đầu lượt chạy');
+  assert.match(pump, /flowSlots\.releaseTask\(slot\.id\)/, 'nhả suất tab khi lượt chạy xong');
   assert.match(src, /flowSlots\.attachState\(path\.join\(cfg\.dataDir, 'flow-slots\.json'\)\)/, 'khôi phục phân công dự án ↔ trình duyệt khi khởi động');
   assert.match(src, /flowSlots\.reconcile\(\(id\) => !!store\.load\(id\)\)/, 'dự án đã bị xóa thì trả trình duyệt về trống');
 });
@@ -411,6 +414,34 @@ test('chỉ dự án đã gửi Telegram mới bị xóa, dự án chưa gửi l
   assert.match(sweep, /p\.telegramSentDay <= today/, 'dọn nốt dự án gửi hôm nay nếu lần xóa ngay bị kẹt file');
 });
 
+test('gửi hết ảnh Telegram xong: dọn sạch nhật ký/hồ sơ đúng trình duyệt Flow của dự án và bắt đăng nhập Gmail lại', () => {
+  const wipe = slice('async function wipeFlowBrowserAfterTelegram(', '// Chạy một lượt gửi trong hàng đợi toàn cục');
+  assert.match(wipe, /flow\.closeProjectTabs\(projectId\)/, 'đóng hết tab Flow của dự án trước khi dọn');
+  assert.match(wipe, /flowSlots\.releaseProject\(projectId, \{ wipe: true \}\)/, 'chỉ dọn hồ sơ (cookie/cache/lịch sử) + bắt đăng nhập lại sau khi gửi Telegram xong');
+  assert.match(wipe, /await purging/, 'đợi dọn xong hồ sơ');
+  const run = slice('async function runTelegramJob(', '// ---------- Đã gửi Telegram xong');
+  assert.match(run, /await markTelegramSent\(projectId\)[\s\S]*?await wipeFlowBrowserAfterTelegram\(projectId\)/, 'chỉ dọn trình duyệt sau khi gửi hết ảnh Telegram');
+  const cancel = slice('function cancelProjectWork(', '// Xóa 1 cảnh');
+  assert.ok(!/wipe/.test(cancel), 'xóa dự án thông thường không dọn hồ sơ Gmail');
+  const clearQ = slice("app.post('/api/flow/clear-queue'", "app.delete('/api/projects/:id/runs/:rid'");
+  assert.ok(!/releaseProject/.test(clearQ), 'hủy hàng đợi không nhả trình duyệt đã gán của dự án');
+});
+
+test('trạng thái 4 nhãn đơn giản cho từng trình duyệt Flow', () => {
+  const ui = slice('function slotUiState(', "app.get('/api/flow/status'");
+  assert.match(ui, /if \(s\.reserved \|\| s\.purging\) return 'preparing'/, 'đang chuẩn bị hồ sơ');
+  assert.match(ui, /if \(flowSlots\.needsLogin\(s\.id\)\) return 'login'/, 'chưa đăng nhập');
+  assert.match(ui, /if \(s\.activeTasks > 0 \|\| s\.jobs > 0\) return 'running'/, 'đang chạy dự án');
+  assert.match(ui, /return 'ready'/, 'đang rảnh đã đăng nhập');
+  const app = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
+  assert.match(app, /'Đang chuẩn bị hồ sơ…'/, 'nhãn đang chuẩn bị hồ sơ');
+  assert.match(app, /'Chưa đăng nhập'/, 'nhãn chưa đăng nhập');
+  assert.match(app, /`Đang chạy \$\{s\.projectName \|\| 'dự án'\}`/, 'nhãn đang chạy dự án, không hiện số tab');
+  assert.match(app, /'Đang rảnh · Đã đăng nhập Gmail'/, 'nhãn đang rảnh đã đăng nhập');
+  assert.match(app, /Đăng nhập Gmail<\/button>/, 'nút Đăng nhập Gmail');
+  assert.ok(!/Sẵn sàng/.test(app), 'bỏ nhãn dự phòng Sẵn sàng');
+});
+
 test('đã gửi Telegram xong thì xóa dự án + thư mục output ngay, không đợi sang ngày mới', () => {
   const del = slice('async function deleteSentProject(p)', 'async function deleteSentProjectNow');
   assert.match(del, /flow\.closeProjectTabs\(p\.id\), firefly\.closeProjectTabs\(p\.id\)/, 'đóng tab trước khi xóa thư mục');
@@ -457,11 +488,15 @@ test('bấm Làm lại xoá logo nhiều lần liên tiếp chỉ chạy một l
   assert.match(resume, /if \(allowed\.changed\) cfg\.resetFireflyDailyFree\(\)/, 'chỉ reset bộ đếm lượt khi thật sự mở lại cảnh');
 });
 
-test('hạn mức lượt Flow chạy cùng lúc là toàn cục: tăng hạn mức thì hàng đợi chạy ngay', () => {
+test('mỗi trình duyệt Flow chạy tối đa 4 tab song song (3 trình duyệt = 12 tab), không giới hạn tổng toàn app', () => {
   const pump = slice('function pump() {', 'async function execute(');
-  assert.match(pump, /while \(active < max && queue\.length\)/, 'chỉ chạy tối đa hạn mức lượt, còn lại xếp hàng');
+  assert.ok(!/while \(active < max && queue\.length\)/.test(pump), 'bỏ giới hạn tổng maxParallelRuns toàn app');
+  assert.match(pump, /flowSlots\.hasCapacity\(slot\.id\)/, 'giới hạn theo từng trình duyệt');
+  assert.match(pump, /flowSlots\.reserveTask\(slot\.id\)/, 'giữ suất tab khi chạy');
+  assert.match(pump, /flowSlots\.releaseTask\(slot\.id\)/, 'nhả suất tab khi xong');
   const cfgPost = slice("app.post('/api/config'", "app.get('/api/templates'");
   assert.match(cfgPost, /if \(patch\.maxParallelRuns !== undefined\) pump\(\);/, 'đổi hạn mức xong phải đánh thức hàng đợi ngay');
+  assert.match(cfgPost, /patch\.maxParallelRuns = Math\.min\(4,/, 'hạn mức mỗi trình duyệt tối đa 4 tab');
 });
 
 test('tạo cảnh Bước 3 bắt buộc có ảnh thật trong dự án (không tạo cảnh trỏ file rỗng)', () => {

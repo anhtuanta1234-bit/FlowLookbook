@@ -10,7 +10,7 @@ const zlib = require('zlib');
 const { promisify } = require('util');
 const cfg = require('./config');
 const store = require('./store');
-const chrome = require('./chrome-local');
+const chromeLocal = require('./chrome-local');
 const { sceneFileBase } = require('./logo-order');
 
 const inflateAsync = promisify(zlib.inflate);
@@ -535,19 +535,24 @@ function discardScene(projectId, sceneId) {
   removePreviewFiles(projectId, sceneId);
 }
 
-function cancelProject(projectId) {
+async function cancelProject(projectId) {
   for (const key of [...preparedImages.keys()]) {
     if (key.startsWith(projectId + ':')) preparedImages.delete(key);
   }
+  await closeWindow(projectId).catch(() => {});
 }
 
-// ---------- cửa sổ Chrome riêng của Local (không đăng nhập, chỉ xem trang local) ----------
-let localCurrentProject = '';
+// ---------- cửa sổ Chrome riêng của từng dự án Local (không đăng nhập, chỉ xem trang local) ----------
+let localLastProject = '';
+const frameCaches = new Map(); // projectId -> { at, data }
 
 async function openWindow(projectId) {
   if (!projectId) return { ok: false, error: 'Thiếu dự án.' };
-  localCurrentProject = String(projectId);
-  const url = `http://127.0.0.1:${PORT}/local-logo.html?projectId=${encodeURIComponent(projectId)}`;
+  const id = String(projectId);
+  localLastProject = id;
+  const chrome = chromeLocal.forProject(id);
+  if (!chrome) return { ok: false, error: 'Thiếu dự án.' };
+  const url = `http://127.0.0.1:${PORT}/local-logo.html?projectId=${encodeURIComponent(id)}`;
   await chrome.ensureBrowser({ visible: true });
   const ctx = await chrome.getContext();
   let page = ctx.pages().find((pg) => /\/local-logo\.html/i.test(pg.url() || '')) || ctx.pages()[0];
@@ -565,20 +570,32 @@ async function openWindow(projectId) {
 
 async function revealWindow(projectId) {
   if (projectId) return openWindow(projectId);
-  if (localCurrentProject) return openWindow(localCurrentProject);
+  if (localLastProject) return openWindow(localLastProject);
   return openWindow('');
 }
 
-// Khung chiếu trực tiếp: chụp trang local đang mở trong cửa sổ Chrome Local (cache ngắn).
-let frameCache = { at: 0, data: '' };
-let shotPromise = null;
-async function previewFrame() {
+// Đóng cửa sổ Chrome Local của đúng dự án (dự án xong/bị xóa) để nhả RAM/CPU.
+async function closeWindow(projectId) {
+  const id = String(projectId || '');
+  if (!id) return;
+  frameCaches.delete(id);
+  if (localLastProject === id) localLastProject = '';
+  await chromeLocal.closeProject(id).catch(() => {});
+}
+
+// Khung chiếu trực tiếp: chụp trang local đang mở trong cửa sổ Chrome RIÊNG của dự án (cache ngắn).
+const shotPromises = new Map(); // projectId -> Promise (mỗi dự án một lượt chụp riêng)
+async function previewFrame(projectId) {
+  const id = String(projectId || localLastProject || '');
+  if (!id) return { ok: false };
   const now = Date.now();
-  if (frameCache.data && now - frameCache.at < 350) return { ok: true, data: frameCache.data };
-  if (shotPromise) return shotPromise;
-  shotPromise = (async () => {
+  const cached = frameCaches.get(id);
+  if (cached?.data && now - cached.at < 350) return { ok: true, data: cached.data };
+  if (shotPromises.has(id)) return shotPromises.get(id);
+  const shotPromise = (async () => {
     try {
-      if (!(await chrome.isRunning())) return { ok: false };
+      const chrome = chromeLocal.get(id);
+      if (!chrome || !(await chrome.isRunning())) return { ok: false };
       const ctx = await chrome.getContext();
       const page = ctx.pages().find((pg) => !pg.isClosed() && /\/local-logo\.html/i.test(pg.url() || ''));
       if (!page) return { ok: false };
@@ -588,20 +605,24 @@ async function previewFrame() {
       ]);
       if (!buf?.length) return { ok: false };
       const data = `data:image/jpeg;base64,${buf.toString('base64')}`;
-      frameCache = { at: Date.now(), data };
+      frameCaches.set(id, { at: Date.now(), data });
       return { ok: true, data };
     } catch (_) {
       return { ok: false };
-    } finally { shotPromise = null; }
+    } finally {
+      shotPromises.delete(id);
+    }
   })();
+  shotPromises.set(id, shotPromise);
   return shotPromise;
 }
 
 async function closeAll() {
-  frameCache = { at: 0, data: '' };
-  localCurrentProject = '';
+  frameCaches.clear();
+  shotPromises.clear();
+  localLastProject = '';
   preparedImages.clear();
-  await chrome.close().catch(() => {});
+  await chromeLocal.closeAll().catch(() => {});
 }
 
 module.exports = {
@@ -626,6 +647,7 @@ module.exports = {
   cancelProject,
   openWindow,
   revealWindow,
+  closeWindow,
   previewFrame,
   closeAll,
   _test: { decodePngBuffer, encodePng, computePlan, ellipseAlpha, buildTensors, compositeInpaint, FEATHER, PATCH },

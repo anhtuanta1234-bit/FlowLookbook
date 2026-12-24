@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## v1.12.6 - 2026-12-24
+- Mỗi trình duyệt Flow chạy tối đa 4 tab song song (3 trình duyệt = 12 tab Flow cùng lúc), mỗi trình duyệt dùng 1 Gmail riêng; nâng giới hạn tải 2K song song và số tab Chrome cho phù hợp.
+- Giao diện 3 trình duyệt Flow hiện đúng 4 trạng thái đơn giản: “Chưa đăng nhập” kèm nút “Đăng nhập Gmail”, “Đang rảnh · Đã đăng nhập Gmail”, “Đang chạy …”, “Đang chuẩn bị hồ sơ…”.
+- Gửi hết ảnh sang Telegram xong mới dọn sạch nhật ký/hồ sơ trình duyệt Flow của dự án, đưa trình duyệt về “Chưa đăng nhập” và chỉ chạy tiếp dự án đang chờ sau khi đăng nhập Gmail lại; xóa dự án thông thường vẫn giữ phiên Gmail.
+- Xóa logo Local: mỗi dự án mở một cửa sổ Chrome riêng (hồ sơ + cổng riêng), xem đúng tiến trình từng dự án và tự đóng đúng cửa sổ khi dự án xong hoặc bị xóa.
+
 ## v1.12.5 - 2026-12-24
 - Mỗi dự án gắn cố định 1 trình duyệt Flow (tối đa 3), lưu phân công xuống đĩa để khởi động lại vẫn đúng; dự án mới chỉ nhận trình duyệt đang trống, hết chỗ thì xếp hàng chờ, không chiếm trình duyệt của dự án khác.
 - Khi dự án bị xóa: trả trình duyệt về trống, xóa sạch hồ sơ cũ và bắt buộc đăng nhập Gmail lại; trình duyệt chưa đăng nhập thật (hoặc phiên hết hạn/logout) thì không bắt đầu lượt chạy và giao diện hiện “Chưa đăng nhập” + nút “Đăng nhập”.

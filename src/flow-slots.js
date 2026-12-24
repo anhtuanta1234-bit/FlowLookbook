@@ -2,7 +2,8 @@
 // - Mỗi dự án được gán cố định 1 trình duyệt riêng để chạy song song, không dùng chung tab/phiên Flow.
 // - Phân công dự án ↔ trình duyệt được lưu xuống đĩa: khởi động lại app vẫn chạy đúng trình duyệt cũ.
 // - Trình duyệt trống chờ dự án mới; không chiếm trình duyệt của dự án khác (hết chỗ thì dự án xếp hàng chờ).
-// - Khi dự án bị xóa/giải phóng trình duyệt: đóng hẳn, xóa sạch hồ sơ cũ và bắt buộc đăng nhập Gmail lại.
+// - Khi dự án bị xóa/giải phóng bình thường: chỉ trả trình duyệt về trống, GIỮ phiên Gmail.
+// - Chỉ khi gửi hết ảnh sang Telegram xong mới dọn sạch hồ sơ (wipe: true) và bắt buộc đăng nhập Gmail lại.
 // - Trình duyệt phụ chỉ mở khi thật sự có dự án dùng, rảnh lâu sẽ tự đóng để tiết kiệm RAM/CPU.
 const fs = require('fs');
 const path = require('path');
@@ -10,6 +11,7 @@ const cfg = require('./config');
 const chrome = require('./chrome');
 
 const MAX_SLOTS = 3;
+const MAX_TABS_PER_BROWSER = 4; // mỗi trình duyệt Flow chạy tối đa 4 tab song song (3 trình duyệt = 12 tab)
 const IDLE_CLOSE_MS = 2 * 60 * 1000; // trình duyệt phụ rảnh quá 2 phút thì đóng để nhả RAM
 const HOLD_MS = 10 * 60 * 1000; // đang mở cửa sổ cho người dùng đăng nhập/xem thì không tự đóng
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -17,6 +19,14 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function enabledCount() {
   const n = Number(cfg.get().flowBrowserSlots);
   return Math.min(MAX_SLOTS, Math.max(1, Number.isFinite(n) ? Math.round(n) : MAX_SLOTS));
+}
+
+// Số tab Flow được chạy song song trên MỖI trình duyệt (tối đa 4).
+// Cấu hình cũ maxParallelRuns được dùng làm giới hạn thấp hơn nếu người dùng chủ động đặt;
+// mặc định 4 → 3 trình duyệt chạy tối đa 12 tab Flow cùng lúc.
+function maxTabsPerSlot() {
+  const n = Number(cfg.get().maxParallelRuns);
+  return Math.min(MAX_TABS_PER_BROWSER, Math.max(1, Number.isFinite(n) ? Math.round(n) : MAX_TABS_PER_BROWSER));
 }
 
 // Tên thư mục hồ sơ riêng cho từng slot. Không được chứa tên hồ sơ slot 1 làm chuỗi con:
@@ -59,6 +69,7 @@ const slots = Array.from({ length: MAX_SLOTS }, (_, id) => ({
   needsLogin: true, // hồ sơ mới/dọn xong → phải đăng nhập Gmail trước khi chạy
   initialized: false,
   activeTasks: 0, // số thao tác Flow đang chạy trên trình duyệt này
+  jobs: 0, // số lượt Flow đang giữ suất chạy (giới hạn tối đa 4 tab/trình duyệt)
   everUsed: false,
   lastUsedAt: 0,
   holdUntil: 0,
@@ -115,19 +126,18 @@ function attachState(file) {
   return slotsForStatus();
 }
 
-// Bỏ chủ sở hữu của dự án không còn tồn tại (vd. dự án tự xóa lúc app tắt) + dọn hồ sơ còn sót cần đăng nhập lại.
+// Bỏ chủ sở hữu của dự án không còn tồn tại (vd. dự án tự xóa lúc app tắt).
+// Giữ nguyên phiên Gmail (chỉ xóa dự án thông thường, chưa gửi Telegram xong thì không dọn hồ sơ).
+// Hồ sơ còn sót của slot đang chờ đăng nhập lại (app tắt giữa chừng lúc dọn sau Telegram) thì dọn nốt.
 function reconcile(validOwner) {
   let changed = false;
   for (const s of slots) {
     if (s.ownerProjectId && typeof validOwner === 'function' && !validOwner(s.ownerProjectId)) {
       s.ownerProjectId = null;
-      s.needsLogin = true;
-      s.everUsed = false;
-      s.initialized = true;
       changed = true;
-      if (!s.purging) s.purging = purgeSlot(s).finally(() => { s.purging = null; notifyChanged(); });
-    } else if (!s.ownerProjectId && s.initialized && s.needsLogin && fs.existsSync(profileDirResolver(s.id))) {
-      // Hồ sơ cũ chưa kịp xóa (app tắt giữa chừng): dọn nốt để dự án mới bắt buộc đăng nhập lại.
+    }
+    if (!s.ownerProjectId && s.initialized && s.needsLogin && fs.existsSync(profileDirResolver(s.id))) {
+      // Hồ sơ còn sót của slot đang chờ đăng nhập lại (vd. app tắt giữa chừng lúc dọn sau Telegram): dọn nốt.
       if (!s.purging) s.purging = purgeSlot(s).finally(() => { s.purging = null; notifyChanged(); });
     }
   }
@@ -178,7 +188,7 @@ function slotIdOfProject(projectId) {
 // Luôn hiện đủ các trình duyệt Flow đang bật (mặc định 3) để người dùng thấy và đăng nhập trước khi chạy.
 function slotsForStatus() {
   const n = enabledCount();
-  return slots.filter((s, i) => i < n || s.ownerProjectId || s.reserved || s.purging || s.activeTasks > 0);
+  return slots.filter((s, i) => i < n || s.ownerProjectId || s.reserved || s.purging || s.activeTasks > 0 || s.jobs > 0);
 }
 
 function markVisible(id, ms = HOLD_MS) {
@@ -208,7 +218,32 @@ function endTask(id) {
 function isSlotBusy(id) {
   const s = slots[id];
   if (!s) return false;
-  return s.activeTasks > 0 || !!s.reserved || !!s.purging;
+  return s.activeTasks > 0 || s.jobs > 0 || !!s.reserved || !!s.purging;
+}
+
+// Còn suất chạy tab Flow trên trình duyệt này không (tối đa 4 tab/trình duyệt).
+function hasCapacity(id) {
+  const s = slots[id];
+  if (!s) return false;
+  return s.jobs < maxTabsPerSlot();
+}
+
+function reserveTask(id) {
+  const s = slots[id];
+  if (!s) return 0;
+  initSlot(s);
+  s.jobs++;
+  s.everUsed = true;
+  s.lastUsedAt = Date.now();
+  return s.jobs;
+}
+
+function releaseTask(id) {
+  const s = slots[id];
+  if (!s) return;
+  s.jobs = Math.max(0, s.jobs - 1);
+  s.lastUsedAt = Date.now();
+  notifyChanged();
 }
 
 function markNeedsLogin(id, v = true) {
@@ -271,27 +306,54 @@ function requestSlot(projectId) {
   const n = enabledCount();
   for (let i = 0; i < n; i++) {
     const s = slots[i];
-    if (s.ownerProjectId || s.reserved || s.purging || s.activeTasks > 0) continue;
+    if (s.ownerProjectId || s.reserved || s.purging || s.activeTasks > 0 || s.jobs > 0) continue;
     return claim(s, projectId);
   }
   return null;
 }
 
-// Dự án bị xóa / hủy khỏi hàng đợi: trả trình duyệt của dự án đó về trạng thái trống và dọn sạch hồ sơ.
-// Dự án mới dùng lại trình duyệt này sẽ bắt buộc phải đăng nhập Gmail lại.
-function releaseProject(projectId) {
-  if (!projectId) return;
+// Chỉ nhận trình duyệt đã sẵn sàng chạy (không đang dọn hồ sơ và đã đăng nhập Gmail).
+// Dự án đã có trình duyệt riêng thì trả về đúng trình duyệt đó (dù chưa đăng nhập) để nơi gọi tự chờ.
+function requestReadySlot(projectId) {
+  if (!projectId) return null;
+  const existing = slotOfProject(projectId);
+  if (existing) return existing;
+  const n = enabledCount();
+  for (let i = 0; i < n; i++) {
+    const s = slots[i];
+    if (s.ownerProjectId || s.reserved || s.purging || s.activeTasks > 0 || s.jobs > 0) continue;
+    initSlot(s);
+    if (s.needsLogin) continue; // chưa đăng nhập: không chiếm slot, chờ người dùng đăng nhập
+    return claim(s, projectId);
+  }
+  return null;
+}
+
+// Dự án bị xóa / hủy khỏi hàng đợi: trả trình duyệt của dự án đó về trạng thái trống.
+// Mặc định GIỮ phiên Gmail (chỉ xóa dự án thông thường). Chỉ khi opts.wipe = true
+// (gửi hết ảnh Telegram xong) mới dọn sạch hồ sơ và bắt buộc đăng nhập Gmail lại.
+function releaseProject(projectId, opts = {}) {
+  if (!projectId) return null;
   const s = slotOfProject(projectId);
-  if (!s) return;
+  if (!s) return null;
   initSlot(s);
+  const wipe = !!(opts && opts.wipe);
+  if (!wipe) {
+    s.ownerProjectId = null;
+    s.reserved = null;
+    saveState();
+    notifyChanged();
+    return s.purging || null;
+  }
   if (s.purging) {
     // Đang dọn hồ sơ của lần giải phóng trước: vẫn bỏ chủ để dự án mới không bị kẹt, dọn lại cho sạch.
     s.ownerProjectId = null;
     s.needsLogin = true;
     s.everUsed = false;
+    s.reserved = null;
     saveState();
     notifyChanged();
-    return;
+    return s.purging;
   }
   s.ownerProjectId = null;
   s.reserved = null;
@@ -300,6 +362,7 @@ function releaseProject(projectId) {
   saveState();
   s.purging = purgeSlot(s).finally(() => { s.purging = null; notifyChanged(); });
   notifyChanged();
+  return s.purging;
 }
 
 // Dùng cho việc nền (tải 2K…): đợi đến khi dự án có trình duyệt sẵn sàng (đã dọn xong + đã đăng nhập).
@@ -335,6 +398,7 @@ async function resetForBrowserChange() {
     s.reserved = null;
     s.purging = null;
     s.activeTasks = 0;
+    s.jobs = 0;
     s.everUsed = false;
     s.lastUsedAt = 0;
     s.holdUntil = 0;
@@ -349,7 +413,7 @@ async function closeIdleExtras() {
   for (let i = 1; i < MAX_SLOTS; i++) {
     const s = slots[i];
     if (!s.initialized || !s.everUsed) continue;
-    if (s.activeTasks > 0 || s.reserved || s.purging) continue;
+    if (s.activeTasks > 0 || s.jobs > 0 || s.reserved || s.purging) continue;
     if (s.ownerProjectId) { try { if (isOwnerBusy(s.ownerProjectId)) continue; } catch (_) {} }
     if (Date.now() < s.holdUntil) continue;
     if (Date.now() - (s.lastUsedAt || 0) < IDLE_CLOSE_MS) continue;
@@ -366,7 +430,9 @@ idleTimer.unref?.();
 
 module.exports = {
   MAX_SLOTS,
+  MAX_TABS_PER_BROWSER,
   enabledCount,
+  maxTabsPerSlot,
   chromeFor,
   profileNameFor,
   profileDir,
@@ -378,9 +444,13 @@ module.exports = {
   slotIdOfProject,
   ownerOf,
   requestSlot,
+  requestReadySlot,
   ensureSlot,
   beginTask,
   endTask,
+  hasCapacity,
+  reserveTask,
+  releaseTask,
   isSlotBusy,
   markVisible,
   endHold,

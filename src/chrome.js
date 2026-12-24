@@ -570,19 +570,7 @@ const fireflyChrome = createChrome({
   muteTranslate: true, // Firefly là trang tiếng Anh: chặn hẳn Google Dịch
 });
 
-// Chrome riêng của Xóa logo Local: profile/cổng riêng, mở cửa sổ bình thường để xem trang local.
-const localChrome = createChrome({
-  getPort: () => {
-    const c = cfg.get();
-    const flow = Number(c.cdpPort) || 9333;
-    let p = 9336;
-    if (p === flow || p === (Number(c.fireflyCdpPort) || flow + 1)) p = flow + 3;
-    return p;
-  },
-  profileName: 'chrome-local-profile',
-  startUrl: 'about:blank',
-  muteTranslate: true,
-});
+// (Xóa logo Local không dùng chung một Chrome nữa: mỗi dự án có Chrome riêng do chrome-local.js quản lý.)
 
 module.exports = {
   ...flowChrome,
@@ -590,6 +578,5 @@ module.exports = {
   listBrowsers, findBrowserExe, browserLabel, FLOW_BROWSERS, FLOW_BROWSER_PORTS, flowProfileName, downloadStagingDir, cleanStagingDir, sweepStagingDir, setDownloadPrefs,
   flow: flowChrome,
   firefly: fireflyChrome,
-  local: localChrome,
-  closeAll: async () => { await Promise.allSettled([flowChrome.close(), fireflyChrome.close(), localChrome.close()]); },
+  closeAll: async () => { await Promise.allSettled([flowChrome.close(), fireflyChrome.close()]); },
 };

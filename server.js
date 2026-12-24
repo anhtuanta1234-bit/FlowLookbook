@@ -566,7 +566,7 @@ app.post('/api/config', (req, res) => {
     };
   }
   if (Number.isInteger(req.body.maxChromeTabs)) patch.maxChromeTabs = Math.min(32, Math.max(4, req.body.maxChromeTabs));
-  if (Number.isInteger(req.body.maxParallelRuns)) patch.maxParallelRuns = Math.min(8, Math.max(1, req.body.maxParallelRuns));
+  if (Number.isInteger(req.body.maxParallelRuns)) patch.maxParallelRuns = Math.min(4, Math.max(1, req.body.maxParallelRuns));
   if (Number.isInteger(req.body.concurrent2k)) patch.concurrent2k = Math.min(16, Math.max(1, req.body.concurrent2k));
   const logoJustEnabled = patch.removeLogoEnabled === true && !cfg.get().removeLogoEnabled;
   const engineChanged = patch.logoEngine !== undefined && patch.logoEngine !== cfg.get().logoEngine && patch.removeLogoEnabled !== true && cfg.get().removeLogoEnabled;
@@ -597,8 +597,7 @@ const loginPending = new Set(); // các slot đang chờ người dùng đăng n
 function slotUiState(s, st) {
   if (s.reserved || s.purging) return 'preparing';
   if (flowSlots.needsLogin(s.id)) return 'login';
-  if (s.activeTasks > 0) return 'running';
-  if (s.ownerProjectId) return st && st.loggedIn ? 'ready' : 'idle';
+  if (s.activeTasks > 0 || s.jobs > 0) return 'running';
   return 'ready';
 }
 app.get('/api/flow/status', async (req, res) => {
@@ -673,7 +672,6 @@ app.post('/api/flow/probe-models', async (req, res) => {
 app.post('/api/flow/clear-queue', async (req, res) => {
   try {
     const n = queue.length;
-    const queuedProjects = new Set(queue.map((j) => j.projectId));
     queue.length = 0;
     await writeLock.run(() => {
       for (const p of store.list()) {
@@ -683,8 +681,6 @@ app.post('/api/flow/clear-queue', async (req, res) => {
         if (ch) pushProject(full);
       }
     });
-    // Dự án chỉ còn chờ trong hàng đợi thì trả lại trình duyệt đã giữ chỗ (dọn hồ sơ) để không kẹt slot.
-    for (const id of queuedProjects) if (!busyProjects.has(id)) flowSlots.releaseProject(id);
     res.json({ cleared: n });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });
@@ -790,7 +786,7 @@ app.get('/api/local-logo/prepared', (req, res) => {
 });
 app.get('/api/local-logo/preview', async (req, res) => {
   try {
-    const out = await localLogo.previewFrame();
+    const out = await localLogo.previewFrame(String(req.query.projectId || ''));
     res.json(out?.ok ? out : { ok: false });
   } catch (_) { res.json({ ok: false }); }
 });
@@ -1800,36 +1796,31 @@ const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
 async function slotForProjectTask(projectId, isCanceled) {
   for (;;) {
     if (isCanceled && isCanceled()) { const e = new Error('Đã hủy'); e.code = 'CANCELED'; throw e; }
-    const s = flowSlots.requestSlot(projectId);
+    const s = flowSlots.requestReadySlot(projectId);
     if (s && !s.reserved && !s.purging && !flowSlots.needsLogin(s.id)) return s.id;
     await sleepMs(500);
   }
 }
+// Mỗi trình duyệt Flow chạy tối đa 4 tab song song (3 trình duyệt = tối đa 12 tab Flow).
+// Dự án có trình duyệt riêng; chỉ bắt đầu khi trình duyệt đã dọn xong hồ sơ, đã đăng nhập và còn suất tab.
 function pump() {
   if (paused) return;
-  const max = cfg.get().maxParallelRuns;
-  while (active < max && queue.length) {
-    let started = false;
-    for (let i = 0; i < queue.length; i++) {
-      if (active >= max) break;
-      const job = queue[i];
-      // Mỗi dự án chạy trên trình duyệt riêng; trình duyệt phải dọn xong hồ sơ cũ và đã đăng nhập mới chạy tiếp.
-      const slot = flowSlots.requestSlot(job.projectId);
-      if (!slot || slot.reserved || slot.purging || flowSlots.needsLogin(slot.id)) continue;
-      queue.splice(i, 1);
-      i--;
-      job.slot = slot.id;
-      active++;
-      started = true;
-      busyProjects.set(job.projectId, (busyProjects.get(job.projectId) || 0) + 1);
-      execute(job).catch(() => {}).finally(() => {
-        active--;
-        const left = (busyProjects.get(job.projectId) || 1) - 1;
-        if (left <= 0) busyProjects.delete(job.projectId); else busyProjects.set(job.projectId, left);
-        pump();
-      });
-    }
-    if (!started) break;
+  for (let i = 0; i < queue.length;) {
+    const job = queue[i];
+    const slot = flowSlots.requestReadySlot(job.projectId);
+    if (!slot || slot.reserved || slot.purging || flowSlots.needsLogin(slot.id) || !flowSlots.hasCapacity(slot.id)) { i++; continue; }
+    queue.splice(i, 1);
+    job.slot = slot.id;
+    flowSlots.reserveTask(slot.id);
+    active++;
+    busyProjects.set(job.projectId, (busyProjects.get(job.projectId) || 0) + 1);
+    execute(job).catch(() => {}).finally(() => {
+      active--;
+      flowSlots.releaseTask(slot.id);
+      const left = (busyProjects.get(job.projectId) || 1) - 1;
+      if (left <= 0) busyProjects.delete(job.projectId); else busyProjects.set(job.projectId, left);
+      pump();
+    });
   }
 }
 
@@ -2323,6 +2314,18 @@ function maybeAutoSendTelegram(projectId) {
     return files.length;
   }));
 }
+// Gửi hết ảnh sang Telegram xong: đóng nốt tab Flow còn sót của dự án, dọn sạch nhật kí/hồ sơ
+// trình duyệt Flow đã dùng rồi bắt đăng nhập Gmail lại. Dự án đang chờ chỉ chạy tiếp sau khi
+// người dùng đăng nhập lại trên đúng trình duyệt đó (không tự đăng nhập, không chạy khi chưa đăng nhập).
+async function wipeFlowBrowserAfterTelegram(projectId) {
+  const s = flowSlots.slotOfProject(projectId);
+  if (!s) return;
+  await flow.closeProjectTabs(projectId).catch(() => {});
+  const purging = flowSlots.releaseProject(projectId, { wipe: true });
+  if (purging) await purging.catch(() => {});
+  appendLog(`telegram: đã gửi hết ảnh dự án "${projectId}" — đã xóa nhật kí trình duyệt Flow ${s.id + 1}, chờ đăng nhập Gmail lại.`);
+}
+
 // Chạy một lượt gửi trong hàng đợi toàn cục; ghi mốc đã gửi trong ngày khi thành công hết.
 // Gửi xong TOÀN BỘ ảnh (Telegram đã nhận đủ) là xóa luôn dự án + thư mục output trong ngày.
 async function runTelegramJob(projectId, label, job) {
@@ -2335,6 +2338,8 @@ async function runTelegramJob(projectId, label, job) {
       if (fresh) store.markSentProjectName(fresh.name);
       const today = await markTelegramSent(projectId);
       appendLog(`telegram: đã gửi xong ${label} của dự án (mốc ${today}).`);
+      // Gửi xong hết ảnh rồi mới dọn sạch nhật kí trình duyệt Flow của dự án và bắt đăng nhập lại.
+      await wipeFlowBrowserAfterTelegram(projectId);
     }
   } catch (e) {
     await recordTelegramError(projectId, e).catch(() => {});

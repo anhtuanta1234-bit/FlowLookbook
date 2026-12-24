@@ -30,8 +30,8 @@ const defaults = {
   fireflyCdpPort: 9334,
   chromePath: '',
   outputRoot, // thư mục gốc để lưu ảnh 2K theo từng dự án
-  maxParallelRuns: 4, // số lượt Flow chạy cùng lúc trong 1 tab
-  concurrent2k: 3, // số ảnh 2K tải cùng lúc (2–3 tab nền là an toàn; cao quá dễ bị Flow cảnh báo/treo)
+  maxParallelRuns: 4, // số tab Flow chạy song song trên MỖI trình duyệt (3 trình duyệt × 4 = 12 tab)
+  concurrent2k: 8, // số ảnh 2K tải cùng lúc (đủ cho 3 trình duyệt × 4 tab Flow đang chạy song song)
   humanDelayMs: [250, 800], // trễ ngẫu nhiên giữa các thao tác, giống người thật
   imagesPerRun: 4,
   // Trình duyệt mở Flow để tool điều khiển: 'chrome' | 'brave' | 'coccoc' (mặc định Chrome).
@@ -47,7 +47,7 @@ const defaults = {
   hqIntermediate: true, // ảnh đã chọn ở bước 1, 2: tự lấy bản 2K nét trước khi dùng cho bước sau
   aspect: '9:16',
   fastMode: false, // chế độ nhanh: giảm delay giữa thao tác (tăng nguy cơ Flow cảnh báo spam)
-  maxChromeTabs: 12, // giới hạn tổng số tab Chrome đang mở để tránh hết RAM
+  maxChromeTabs: 24, // giới hạn số tab Chrome mỗi trình duyệt (đủ 4 tab Flow + tab tải 2K mỗi trình duyệt)
   autoCleanOldInstallers: true, // sau khi update thành công: xóa installer cũ, giữ bản mới nhất
   lastBackupAt: 0,
   // Bước 4 (tùy chọn): xóa logo bằng Adobe Firefly hoặc AI cục bộ (Local). Tắt mặc định, không ảnh hưởng Bước 1-3.
@@ -88,6 +88,11 @@ function get() {
   if (!cache.flowModels.includes(cache.flowModel)) cache.flowModels.push(cache.flowModel);
   if (!['chrome', 'brave', 'coccoc'].includes(cache.flowBrowser)) cache.flowBrowser = 'chrome';
   if (!['firefly', 'local'].includes(cache.logoEngine)) cache.logoEngine = 'firefly';
+  // Hạn mức chạy song song luôn nằm trong khoảng an toàn (cấu hình cũ có thể lưu số lớn hơn).
+  const clampInt = (v, d, lo, hi) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
+  cache.maxParallelRuns = clampInt(cache.maxParallelRuns, 4, 1, 4); // tối đa 4 tab/trình duyệt Flow
+  cache.concurrent2k = clampInt(cache.concurrent2k, 8, 1, 16);
+  cache.maxChromeTabs = clampInt(cache.maxChromeTabs, 24, 4, 32);
   // Máy này có đường dẫn cố định → bỏ qua mọi giá trị đã lưu, không cho đổi ở Cài đặt.
   if (fixedOutputRoot) {
     cache.outputRoot = fixedOutputRoot;

@@ -118,7 +118,7 @@ test('server: route API cho Xóa logo Local (trang Chrome riêng + ảnh xem tr�
   has(srvSrc, "app.post('/api/local-logo/open'", 'phải có route POST /api/local-logo/open');
   has(srvSrc, 'localLogo.modelStatus()', 'trang local cần biết trạng thái model LaMa');
   has(srvSrc, 'const img = localLogo.preparedImage(', 'prepared endpoint phải đọc ảnh xem trước từ localLogo.preparedImage');
-  has(srvSrc, 'const out = await localLogo.previewFrame();', 'preview endpoint phải chụp khung từ localLogo.previewFrame');
+  has(srvSrc, 'const out = await localLogo.previewFrame(String(req.query.projectId || \'\'));', 'preview endpoint phải chụp khung từ localLogo.previewFrame theo đúng dự án');
   has(srvSrc, "localLogo.openWindow(String(req.body?.projectId || ''))", 'open endpoint phải gọi localLogo.openWindow');
 });
 
@@ -188,6 +188,37 @@ test('UI: ảnh xem trước của engine Local dùng endpoint /api/local-logo/*
   has(appSrc, '${apiUrl}?projectId=', 'preview URL cho Local có query projectId/sceneId');
 });
 
+// ---------- runtime: chrome-local.js (mỗi dự án 1 cửa sổ Chrome Local riêng) ----------
+
+const chromeLocal = require('./chrome-local');
+const chromeLocalSrc = fs.readFileSync(path.join(__dirname, 'chrome-local.js'), 'utf8');
+
+test('Xóa logo Local: mỗi dự án một cửa sổ Chrome + profile + cổng CDP riêng, tách khỏi Flow/Firefly', () => {
+  has(chromeLocalSrc, "startUrl: 'about:blank'", 'cửa sổ Local chỉ mở trang local, không đăng nhập');
+  has(chromeLocalSrc, 'const instances = new Map(); // projectId', 'quản lý riêng từng dự án');
+  has(chromeLocalSrc, 'chrome.createChrome({', 'dùng bộ Chrome riêng cho từng dự án');
+  has(chromeLocalSrc, 'getPort: () => port,', 'mỗi cửa sổ Local một cổng CDP riêng');
+  has(chromeLocalSrc, 'profileName: () => profileName,', 'mỗi dự án một profile Chrome riêng');
+  has(chromeLocalSrc, 'await inst.chrome.close();', 'đóng đúng cửa sổ của dự án');
+  has(localSrc, 'const chrome = chromeLocal.forProject(id);', 'mở cửa sổ theo đúng projectId');
+  has(localSrc, 'async function closeWindow(projectId)', 'có hàm đóng cửa sổ theo dự án');
+  has(localSrc, 'await chromeLocal.closeProject(id)', 'đóng đúng cửa sổ của dự án đó');
+  has(srvSrc, 'localLogo.cancelProject(p.id);', 'dự án xong thì đóng cửa sổ Local');
+  const nameA = chromeLocal.profileNameFor('proj-A');
+  const nameB = chromeLocal.profileNameFor('proj-B');
+  assert.notEqual(nameA, nameB, 'hai dự án không dùng chung profile');
+  assert.ok(!nameA.includes('chrome-profile') && !nameA.includes('chrome-firefly-profile'), 'không trùng/đụng profile Flow hay Firefly');
+  assert.ok(!nameA.includes('chrome-slot'), 'không đụng profile slot Flow');
+  const a = chromeLocal.forProject('proj-A');
+  const b = chromeLocal.forProject('proj-B');
+  assert.equal(chromeLocal.forProject('proj-A'), a, 'cùng dự án dùng lại đúng cửa sổ của nó');
+  assert.notEqual(a, b, 'hai dự án có hai cửa sổ Chrome riêng');
+  assert.notEqual(chromeLocal.portFor('proj-A'), chromeLocal.portFor('proj-B'), 'hai cửa sổ Local không dùng chung cổng');
+  // Dọn khỏi danh sách để không ảnh hưởng test khác (không mở Chrome thật).
+  chromeLocal._test.instances.delete('proj-A');
+  chromeLocal._test.instances.delete('proj-B');
+});
+
 test('src/config.js mặc định engine Firefly; src/local-logo.js dùng patch 512x512 của LaMa', () => {
   has(cfgSrc, "logoEngine: 'firefly'", 'mặc định engine là Firefly');
   has(localSrc, 'const PATCH = 512; // LaMa ONNX nhận đúng 512×512', 'LaMa nhận đúng 512x512');
@@ -204,7 +235,7 @@ test('UI: sau khi chọn tất cả xong thì nút Chạy tất cả bị khóa 
 });
 
 test('UI: Local chỉ chiếu trực tiếp cảnh đang chạy (1 cảnh), không chiếu cảnh đang xếp hàng', () => {
-  has(appSrc, "const activeIds = (S.localStatus?.active || []).map((x) => x.sceneId);", 'phải lấy danh sách cảnh Local đang chạy');
+  has(appSrc, "const activeIds = (S.localStatus?.active || []).filter((x) => x.projectId === S.p.id).map((x) => x.sceneId);", 'phải lấy danh sách cảnh Local đang chạy của đúng dự án này');
   has(appSrc, "const firstActive = activeIds[0];", 'chỉ chiếu 1 cảnh đang chạy');
   has(appSrc, "if (!isActive) { setLiveDot(s.id, false); continue; }", 'cảnh không active thì không chiếu trực tiếp');
 });
@@ -220,7 +251,7 @@ test('UI: sau khi chọn tất cả xong thì nút Chạy tất cả bị khóa 
 });
 
 test('UI: Local chỉ chiếu trực tiếp cảnh đang chạy (1 cảnh), không chiếu cảnh đang xếp hàng', () => {
-  has(appSrc, "const activeIds = (S.localStatus?.active || []).map((x) => x.sceneId);", 'phải lấy danh sách cảnh Local đang chạy');
+  has(appSrc, "const activeIds = (S.localStatus?.active || []).filter((x) => x.projectId === S.p.id).map((x) => x.sceneId);", 'phải lấy danh sách cảnh Local đang chạy của đúng dự án này');
   has(appSrc, "const firstActive = activeIds[0];", 'chỉ chiếu 1 cảnh đang chạy');
   has(appSrc, "if (!isActive) { setLiveDot(s.id, false); continue; }", 'cảnh không active thì không chiếu trực tiếp');
 });
