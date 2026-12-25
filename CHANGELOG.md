@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.12.9 - 2026-12-25
+- Trạng thái từng trình duyệt Flow bám theo dự án đang sở hữu: đã bắt đầu chạy thì luôn hiện “Đang chạy <tên dự án>” kể cả khi dừng chờ người dùng chọn/tạm dừng/lỗi chờ thử lại; chỉ về “Đang rảnh · Đã đăng nhập Gmail” khi dự án bị xóa thường, hoặc về “Chưa đăng nhập” sau khi gửi Telegram xong và dọn hồ sơ.
+
 ## v1.12.8 - 2026-12-24
 - Thu gọn hàng nút “Dừng tất cả / Chạy tất cả / Đã chọn tất cả” ở Xóa logo: cùng chiều cao, chia đều bề ngang, không còn thò ra khỏi khung.
 

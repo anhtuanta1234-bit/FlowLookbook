@@ -597,7 +597,9 @@ const loginPending = new Set(); // các slot đang chờ người dùng đăng n
 function slotUiState(s, st) {
   if (s.reserved || s.purging) return 'preparing';
   if (flowSlots.needsLogin(s.id)) return 'login';
-  if (s.activeTasks > 0 || s.jobs > 0) return 'running';
+  // Cứ dự án còn sở hữu trình duyệt (kể cả lúc dừng chờ người dùng chọn, tạm dừng hay lỗi chờ xử lý)
+  // thì vẫn hiện "Đang chạy <dự án>" cho tới khi nhả trình duyệt (xóa thường) hoặc dọn sau Telegram.
+  if (s.ownerProjectId) return 'running';
   return 'ready';
 }
 app.get('/api/flow/status', async (req, res) => {

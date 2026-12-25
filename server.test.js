@@ -431,7 +431,8 @@ test('trạng thái 4 nhãn đơn giản cho từng trình duyệt Flow', () => 
   const ui = slice('function slotUiState(', "app.get('/api/flow/status'");
   assert.match(ui, /if \(s\.reserved \|\| s\.purging\) return 'preparing'/, 'đang chuẩn bị hồ sơ');
   assert.match(ui, /if \(flowSlots\.needsLogin\(s\.id\)\) return 'login'/, 'chưa đăng nhập');
-  assert.match(ui, /if \(s\.activeTasks > 0 \|\| s\.jobs > 0\) return 'running'/, 'đang chạy dự án');
+  assert.match(ui, /if \(s\.ownerProjectId\) return 'running'/, 'còn dự án sở hữu trình duyệt thì luôn hiện đang chạy dự án, kể cả lúc chờ người dùng chọn');
+  assert.ok(!/s\.activeTasks > 0 \|\| s\.jobs > 0/.test(ui), 'không nhảy về Đang rảnh khi tạm hết tab đang chạy');
   assert.match(ui, /return 'ready'/, 'đang rảnh đã đăng nhập');
   const app = fs.readFileSync(path.join(__dirname, 'public', 'app.js'), 'utf8');
   assert.match(app, /'Đang chuẩn bị hồ sơ…'/, 'nhãn đang chuẩn bị hồ sơ');
