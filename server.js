@@ -65,7 +65,7 @@ process.on('unhandledRejection', (e) => appendLog('unhandledRejection ' + (e?.st
 process.on('uncaughtException', (e) => appendLog('uncaughtException ' + (e?.stack || e)));
 const app = express();
 app.disable('x-powered-by');
-app.use(express.json({ limit: '12mb' })); // ảnh chụp khung hình video gửi lên dạng data URL
+app.use(express.json({ limit: '40mb' })); // ảnh chụp khung hình video gửi lên dạng data URL (PNG 2K ~10–20 MB)
 
 // Chặn trang web khác gửi POST/PATCH/DELETE tới server localhost (CSRF).
 // Yêu cầu không có Origin (curl, Electron, script nội bộ) vẫn được phép.
@@ -362,7 +362,7 @@ app.get('/api/social/video/:sid', (req, res) => {
   fs.createReadStream(s.file, { start, end }).pipe(res);
 });
 
-// Lưu 1 ảnh chụp khung hình vào thư mục tạm _tamvideo/captures (client đã tăng sáng/làm nét).
+// Lưu 1 ảnh chụp khung hình vào thư mục tạm _tamvideo/captures (client đã chụp 2K, làm nét nhẹ, xuất PNG).
 app.post('/api/projects/:id/social/capture', async (req, res) => {
   if (rejectInvalidProjectId(req, res)) return;
   const p = store.load(req.params.id);

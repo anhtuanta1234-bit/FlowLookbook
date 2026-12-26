@@ -1511,11 +1511,11 @@ function buildSocialCtl() {
             </div>
             <div class="video-bar">
               <button class="btn sm" id="videoBack" type="button" data-tip="Lùi lại 0,1 giây">◀ 0,1 giây</button>
-              <button class="btn primary" id="videoCapture" type="button" data-tip="Chụp đúng khung hình đang xem, giữ nét như ảnh gốc">Chụp cảnh này</button>
+              <button class="btn primary" id="videoCapture" type="button" data-tip="Chụp đúng khung hình đang xem ở 2K, làm nét nhẹ và lưu PNG không mất chi tiết">Chụp cảnh này</button>
               <button class="btn sm" id="videoFwd" type="button" data-tip="Tiến tới 0,1 giây">0,1 giây ▶</button>
               <span class="hint" id="videoTime">0:00,0</span>
             </div>
-            <div class="hint">Tua bằng thanh phát hoặc nút 0,1 giây. Ảnh chụp giữ nguyên màu gốc, chỉ lấy rõ nét như khung hình video.</div>
+            <div class="hint">Tua bằng thanh phát hoặc nút 0,1 giây. Ảnh chụp giữ nguyên màu gốc, xuất ở chuẩn 2K (PNG) và làm nét cạnh nhẹ để không mờ, không mất chi tiết sản phẩm.</div>
           </div>
           <div class="video-pane">
             <div class="video-pane-title">Ảnh đã chụp</div>
@@ -2485,56 +2485,136 @@ function fmtVideoTime(t) {
 }
 
 // Chờ đúng khung hình đang hiển thị (sau khi tua) rồi mới chụp, tránh ảnh đen/ảnh cũ.
+// Video đã được tạm dừng trước khi gọi: chờ hết seeking + 2 nhịp vẽ để khung hình mới chắc chắn
+// đã lên bộ giải mã/compositor (không dùng requestVideoFrameCallback vì video dừng có thể không bắn sự kiện).
 function waitForVideoFrame(video) {
   return new Promise((resolve, reject) => {
     let done = false;
     let timer = null;
-    let frameId = null;
+    let raf1 = 0, raf2 = 0;
+    let scheduled = false;
+    const onReady = () => {
+      if (done || video.seeking) return;
+      settle();
+    };
+    const settle = () => {
+      if (done || scheduled || video.readyState < 2) return;
+      scheduled = true;
+      raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => finish());
+      });
+    };
     const finish = (err) => {
       if (done) return;
       done = true;
       if (timer) clearTimeout(timer);
+      if (raf1) cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
       video.removeEventListener('seeked', onReady);
       video.removeEventListener('loadeddata', onReady);
-      if (frameId !== null && typeof video.cancelVideoFrameCallback === 'function') {
-        try { video.cancelVideoFrameCallback(frameId); } catch (_) {}
-      }
       if (err) reject(err); else resolve();
     };
-    const onReady = () => finish();
     timer = setTimeout(() => {
-      if (video.readyState >= 2) finish();
-      else finish(new Error('Video chưa sẵn sàng để chụp. Đợi video tải xong rồi thử lại.'));
+      // Hết thời gian chờ: nếu video đã có khung hình thì tia vẽ tiếp rồi chụp, không treo nút.
+      if (video.readyState >= 2) finish(); else finish(new Error('Video chưa sẵn sàng để chụp. Đợi video tải xong rồi thử lại.'));
     }, 1800);
-    if (video.readyState >= 2 && !video.seeking) {
-      if (typeof video.requestVideoFrameCallback === 'function') {
-        try { frameId = video.requestVideoFrameCallback(() => finish()); }
-        catch (_) { setTimeout(() => finish(), 30); }
-      } else setTimeout(() => finish(), 30);
-      return;
-    }
-    video.addEventListener('seeked', onReady, { once: true });
-    video.addEventListener('loadeddata', onReady, { once: true });
+    if (video.readyState >= 2 && !video.seeking) { settle(); return; }
+    video.addEventListener('seeked', onReady);
+    video.addEventListener('loadeddata', onReady);
   });
 }
 
-// Chụp đúng khung hình hiện tại, giữ nguyên màu gốc (không tăng sáng/tương phản).
-// Lấy ở độ phân giải gốc của video để ảnh rõ, không mờ; chỉ giới hạn cạnh dài 2048px.
+// Chuẩn bị ảnh chụp giống chất lượng ảnh 2K:
+// - Lấy đúng khung hình gốc của video (createImageBitmap, không qua ảnh thu nhỏ của giao diện).
+// - Đưa cạnh dài về 2048px (nếu video gốc thấp hơn) hoặc giữ tới 2560px (nếu video gốc đã cao hơn),
+//   hạ cỡ nhiều bước khi thu nhỏ sâu để không bị vỡ/răng cưa.
+// - Làm nét nhẹ kiểu unsharp mask trên kênh sáng (chỉ tăng độ rõ cạnh, không đổi màu,
+//   không khử nhiễu/làm mượt nên không mất chi tiết sản phẩm).
+// - Xuất PNG không nén mất dữ liệu (thay vì JPEG dễ bị mờ cạnh chữ/đường viền).
+const CAPTURE_MIN_LONG = 2048;
+const CAPTURE_MAX_LONG = 2560;
+async function sharpenCanvasLuma(canvas, amount) {
+  if (!(amount > 0)) return;
+  const w = canvas.width, h = canvas.height;
+  if (w < 3 || h < 3) return;
+  const ctx = canvas.getContext('2d');
+  const img = ctx.getImageData(0, 0, w, h);
+  const src = img.data;
+  const n = w * h;
+  const luma = new Float32Array(n);
+  for (let i = 0, p = 0; i < n; i++, p += 4) luma[i] = 0.299 * src[p] + 0.587 * src[p + 1] + 0.114 * src[p + 2];
+  for (let y = 1; y < h - 1; y++) {
+    const row = y * w;
+    for (let x = 1; x < w - 1; x++) {
+      const i = row + x;
+      const c = luma[i];
+      const blur = (luma[i - 1] + luma[i + 1] + luma[i - w] + luma[i + w]) * 2
+        + (luma[i - w - 1] + luma[i - w + 1] + luma[i + w - 1] + luma[i + w + 1])
+        + c * 4;
+      const diff = c - blur / 16;
+      // Bỏ qua vùng phẳng để không làm nổi hạt nhiễu; chỉ siết cạnh thật.
+      if (Math.abs(diff) < 1.4) continue;
+      const delta = Math.max(-32, Math.min(32, diff * amount));
+      const p = i * 4;
+      src[p] = Math.max(0, Math.min(255, src[p] + delta));
+      src[p + 1] = Math.max(0, Math.min(255, src[p + 1] + delta));
+      src[p + 2] = Math.max(0, Math.min(255, src[p + 2] + delta));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+}
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(w));
+  c.height = Math.max(1, Math.round(h));
+  const ctx = c.getContext('2d', { alpha: false });
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  return { c, ctx };
+}
+function drawSourceScaled(source, sw, sh, dw, dh) {
+  // Nguồn gốc đưa vào canvas tạm để mọi bước vẽ đều là ảnh tĩnh độ phân giải gốc.
+  const base = makeCanvas(sw, sh);
+  base.ctx.drawImage(source, 0, 0, sw, sh);
+  let cur = base.c, cw = base.c.width, ch = base.c.height;
+  // Thu nhỏ sâu: chia đôi từng bước để giữ chi tiết, tránh nhòe/răng cưa.
+  while (dw < cw * 0.5 && dh < ch * 0.5) {
+    const nw = Math.max(1, Math.round(cw / 2));
+    const nh = Math.max(1, Math.round(ch / 2));
+    const step = makeCanvas(nw, nh);
+    step.ctx.drawImage(cur, 0, 0, cw, ch, 0, 0, nw, nh);
+    cur = step.c; cw = nw; ch = nh;
+  }
+  const out = makeCanvas(dw, dh);
+  out.ctx.drawImage(cur, 0, 0, cw, ch, 0, 0, out.c.width, out.c.height);
+  return out.c;
+}
 async function captureVideoFrame(video) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !vh) throw new Error('Video chưa có khung hình để chụp. Đợi video tải xong rồi thử lại.');
-  const scale = Math.min(1, 2048 / Math.max(vw, vh));
+  const nativeLong = Math.max(vw, vh);
+  const targetLong = nativeLong < CAPTURE_MIN_LONG
+    ? CAPTURE_MIN_LONG
+    : Math.min(nativeLong, CAPTURE_MAX_LONG);
+  const scale = targetLong / nativeLong;
   const w = Math.max(1, Math.round(vw * scale));
   const h = Math.max(1, Math.round(vh * scale));
 
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(video, 0, 0, w, h);
-  return canvas.toDataURL('image/jpeg', 0.96);
+  // Chụp đúng khung hình gốc của video; fallback drawImage(video) nếu trình duyệt không tạo được bitmap.
+  let source = video, sw = vw, sh = vh, bitmap = null;
+  if (typeof createImageBitmap === 'function') {
+    try {
+      bitmap = await createImageBitmap(video);
+      source = bitmap; sw = bitmap.width || vw; sh = bitmap.height || vh;
+    } catch (_) { bitmap = null; }
+  }
+  try {
+    const canvas = drawSourceScaled(source, sw, sh, w, h);
+    await sharpenCanvasLuma(canvas, scale > 1.01 ? 0.55 : 0.35);
+    return canvas.toDataURL('image/png');
+  } finally {
+    try { bitmap?.close?.(); } catch (_) {}
+  }
 }
 
 function socialCtl() {
@@ -2983,6 +3063,7 @@ function socialCtl() {
     if (!v || !v.videoWidth) { videoSetStatus('Video chưa sẵn sàng. Đợi video tải xong rồi chụp.', 'warn'); return; }
     if (state.captures.length >= 40) { videoSetStatus('Đã đủ 40 cảnh chụp. Hãy chọn bớt hoặc xoá bớt rồi chụp tiếp.', 'warn'); return; }
     capBtn.disabled = true;
+    try { v.pause(); } catch (_) {}
     const at = v.currentTime || 0;
     try {
       await waitForVideoFrame(v);

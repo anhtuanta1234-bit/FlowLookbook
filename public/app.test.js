@@ -685,6 +685,23 @@ test('nghe tiến độ tải bản mới chỉ đăng ký một lần, đóng h
   assert.match(preload, /return \(\) => ipcRenderer\.removeListener\('flow:update-progress', handler\);/, 'preload trả hàm huỷ để giao diện gọi');
 });
 
+test('Bước 0 chụp cảnh video: ảnh 2K sắc nét, PNG không mất chi tiết, làm nét nhẹ không phá màu', () => {
+  const socialSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'social.js'), 'utf8');
+  const serverSrc = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+  const cap = src.slice(src.indexOf('const CAPTURE_MIN_LONG'), src.indexOf('function socialCtl()'));
+  assert.match(cap, /const CAPTURE_MIN_LONG = 2048;/, 'nâng ảnh chụp lên chuẩn cạnh dài 2K');
+  assert.match(cap, /const CAPTURE_MAX_LONG = 2560;/, 'video gốc cao hơn 2K giữ tới 2.5K để không mất chi tiết');
+  assert.match(src, /try \{ v\.pause\(\); \} catch \(_\) \{\}/, 'tạm dừng video trước khi chụp để lấy đúng khung hình');
+  assert.match(src, /createImageBitmap\(video\)/, 'lấy khung hình gốc từ video, không qua ảnh thu nhỏ giao diện');
+  assert.match(cap, /drawImage\(cur, 0, 0, cw, ch, 0, 0, nw, nh\)/, 'thu nhỏ nhiều bước để không nhòe/răng cưa');
+  assert.match(cap, /async function sharpenCanvasLuma\(canvas, amount\)/, 'làm nét kiểu unsharp mask trên kênh sáng');
+  assert.match(cap, /Math\.abs\(diff\) < 1\.4/, 'bỏ qua vùng phẳng, không làm nổi hạt nhiễu');
+  assert.match(cap, /return canvas\.toDataURL\('image\/png'\)/, 'xuất PNG không nén mất chi tiết');
+  assert.ok(!/toDataURL\('image\/jpeg'/.test(cap), 'không xuất JPEG gây mờ cạnh');
+  assert.match(serverSrc, /express\.json\(\{ limit: '40mb' \}\)/, 'đủ chỗ nhận ảnh chụp PNG 2K');
+  assert.match(socialSrc, /buffer\.length > 36 \* 1024 \* 1024/, 'server nhận ảnh chụp PNG 2K tới 36 MB');
+});
+
 test('Bước 0: giữ kết quả ảnh/video đã lấy khi mở lại; chỉ bỏ cái cũ khi bấm lấy link mới', () => {
   const sel = src.slice(src.indexOf('async function selectProject'), src.indexOf('// ---------- khung chính'));
   assert.match(sel, /api\('GET', `\/api\/projects\/\$\{id\}\/social\/result`\)/, 'mở lại dự án thì tải kết quả ảnh/video đã lấy');

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.12.10 - 2026-12-26
+- Bước 0 – chụp cảnh từ video: nâng ảnh chụp lên chuẩn 2K (cạnh dài 2048px, video gốc cao hơn giữ tới 2560px), lấy khung hình gốc bằng `createImageBitmap`, thu nhỏ nhiều bước khi cần, làm nét cạnh nhẹ kiểu unsharp mask trên kênh sáng (không đổi màu, không làm mượt/mất chi tiết) và xuất PNG thay vì JPEG để ảnh sắc nét, không bị mờ; tạm dừng video và chờ khung hình ổn định trước khi chụp.
+
 ## v1.12.9 - 2026-12-25
 - Trạng thái từng trình duyệt Flow bám theo dự án đang sở hữu: đã bắt đầu chạy thì luôn hiện “Đang chạy <tên dự án>” kể cả khi dừng chờ người dùng chọn/tạm dừng/lỗi chờ thử lại; chỉ về “Đang rảnh · Đã đăng nhập Gmail” khi dự án bị xóa thường, hoặc về “Chưa đăng nhập” sau khi gửi Telegram xong và dọn hồ sơ.
 

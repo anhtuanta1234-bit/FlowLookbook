@@ -1271,8 +1271,8 @@ function decodeImageDataUrl(dataUrl) {
     e.code = 400;
     throw e;
   }
-  if (buffer.length > 24 * 1024 * 1024) {
-    const e = new Error('Ảnh chụp quá lớn (>24 MB).');
+  if (buffer.length > 36 * 1024 * 1024) {
+    const e = new Error('Ảnh chụp quá lớn (>36 MB).');
     e.code = 400;
     throw e;
   }
