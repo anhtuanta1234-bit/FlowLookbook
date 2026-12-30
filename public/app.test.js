@@ -32,6 +32,16 @@ function updateHelpers(manifestUrl, currentVersion, fetchImpl) {
 }
 const jsonResponse = (data) => ({ ok: true, json: async () => data });
 
+test('header: bỏ chữ phụ “Ảnh lookbook thời trang hàng loạt”, chữ Flow Lookbook ở logo dài và rõ như cũ', () => {
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, 'style.css'), 'utf8');
+  assert.ok(!html.includes('brand-sub'), 'không còn dòng chữ phụ cạnh logo');
+  assert.ok(!html.includes('>Ảnh lookbook thời trang hàng loạt</span>'), 'đã chuyển/bỏ chữ phụ khỏi thanh trên');
+  assert.ok(!/\.brand-sub\{/.test(css), 'không còn CSS cho dòng chữ phụ');
+  assert.match(css, /\.brand-name\{margin:0;font-size:18px;font-weight:700;letter-spacing:\.01em;white-space:nowrap\}/, 'chữ Flow Lookbook to và dài ra như cũ');
+  assert.match(css, /\.brand\{display:flex;[^}]*flex:none\}/, 'khối logo không bị bóp lại khi header chật');
+});
+
 test('giao diện không gọi hộp nhập tên của trình duyệt (Electron không hỗ trợ)', () => {
   // Chỉ khớp lời gọi thật có đối số là chuỗi, không khớp chữ "prompt" trong câu tiếng Việt.
   assert.doesNotMatch(src, /(?:window\.)?prompt\s*\(\s*['"`]/, 'Không được gọi prompt() trong app.js');

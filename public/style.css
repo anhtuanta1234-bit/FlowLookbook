@@ -62,13 +62,11 @@ a{color:var(--accent)}
 
 /* ===== thanh trên: dải xanh nhạt ===== */
 .top{display:flex;align-items:center;gap:8px;padding:0 16px;min-height:52px;height:auto;border-bottom:1px solid var(--bar-line);background:var(--bar-bg);color:var(--bar-fg);flex:none;position:relative;z-index:20}
-.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--bar-fg)}
+.brand{display:flex;align-items:center;gap:9px;text-decoration:none;color:var(--bar-fg);flex:none}
 .brand-logo{border-radius:8px;box-shadow:0 2px 8px rgba(31,90,200,.25)}
-.brand-name{margin:0;font-size:15.5px;font-weight:700;letter-spacing:-.01em}
+.brand-name{margin:0;font-size:18px;font-weight:700;letter-spacing:.01em;white-space:nowrap}
 .brand-name .b1{color:var(--accent)}
 .ver-badge{font-size:11px;color:var(--muted);background:var(--surface2);padding:2px 7px;border-radius:999px;border:1px solid var(--line);margin-left:4px;vertical-align:middle}
-.brand-sub{font-size:12px;color:var(--muted);padding-left:12px;border-left:1px solid var(--bar-line);margin-left:2px;white-space:nowrap}
-@media(max-width:1180px){.brand-sub{display:none}}
 .chip{padding:3px 11px;border-radius:99px;background:var(--surface);border:1px solid var(--bar-line);font-size:12px;color:var(--muted);white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
 .chip::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--faint)}
 .chip.ok{color:var(--ok)}.chip.ok::before{background:var(--ok);animation:pulse 1.6s ease-out infinite}
@@ -605,6 +603,8 @@ b,strong{
 .brand-name,.phead input.pname,.empty h2{
   font-weight:600;
 }
+/* Chữ logo Flow Lookbook giữ nguyên độ dài như cũ (không bị lớp tiêu đề ở trên bóp chữ lại). */
+.brand-name{font-size:18px;font-weight:700;letter-spacing:.008em}
 .pitem .nm,.step .t{
   font-weight:500;
 }

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## v1.13.1 - 2026-12-30
+- Bỏ dòng chữ phụ “Ảnh lookbook thời trang hàng loạt” khỏi thanh trên, để chữ **Flow Lookbook** ở logo dài, to và rõ như cũ.
+
 ## v1.12.10 - 2026-12-26
 - Bước 0 – chụp cảnh từ video: nâng ảnh chụp lên chuẩn 2K (cạnh dài 2048px, video gốc cao hơn giữ tới 2560px), lấy khung hình gốc bằng `createImageBitmap`, thu nhỏ nhiều bước khi cần, làm nét cạnh nhẹ kiểu unsharp mask trên kênh sáng (không đổi màu, không làm mượt/mất chi tiết) và xuất PNG thay vì JPEG để ảnh sắc nét, không bị mờ; tạm dừng video và chờ khung hình ổn định trước khi chụp.
 
